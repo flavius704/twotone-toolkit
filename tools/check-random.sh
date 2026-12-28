@@ -37,7 +37,7 @@ run() { # name, server, command...
 run calls-x x "$work/tests/random_program" "$seed" "$seconds"
 run calls-wayland wayland "$work/tests/random_program" "$((seed + 1))" "$seconds"
 # If Sway itself crashes, that must be said, and the time still has to be used up.
-user() { # server, seed
+user() { # server, seed, program
     pids=""
     trap stop_all INT TERM HUP # a subshell forgets it
     end=$(($(date +%s) + seconds))
@@ -45,7 +45,7 @@ user() { # server, seed
     while [ "$(date +%s)" -lt "$end" ]; do
         code=0
         sh "$root/tests/with-server.sh" "$1" python3 "$root/tests/monkey.py" \
-            $((end - $(date +%s))) $(($2 + crashes)) "$work/demo/twotone-calculator-sampler" &
+            $((end - $(date +%s))) $(($2 + crashes)) "$3" &
         child=$!
         pids="user:$child"
         # If the script itself is killed, this subshell would go on.
@@ -60,9 +60,13 @@ user() { # server, seed
     done
     echo "done; Sway itself crashed $crashes times"
 }
-user xwayland "$seed" > "$work/user-x.txt" 2>&1 &
+# Both versions of the Calculator get their turn, if fasm is there.
+calculator=$work/demo/twotone-calculator-sampler
+other=$work/demo/calculator-fasm
+[ -x "$other" ] || other=$calculator
+user xwayland "$seed" "$other" > "$work/user-x.txt" 2>&1 &
 pids="$pids user-x:$!"
-user wayland "$((seed + 1))" > "$work/user-wayland.txt" 2>&1 &
+user wayland "$((seed + 1))" "$calculator" > "$work/user-wayland.txt" 2>&1 &
 pids="$pids user-wayland:$!"
 result=0
 for each in $pids; do

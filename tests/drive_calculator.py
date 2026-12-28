@@ -206,7 +206,8 @@ def keyboard_alone():
 
     # Every key of every button.
     for keys, before, after, result in (
-            ("0 1 2 3 4 5 6 7 8 9", "", "", None), ("c Escape Delete", "7", "", "0"),
+            ("1 2 3 4 5 6 7 8 9", "", "", None), ("0", "7", "", "70"),
+            ("c Escape Delete", "7", "", "0"),
             ("BackSpace", "7 6", "", "7"), ("asciitilde n", "7", "", "-7"),
             ("slash colon division", "6", "3 equal", "2"), ("plus", "6", "3 equal", "9"),
             ("asterisk x multiply", "6", "3 equal", "18"), ("minus", "6", "3 equal", "3"),
