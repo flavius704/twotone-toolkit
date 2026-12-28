@@ -24,13 +24,29 @@ run() { # name, server, command...
 }
 run calls-x x "$work/tests/random_program" "$seed" "$seconds"
 run calls-wayland wayland "$work/tests/random_program" "$((seed + 1))" "$seconds"
-run user-x xwayland python3 "$root/tests/monkey.py" "$seconds" "$seed" "$work/demo/calculator"
-run user-wayland wayland python3 "$root/tests/monkey.py" "$seconds" "$seed" \
-    "$work/demo/calculator"
+# Sway crashes now and then. That is not our fault, but it must be said, and the
+# time has to be used up.
+user() { # server, seed
+    end=$(($(date +%s) + seconds))
+    crashes=0
+    while [ "$(date +%s)" -lt "$end" ]; do
+        code=0
+        sh "$root/tests/with-server.sh" "$1" python3 "$root/tests/monkey.py" \
+            $((end - $(date +%s))) $(($2 + crashes)) "$work/demo/calculator" || code=$?
+        [ $code = 0 ] && break
+        [ $code = 76 ] || return 1
+        crashes=$((crashes + 1))
+    done
+    echo "done; Sway itself crashed $crashes times"
+}
+user xwayland "$seed" > "$work/user-x.txt" 2>&1 &
+pids="$pids user-x:$!"
+user wayland "$((seed + 1))" > "$work/user-wayland.txt" 2>&1 &
+pids="$pids user-wayland:$!"
 result=0
 for each in $pids; do
     if wait "${each#*:}"; then
-        echo "${each%:*}: $(tail -1 "$work/${each%:*}.txt")"
+        echo "${each%:*}: $(grep -v '^Sway crashed' "$work/${each%:*}.txt" | tail -2 | tr '\n' ' ')"
     else
         cat "$work/${each%:*}.txt"
         echo "${each%:*} failed, seed $seed"

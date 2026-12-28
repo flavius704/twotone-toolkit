@@ -30,7 +30,9 @@ static void need_label(tti_item *item)
             longest = greater(longest, ++length);
         }
     }
-    item->need_width = limited(longest * item->font->width);
+    item->need_width = limited((int64_t)longest * item->font->width);
+    if (item->need_width > TTI_LABEL_WIDTH_MOST)
+        item->need_width = TTI_LABEL_WIDTH_MOST;
     item->need_height = limited((int64_t)lines * item->font->height + 2 * TTI_LABEL_PADDING);
 }
 

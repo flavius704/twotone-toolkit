@@ -52,7 +52,7 @@ enum {
     TTI_MENU_SHORTCUT_GAP = 32,
 
     TTI_LABEL_PADDING = 4, /* above and below the text */
-    TTI_ABOUT_LETTERS = 48, /* longer lines in the About box are broken */
+    TTI_LABEL_WIDTH_MOST = 384, /* longer lines in the About box are broken */
 
     /* A window without items. */
     TTI_EMPTY_WIDTH = 240,

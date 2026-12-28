@@ -9,6 +9,14 @@ void tti_input_close(int window);
 /* The window is going away: nothing in it is held or open any more. */
 void tti_input_forget(int window);
 
+/* Whatever the pointer holds down counts as let go, and nothing is pressed. */
+void tti_input_let_go(void);
+
+/* The entries of this menu changed. If it is open, it has to be drawn again,
+ * and perhaps needs another size. */
+void tti_menu_arrange(int title);
+void tti_menu_open_again(void);
+
 /* TTI_PRESSED and so on, for painting an item. */
 int tti_input_state(int item);
 /* Draws an item again. */

@@ -120,9 +120,9 @@ TT_PUBLIC int tt_set_text(int item, const char *text);
 
 TT_PUBLIC int tt_set_enabled(int item, int enabled);
 /* This key presses the item. An item can have up to 4 keys; a menu shows the
- * first. Upper and lower case are the same key. Shift only counts for letters
- * together with TT_CTRL or TT_ALT, and for keys that are not characters. Key 0
- * takes all keys away. */
+ * first. Upper and lower case of a Latin letter are the same key. Shift only
+ * counts for letters together with TT_CTRL or TT_ALT, and for keys that are not
+ * characters. Key 0 takes all keys away. */
 TT_PUBLIC int tt_set_key(int item, int key, int modifiers);
 /* For buttons only: stop and emergency stop. */
 TT_PUBLIC int tt_set_emergency(int item, int emergency);

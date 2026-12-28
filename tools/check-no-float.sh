@@ -1,5 +1,6 @@
 #!/bin/sh
 # HANDOFF section 9: no floating point, atomics or inline assembler in our code.
+# Section 8 says the same of the Calculator.
 #
 #   check-no-float.sh          checks the library
 #   check-no-float.sh FILE.c   builds FILE.c into the library first
@@ -8,7 +9,8 @@
 # - The words in the sources. Atomics and inline assembler often leave no trace
 #   in an object file.
 # - The compiler: on x86-64 it refuses most floating point, but not all. It also
-#   warns about numbers like 1.5, which it may work out itself.
+#   warns about numbers like 1.5, which it may work out itself. Those with a
+#   letter at the end, like 1.5f, are found in the sources.
 # - The object files, on x86-64 and i386: instead of refusing, the compiler can
 #   quietly call helper functions, and those have names.
 set -eu
@@ -21,7 +23,8 @@ result=0
 
 build() { # directory, compiler flags
     cmake -S "$root" -B "$work/$1" -DCMAKE_C_COMPILER=gcc -DCMAKE_C_FLAGS="$2 -Wunsuffixed-float-constants" \
-        -DTWOTONE_TESTS=OFF -DTWOTONE_TRUETYPE=OFF -DTWOTONE_EXTRA_SOURCE="$extra" \
+        -DTWOTONE_TESTS=OFF -DTWOTONE_TRUETYPE=OFF \
+        -DTWOTONE_EXTRA_SOURCE="$root/demo/engine.c${extra:+;$extra}" \
         > "$work/$1.log" 2>&1 &&
     cmake --build "$work/$1" --target twotone_objects >> "$work/$1.log" 2>&1
 }
@@ -34,10 +37,11 @@ formats='"[^"]*%[-+#0-9.*]*L?[aAeEfFgG]' # %f and so on, inside a text
 # grep ends with 1 if it found nothing, and with 2 if it could not read a file.
 # A file that was not read is not clean.
 search() {
-    grep -n "$@" "$root"/src/*.[ch] "$root"/include/*.h ${extra:+"$extra"} && return
+    grep -n "$@" "$root"/src/*.[ch] "$root"/include/*.h "$root"/demo/*.[ch] ${extra:+"$extra"} && return
     [ $? = 1 ] || echo "(a file could not be read)"
 }
-found=$(search -wE "$words" 2>&1; search -E "$parts|$formats" 2>&1)
+numbers='(^|[^0-9a-zA-Z_.])([0-9]+\.[0-9]*|\.[0-9]+|[0-9]+[eE][-+]?[0-9]+)([eE][-+]?[0-9]+)?[fFlLdD]'
+found=$(search -wE "$words" 2>&1; search -E "$parts|$formats|$numbers" 2>&1)
 if [ -n "$found" ]; then
     echo "$found"
     echo "sources: the lines above use something that is not allowed"

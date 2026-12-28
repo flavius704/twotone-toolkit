@@ -72,7 +72,7 @@ static void arrange(int window)
     if (width != w->least_width || height != w->least_height) {
         w->least_width = width;
         w->least_height = height;
-        if (w->open)
+        if (w->open && w->kind != TTI_MENU)
             tti_server->set_least(window, width, height);
     }
     tti_window_changed_all(window);
@@ -237,8 +237,15 @@ static int update(int window)
 {
     tti_window *w = &tti_windows[window];
 
-    if (w->arrange)
+    if (w->arrange) {
+        int width = w->least_width;
+        int height = w->least_height;
         arrange(window);
+        if (w->kind == TTI_MENU && (w->least_width != width || w->least_height != height)) {
+            tti_menu_open_again(); /* and is drawn in the next round */
+            return 0;
+        }
+    }
     if (new_size(w)) {
         int scale = w->wanted_scale;
         int error = tti_picture_resize(&w->picture, w->wanted_width, w->wanted_height, scale);

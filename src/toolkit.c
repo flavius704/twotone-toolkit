@@ -41,7 +41,9 @@ static int add(int kind, int parent, const char *text)
         return TT_ERROR_VALUE;
     window = tti_items[parent].window;
     item = tti_item_add(kind, window, parent, text);
-    if (item >= 0)
+    if (item >= 0 && kind == TTI_MENU_ENTRY)
+        tti_menu_arrange(parent);
+    else if (item >= 0)
         tti_window_arrange(window);
     return item;
 }
@@ -145,6 +147,8 @@ int tt_set_text(int handle, const char *text)
     /* A longer label may need more room. A display always has the same. */
     if (it->kind == TTI_BUTTON || it->kind == TTI_MENU_TITLE)
         tti_window_arrange(it->window);
+    else if (it->kind == TTI_MENU_ENTRY)
+        tti_menu_arrange(it->parent);
     else
         tti_input_changed(item);
     return 0;
@@ -204,7 +208,7 @@ int tt_set_key(int handle, int key, int modifiers)
         return item;
     if (key == 0 && modifiers == 0) {
         memset(tti_items[item].keys, 0, sizeof tti_items[item].keys);
-        tti_input_changed(item);
+        tti_menu_arrange(tti_items[item].parent);
         return 0;
     }
     if (!is_key(key) || modifiers < 0 || modifiers > (TT_SHIFT | TT_CTRL | TT_ALT))
@@ -220,7 +224,7 @@ int tt_set_key(int handle, int key, int modifiers)
         return TT_ERROR_FULL;
     tti_items[item].keys[free_place].key = key;
     tti_items[item].keys[free_place].modifiers = modifiers;
-    tti_input_changed(item);
+    tti_menu_arrange(tti_items[item].parent); /* it shows the key */
     return 0;
 }
 
@@ -244,7 +248,7 @@ int tt_set_font(int handle, const char *name, int size)
 
 /* Breaks long lines between words. Works in place: spaces become line feeds.
  * A single word that is too long stays, and is cut when it is painted. */
-static void break_lines(char *text)
+static void break_lines(char *text, int most)
 {
     char *line_space = NULL;
     int length = 0;
@@ -259,7 +263,7 @@ static void break_lines(char *text)
             line_space = at;
         if ((*at & 0xC0) != 0x80)
             length++;
-        if (length > TTI_ABOUT_LETTERS && line_space != NULL) {
+        if (length > most && line_space != NULL) {
             *line_space = '\n';
             length = 0;
             for (const char *rest = line_space + 1; rest <= at; rest++)
@@ -277,7 +281,7 @@ static int add_label(int dialog, const tti_font *font, const char *text)
     if (label < 0)
         return label;
     tti_items[label].font = font;
-    break_lines(tti_items[label].text);
+    break_lines(tti_items[label].text, TTI_LABEL_WIDTH_MOST / font->width);
     return 0;
 }
 
@@ -338,6 +342,7 @@ int tt_about(int handle, const char *product, const char *version, const char *n
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
         if (tti_windows[i].kind != 0 && tti_windows[i].owner == window)
             tti_window_close(i);
+    tti_input_let_go(); /* the dialog gets the pointer from now on */
     dialog = tti_window_add(TTI_DIALOG, window);
     if (dialog < 0)
         return dialog;

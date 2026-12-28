@@ -100,7 +100,7 @@ void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
 
 void tti_paint_label(tti_picture *picture, tti_rect rect, const tti_font *font, const char *text)
 {
-    char line[TTI_ABOUT_LETTERS * 4 + 1]; /* a character has at most 4 bytes */
+    char line[TTI_LABEL_WIDTH_MOST / 8 * 4 + 5]; /* a character has at most 4 bytes */
 
     rect = tti_rect_sane(rect);
     rect.y += TTI_LABEL_PADDING;
@@ -114,7 +114,9 @@ void tti_paint_label(tti_picture *picture, tti_rect rect, const tti_font *font, 
         line[length] = '\0';
         centred_text(picture, rect, font, line, TTI_INK);
         rect.y += font->height;
-        text += length;
+        /* What did not fit into the line would be cut anyway. */
+        while (*text != '\0' && *text != '\n')
+            text++;
         if (*text == '\n')
             text++;
     }

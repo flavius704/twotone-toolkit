@@ -58,32 +58,39 @@ static int test(int count, char **arguments)
     return 0;
 }
 
-/* Returns the window, or an error. An error in one of the calls makes the next
- * ones fail too, because its result is not a handle. So the last one tells. */
+/* Remembers the first error. After one, the next calls may fail too, because
+ * they get no handle, but the first one says why. */
+static int first_error;
+
+static int checked(int result)
+{
+    if (result < 0 && first_error == 0)
+        first_error = result;
+    return result;
+}
+
+/* Returns the window, or an error. */
 static int make_window(void)
 {
-    int window = tt_window("Calculator", TT_COLOURS_2);
-    int file = tt_menu(window, "File");
-    int help = tt_menu(window, "Help");
+    int window = checked(tt_window("Calculator", TT_COLOURS_2));
+    int file = checked(tt_menu(window, "File"));
+    int help = checked(tt_menu(window, "Help"));
     int grid;
-    int result;
 
-    quit_item = tt_menu_item(file, "Quit");
-    tt_set_key(quit_item, 'q', TT_CTRL);
-    about_item = tt_menu_item(help, "About Calculator");
-    display = tt_display(window, "0");
-    grid = tt_grid(window, 4);
+    quit_item = checked(tt_menu_item(file, "Quit"));
+    checked(tt_set_key(quit_item, 'q', TT_CTRL));
+    about_item = checked(tt_menu_item(help, "About Calculator"));
+    display = checked(tt_display(window, "0"));
+    grid = checked(tt_grid(window, 4));
     for (int i = 0; i < BUTTONS; i++) {
-        items[i] = tt_button(grid, buttons[i].text);
-        tt_set_font(items[i], "", 32);
+        items[i] = checked(tt_button(grid, buttons[i].text));
+        checked(tt_set_font(items[i], "", 32));
         for (int k = 0; k < 3 && buttons[i].keyboard[k] != 0; k++)
-            tt_set_key(items[i], buttons[i].keyboard[k], 0);
-        tt_span(items[i], buttons[i].width, 1);
-        if (items[i] < 0)
-            return items[i];
+            checked(tt_set_key(items[i], buttons[i].keyboard[k], 0));
+        checked(tt_span(items[i], buttons[i].width, 1));
     }
-    result = tt_show(window);
-    return result < 0 ? result : window;
+    checked(tt_show(window));
+    return first_error != 0 ? first_error : window;
 }
 
 static int run(void)

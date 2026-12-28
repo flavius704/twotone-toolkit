@@ -4,6 +4,7 @@ keyboard alone, and looks at the screen to see what happened.
 Usage: drive_calculator.py CALCULATOR DRAW_DISPLAY"""
 import subprocess
 import sys
+import time
 
 from sway import Program, Screen, User, at_rest, wait_until, window, windows
 
@@ -96,6 +97,19 @@ def mouse_alone(scale):
     c.becomes(False, 14 + 10, 170 + 10, "the 7 to look normal")
     user.do("up")
 
+    # A key opens a menu while a button is held down. The button is let go then,
+    # and closing the menu with a click on it presses nothing.
+    c.move(14 + 2 * 84 + 36, 170 + 22)
+    user.do("down")
+    c.becomes(True, 14 + 2 * 84 + 10, 170 + 10, "the 9 to look pressed")
+    user.do("key F10")
+    c.menu_open(c.FILE)
+    user.do("up")
+    c.becomes(False, 14 + 2 * 84 + 10, 170 + 10, "the 9 to look normal")
+    c.click_key("9")
+    c.menus_closed()
+    c.shows("0")
+
     # Click, look at both menus, click elsewhere. That click does nothing more.
     c.click(*c.FILE)
     c.menu_open(c.FILE)
@@ -187,6 +201,17 @@ def keyboard_alone():
     c.about_open()
     user.do("key 5", "key Escape")
     c.about_closed()
+    c.shows("0")
+    # The key that opened the box is held: its repeats do not close it again.
+    user.do("key h alt")
+    c.menu_open(c.HELP)
+    user.do("keydown Return")
+    c.about_open()
+    time.sleep(1.2)
+    assert window(ABOUT), "the About box stays open while Return is held"
+    user.do("keyup Return", "key Escape")
+    c.about_closed()
+    user.do("key 7", "key Escape")
     c.shows("0")
     user.do("key h alt")
     c.menu_open(c.HELP)

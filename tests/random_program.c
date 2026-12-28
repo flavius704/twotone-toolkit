@@ -40,7 +40,8 @@ static const char *any_text(void)
 
     if (below(500) == 0)
         return below(2) ? NULL : long_text;
-    return below(100) == 0 ? long_text + 1 : texts[below(12)];
+    /* Rare, because such a window is huge and takes all the time. */
+    return below(3000) == 0 ? long_text + 1 : texts[below(12)];
 }
 
 static void check(int result)
@@ -153,7 +154,7 @@ int main(int count, char **arguments)
         }
         check(result);
         /* Many windows cost much time and find little. */
-        if (below(300) == 0)
+        if (below(150) == 0)
             for (int i = 0; i < HANDLES; i++)
                 tt_close(handles[i]);
         if (below(3000) == 0) {

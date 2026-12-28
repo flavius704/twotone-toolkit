@@ -279,7 +279,7 @@ static int x_open(int window, const tti_opening *opening)
     attributes.save_under = opening->kind == TTI_MENU;
     attributes.event_mask = ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask |
                             ButtonPressMask | ButtonReleaseMask | PointerMotionMask |
-                            LeaveWindowMask | FocusChangeMask;
+                            LeaveWindowMask | FocusChangeMask | KeymapStateMask;
     if (opening->kind == TTI_MENU)
         place_menu(window, opening, w->width, w->height, &x, &y);
     w->id = XCreateWindow(display, DefaultRootWindow(display), x, y, (unsigned)w->width,
@@ -328,22 +328,28 @@ static int x_send(int window, const tti_picture *picture, tti_rect pixels)
     return 1;
 }
 
-static void handle_key(int window, XKeyEvent *event)
+/* Notes that the key went down or up. Returns 0 if it only repeats. */
+static int note_key(const XKeyEvent *event)
 {
     unsigned code = event->keycode % 256;
     int bit = 1 << (code % 8);
-    int down = event->type == KeyPress;
     int was_down = (keys_down[code / 8] & bit) != 0;
+
+    if (event->type == KeyPress)
+        keys_down[code / 8] = (unsigned char)(keys_down[code / 8] | bit);
+    else
+        keys_down[code / 8] = (unsigned char)(keys_down[code / 8] & ~bit);
+    return event->type != KeyPress || !was_down;
+}
+
+static void handle_key(int window, XKeyEvent *event)
+{
+    unsigned code = event->keycode % 256;
+    int down = event->type == KeyPress;
     int modifiers = 0;
     KeySym keysym = NoSymbol;
     char text[8];
 
-    if (down && was_down)
-        return; /* the key is held and repeats */
-    if (down)
-        keys_down[code / 8] = (unsigned char)(keys_down[code / 8] | bit);
-    else
-        keys_down[code / 8] = (unsigned char)(keys_down[code / 8] & ~bit);
     if (event->state & ShiftMask)
         modifiers |= TT_SHIFT;
     if (event->state & ControlMask)
@@ -389,6 +395,15 @@ static void handle(XEvent *event)
         XRefreshKeyboardMapping(&event->xmapping);
         return;
     }
+    /* Comes right after the keyboard, and says which keys are down already. One
+     * of them may have opened this window: it must not count again. */
+    if (event->type == KeymapNotify) {
+        memcpy(keys_down, event->xkeymap.key_vector, sizeof keys_down);
+        return;
+    }
+    /* Also for a window that is closed by now. */
+    if ((event->type == KeyPress || event->type == KeyRelease) && !note_key(&event->xkey))
+        return;
     window = find_window(event->xany.window);
     if (window < 0)
         return;
@@ -431,12 +446,7 @@ static void handle(XEvent *event)
         if (event->xcrossing.mode == NotifyNormal || !menu_is_open())
             tti_pointer(window, TTI_LEAVE, event->xcrossing.x, event->xcrossing.y);
         break;
-    case FocusOut:
-        if (event->xfocus.mode == NotifyGrab || event->xfocus.mode == NotifyUngrab)
-            break;
-        memset(keys_down, 0, sizeof keys_down);
-        tti_keyboard_left(window);
-        break;
+    case FocusOut: tti_keyboard_left(window); break;
     default: break;
     }
 }

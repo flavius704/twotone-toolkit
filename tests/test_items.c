@@ -375,6 +375,156 @@ static void check_pointer(void)
     tt_quit();
 }
 
+/* The window of the open menu, or -1. */
+static int open_menu_window(void)
+{
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        if (tti_windows[i].kind == TTI_MENU)
+            return i;
+    return -1;
+}
+
+/* A spot of the owner, seen from the menu, as the servers report it. */
+static void point_in_menu(int what, int x, int y)
+{
+    const tti_window *w = &tti_windows[open_menu_window()];
+
+    tti_pointer(open_menu_window(), what, x - w->placed_x, y - w->placed_y);
+}
+
+static void check_menus(void)
+{
+    int window;
+    int file;
+    int empty;
+    int help;
+    int button;
+    int entries[3];
+
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Menus", 2);
+    file = tt_menu(window, "File");
+    empty = tt_menu(window, "Empty");
+    help = tt_menu(window, "Žinynas");
+    for (int i = 0; i < 3; i++)
+        entries[i] = tt_menu_item(file, "Entry");
+    CHECK(tt_menu_item(help, "About") > 0);
+    button = tt_button(window, "Button");
+    CHECK(tt_show(window) == 0);
+    settle();
+
+    /* An entry is chosen by keys, but not if it was disabled meanwhile. */
+    key(window, TT_KEY_F1 + 9, 0);
+    CHECK(open_menu_window() >= 0);
+    key(window, TT_KEY_DOWN, 0);
+    CHECK((state(entries[1]) & TTI_PRESSED) != 0);
+    CHECK(tt_set_enabled(entries[1], 0) == 0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(pressed() == 0 && open_menu_window() >= 0);
+    key(window, TT_KEY_DOWN, 0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(pressed() == entries[2] && open_menu_window() < 0);
+
+    /* Added while the menu is open: it grows, and the choice stays. */
+    key(window, TT_KEY_F1 + 9, 0);
+    settle();
+    {
+        int before = tti_windows[open_menu_window()].least_height;
+        int added = tt_menu_item(file, "A longer entry");
+        settle();
+        CHECK(open_menu_window() >= 0);
+        CHECK(tti_windows[open_menu_window()].least_height == before + TTI_MENU_ENTRY_HEIGHT);
+        CHECK(tti_items[tti_item_find(added)].rect.width > 8 * 14);
+        CHECK((state(entries[0]) & TTI_PRESSED) != 0);
+        key(window, TT_KEY_UP, 0);
+        CHECK((state(added) & TTI_PRESSED) != 0);
+        CHECK(tt_set_text(added, "An entry that is much longer than before") == 0);
+        settle();
+        CHECK(tti_items[tti_item_find(added)].rect.width > 8 * 40);
+    }
+
+    /* The pointer passes a title without entries: the menu stays. */
+    point(TTI_MOVE, empty);
+    CHECK(open_menu_window() >= 0 && (state(file) & TTI_PRESSED) != 0);
+    point(TTI_MOVE, help);
+    CHECK((state(help) & TTI_PRESSED) != 0);
+    key(window, TT_KEY_ESCAPE, 0);
+    CHECK(open_menu_window() < 0);
+    key(window, 0x17E, TT_ALT); /* a small ž */
+    CHECK((state(help) & TTI_PRESSED) != 0);
+    key(window, TT_KEY_ESCAPE, 0);
+
+    /* A button that was held when the menu opened is let go. */
+    point(TTI_PRESS, button);
+    key(window, TT_KEY_F1 + 9, 0);
+    CHECK((state(button) & TTI_PRESSED) == 0);
+    point(TTI_RELEASE, button);
+    key(window, TT_KEY_ESCAPE, 0);
+    point(TTI_MOVE, button);
+    CHECK((state(button) & TTI_PRESSED) == 0 && pressed() == 0);
+    /* The same with the About box. */
+    point(TTI_PRESS, button);
+    CHECK(tt_about(window, "A", "1", "") > 0);
+    point(TTI_RELEASE, button);
+    key(window, TT_KEY_ESCAPE, 0);
+    point(TTI_MOVE, button);
+    CHECK((state(button) & TTI_PRESSED) == 0 && pressed() == 0);
+    tt_quit();
+}
+
+/* So many entries that the menu can only lie on top of its own title. The click
+ * that opens it does not choose one of them. */
+static void check_huge_menu(void)
+{
+    int window;
+    int file;
+    int x;
+    int y;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Huge", 2);
+    file = tt_menu(window, "File");
+    for (int i = 0; i < 30; i++)
+        CHECK(tt_menu_item(file, "Entry") > 0);
+    CHECK(tt_show(window) == 0);
+    settle();
+    x = tti_items[tti_item_find(file)].rect.x + 5;
+    y = tti_items[tti_item_find(file)].rect.y + 5;
+    tti_pointer(place_of(window), TTI_PRESS, x, y);
+    settle();
+    CHECK(open_menu_window() >= 0);
+    point_in_menu(TTI_MOVE, x + 1, y);
+    point_in_menu(TTI_RELEASE, x + 1, y);
+    CHECK(pressed() == 0 && open_menu_window() >= 0);
+    /* The next click does. */
+    point_in_menu(TTI_PRESS, x + 1, 100);
+    point_in_menu(TTI_RELEASE, x + 1, 100);
+    CHECK(pressed() != 0 && open_menu_window() < 0);
+    tt_quit();
+}
+
+/* A word without end is cut, and nothing gets wider than the box. */
+static void check_about(void)
+{
+    char word[301];
+    int window;
+    int about;
+
+    memset(word, 'M', 300);
+    word[300] = '\0';
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("About", 2);
+    CHECK(tt_show(window) == 0);
+    about = tt_about(window, word, word, "Short\n");
+    CHECK(about > 0);
+    settle();
+    CHECK(tti_windows[tti_items[tti_item_find(about)].window].least_width <=
+          TTI_LABEL_WIDTH_MOST + 2 * TTI_MARGIN + 2 * TTI_BORDER);
+    CHECK(tt_button(about, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_close(about) == 0);
+    tt_quit();
+}
+
 static void check_keys(void)
 {
     int window;
@@ -417,6 +567,10 @@ static void check_keys(void)
     CHECK(tt_set_key(plus, 0, 0) == 0);
     key(window, '+', 0);
     CHECK(pressed() == 0);
+    CHECK(tt_set_key(plus, 0x17D, TT_CTRL) == 0); /* a capital Ž */
+    key(window, 0x17E, TT_CTRL);
+    CHECK(pressed() == plus);
+    CHECK(tti_key_from_keysym(0x1B1) == 0x105); /* ą on X */
     /* What nobody uses goes to the program, as it was typed. */
     key(window, 'S', TT_SHIFT);
     CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_KEY && event.key == 'S' &&
@@ -432,6 +586,9 @@ int main(void)
     check_layout();
     check_focus();
     check_pointer();
+    check_menus();
+    check_huge_menu();
+    check_about();
     check_keys();
     return CHECK_RESULT();
 }

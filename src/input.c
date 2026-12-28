@@ -22,10 +22,14 @@ static struct {
     int item, window, code;
 } key_held = {-1, -1, 0};
 
+/* Where the pointer button went down, as far as a menu cares. Letting it go
+ * elsewhere than in a menu, or without having pressed it, chooses nothing. */
+enum { NOT_DOWN, DOWN_ON_TITLE, DOWN_IN_MENU };
+
 /* The menu that is open. */
 static struct {
-    int window, title, selected;
-} menu = {-1, -1, -1};
+    int window, title, selected, down;
+} menu = {-1, -1, -1, NOT_DOWN};
 
 /* The window whose close box is held down. */
 static struct {
@@ -82,8 +86,19 @@ void tti_input_forget(int window)
     if (menu.window == window) {
         tti_input_changed(menu.title);
         menu.window = menu.title = menu.selected = -1;
+        menu.down = NOT_DOWN;
     }
     alt_alone = 0;
+}
+
+void tti_input_let_go(void)
+{
+    if (held.item >= 0)
+        tti_input_changed(held.item);
+    held.item = -1;
+    if (closing.window >= 0)
+        tti_window_changed_all(closing.window);
+    closing.window = -1;
 }
 
 int tti_input_state(int item)
@@ -280,13 +295,14 @@ static void move_selection(int back)
         select_entry(before);
 }
 
-static void open_menu(int title, int by_keyboard)
+static void open_menu(int title, int down)
 {
     int owner = tti_items[title].window;
     tti_rect anchor = tti_items[title].rect;
     int window;
 
     close_menu();
+    tti_input_let_go(); /* from now on the menu gets the pointer */
     if (tti_items[title].first < 0)
         return;
     window = tti_window_add(TTI_MENU, owner);
@@ -295,16 +311,37 @@ static void open_menu(int title, int by_keyboard)
     tti_windows[window].item = title;
     menu.window = window;
     menu.title = title;
+    menu.down = down;
     tti_input_changed(title);
     anchor.height += TTI_BORDER; /* it hangs below the line of the bar */
     if (tti_window_open(window, anchor) != 0) {
         /* Another program holds the pointer. Rather no menu than one that
          * cannot be closed. */
         close_menu();
-        return;
     }
-    if (by_keyboard)
+}
+
+static void open_menu_by_key(int title)
+{
+    open_menu(title, NOT_DOWN);
+    if (menu.window >= 0)
         move_selection(0);
+}
+
+void tti_menu_arrange(int title)
+{
+    if (menu.window >= 0 && menu.title == title)
+        tti_window_arrange(menu.window);
+}
+
+/* Servers do not like it when an open menu changes its size. */
+void tti_menu_open_again(void)
+{
+    int selected = menu.selected;
+
+    open_menu(menu.title, menu.down);
+    if (menu.window >= 0)
+        select_entry(selected);
 }
 
 /* The menu beside the open one, round and round. */
@@ -337,7 +374,7 @@ static void open_menu_beside(int back)
     else
         before = after >= 0 ? after : first;
     if (before >= 0)
-        open_menu(before, 1);
+        open_menu_by_key(before);
 }
 
 /* The first menu, or the first one that starts with this letter. 1 if there
@@ -354,7 +391,7 @@ static int open_menu_for(int window, int letter)
             continue;
         tti_key_simplify(&key, &modifiers);
         if (letter == 0 || key == letter) {
-            open_menu(i, 1);
+            open_menu_by_key(i);
             return 1;
         }
     }
@@ -363,6 +400,9 @@ static int open_menu_for(int window, int letter)
 
 static void choose(int entry, int modifiers)
 {
+    /* It may have become disabled after it was selected. */
+    if (entry < 0 || tti_items[entry].disabled)
+        return;
     close_menu();
     press(entry, 0, 0, modifiers);
 }
@@ -381,6 +421,7 @@ static void menu_pointer(int what, int x, int y)
 {
     const tti_window *w = &tti_windows[menu.window];
     int entry = entry_at(x, y);
+    int down = menu.down;
 
     switch (what) {
     case TTI_PRESS:
@@ -388,9 +429,15 @@ static void menu_pointer(int what, int x, int y)
             close_menu();
         else
             select_entry(entry);
+        menu.down = DOWN_IN_MENU;
         break;
     case TTI_RELEASE:
-        if (entry >= 0 && !tti_items[entry].disabled)
+        menu.down = NOT_DOWN;
+        /* Where the screen is too small, the menu covers its own title. The
+         * click that opened it must not choose what appears there. */
+        if (down == DOWN_IN_MENU ||
+            (down == DOWN_ON_TITLE &&
+             !tti_rect_contains(tti_items[menu.title].rect, x + w->placed_x, y + w->placed_y)))
             choose(entry, 0);
         break;
     case TTI_LEAVE: select_entry(-1); break;
@@ -427,10 +474,16 @@ static void pointer_beside_menu(int window, int what, int x, int y)
         return;
     }
     title = title_at(window, x, y);
-    if (what == TTI_PRESS && (title < 0 || title == menu.title))
+    if (title >= 0 && tti_items[title].first < 0)
+        title = -1; /* there is nothing to open */
+    if (what == TTI_RELEASE)
+        menu.down = NOT_DOWN;
+    else if (what == TTI_PRESS && (title < 0 || title == menu.title))
         close_menu();
-    else if ((what == TTI_PRESS || what == TTI_MOVE) && title >= 0 && title != menu.title)
-        open_menu(title, 0);
+    else if (what == TTI_PRESS)
+        open_menu(title, DOWN_ON_TITLE);
+    else if (what == TTI_MOVE && title >= 0 && title != menu.title)
+        open_menu(title, menu.down);
     else if (what == TTI_MOVE)
         select_entry(-1);
 }
@@ -444,8 +497,7 @@ static void menu_key(int key, int modifiers)
     case TT_KEY_RIGHT: open_menu_beside(0); break;
     case TT_KEY_ENTER:
     case ' ':
-        if (menu.selected >= 0)
-            choose(menu.selected, modifiers);
+        choose(menu.selected, modifiers);
         break;
     case TT_KEY_ESCAPE:
     case TT_KEY_F1 + 9: close_menu(); break;
@@ -544,9 +596,10 @@ static void item_pointer(int window, int what, int x, int y)
 
     if (what == TTI_PRESS) {
         if (title_at(window, x, y) >= 0) {
-            open_menu(title_at(window, x, y), 0);
+            open_menu(title_at(window, x, y), DOWN_ON_TITLE);
             return;
         }
+        tti_input_let_go();
         held.item = button_at(window, x, y);
         held.over = 1;
         /* Tab goes on from here, but the frame is only for the keyboard. */
@@ -591,18 +644,35 @@ void tti_pointer(int window, int what, int x, int y)
 
 /* ---- The keyboard ---- */
 
+/* Lower case for the Latin letters up to U+017F. In Unicode the capital mostly
+ * comes right before its small letter. */
+static int lower_case(int key)
+{
+    int in_latin_1 = key >= 0xC0 && key <= 0xDE && key != 0xD7;
+    int even_capitals = (key >= 0x100 && key <= 0x137 && key != 0x130 && key != 0x131) ||
+                        (key >= 0x14A && key <= 0x177);
+    int odd_capitals = (key >= 0x139 && key <= 0x148) || (key >= 0x179 && key <= 0x17E);
+
+    if ((key >= 'A' && key <= 'Z') || in_latin_1)
+        return key + 32;
+    if ((even_capitals && key % 2 == 0) || (odd_capitals && key % 2 == 1))
+        return key + 1;
+    return key == 0x178 ? 0xFF : key;
+}
+
+static int is_letter(int key)
+{
+    return (key >= 'a' && key <= 'z') || (key >= 0xDF && key <= 0x17F && key != 0xF7);
+}
+
 void tti_key_simplify(int *key, int *modifiers)
 {
-    int letter;
-
     if (*key <= ' ' || *key >= TT_KEY_LEFT || *key == TT_KEY_DELETE)
         return;
-    letter = (*key >= 'a' && *key <= 'z') || (*key >= 'A' && *key <= 'Z');
-    if (*key >= 'A' && *key <= 'Z')
-        *key += 'a' - 'A';
+    *key = lower_case(*key);
     /* Which keys need Shift depends on the keyboard: '+' does on some. So
      * Shift only counts for letters, and only beside Ctrl or Alt. */
-    if (!letter || !(*modifiers & (TT_CTRL | TT_ALT)))
+    if (!is_letter(*key) || !(*modifiers & (TT_CTRL | TT_ALT)))
         *modifiers &= ~TT_SHIFT;
 }
 
