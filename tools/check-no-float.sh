@@ -1,11 +1,15 @@
 #!/bin/sh
-# HANDOFF section 9: no floating point and no atomics in our code.
+# HANDOFF section 9: no floating point, atomics or inline assembler in our code.
 #
 #   check-no-float.sh          checks the library
 #   check-no-float.sh FILE.c   builds FILE.c into the library first
 #
-# On x86-64 the compiler itself refuses floating point. For i386 it quietly
-# calls helper functions instead, so we look for those in the object files.
+# No single test sees everything, so there are three:
+# - The words in the sources. Atomics and inline assembler often leave no trace
+#   in an object file.
+# - The compiler: on x86-64 it refuses most floating point, but not all.
+# - The object files, on x86-64 and i386: instead of refusing, the compiler can
+#   quietly call helper functions, and those have names.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -21,28 +25,45 @@ build() { # directory, compiler flags
     cmake --build "$work/$1" --target twotone_objects >> "$work/$1.log" 2>&1
 }
 
+words='float|double|_Complex|asm|__asm|__asm__|_Atomic'
+parts='math\.h|stdatomic|__atomic_|__sync_|__builtin_ia32|(mm|x86|arm_neon)[a-z]*\.h'
+formats='%[-+ #0-9.*]*L?[aAeEfFgG]'
+# shellcheck disable=SC2086
+found=$(grep -nwE "$words" "$root"/src/*.[ch] "$root"/include/*.h $extra || true
+    grep -nE "$parts|$formats" "$root"/src/*.[ch] "$root"/include/*.h $extra || true)
+if [ -n "$found" ]; then
+    echo "$found"
+    echo "sources: the lines above use something that is not allowed"
+    result=1
+else
+    echo "sources: no floating point, atomics or inline assembler"
+fi
+
+# The helpers are named after what they do and their types: __muldf3,
+# __floatsidf, __fixsfsi and so on. sf, df, xf and tf are the float types.
+check_helpers() { # directory
+    objects=$(find "$work/$1" -name '*.o')
+    [ -n "$objects" ] || { echo "$1: no object files found"; result=1; return; }
+    # shellcheck disable=SC2086
+    if nm -A -u $objects | grep -E ' __[a-z]+[sdxt]f[a-z]*[0-9]?$| __(atomic|sync)_'; then
+        echo "$1: the calls above are floating point or atomic helpers"
+        result=1
+    else
+        echo "$1: no helper calls for floating point or atomics"
+    fi
+}
+
 build i386 "-m32 -march=i386 -mgeneral-regs-only" &
 i386=$!
 if build x86-64 "-mgeneral-regs-only"; then
-    echo "x86-64: no floating point"
+    check_helpers x86-64
 else
     grep -E 'error|Error' "$work/x86-64.log" || cat "$work/x86-64.log"
     echo "x86-64: the build without floating point failed"
     result=1
 fi
-
 if wait $i386; then
-    objects=$(find "$work/i386" -name '*.o')
-    [ -n "$objects" ] || { echo "i386: no object files found"; exit 1; }
-    # The helpers are named after what they do and their types: __muldf3,
-    # __floatsidf, __fixsfsi and so on. sf, df, xf and tf are the float types.
-    # shellcheck disable=SC2086
-    if nm -A -u $objects | grep -E ' __[a-z]+([sdxt]f[a-z]*[0-9]?|_fetch.*)$| __(atomic|sync)_'; then
-        echo "i386: the calls above are floating point or atomic helpers"
-        result=1
-    else
-        echo "i386: no helper calls for floating point or atomics"
-    fi
+    check_helpers i386
 else
     cat "$work/i386.log"
     echo "i386: the build failed"

@@ -26,6 +26,9 @@ sh "$root/tools/check-no-float.sh" > "$work/no-float.log" 2>&1 &
 no_float=$!
 sh "$root/tools/check-no-float.sh" "$root/tests/planted_double.c" > "$work/planted.log" 2>&1 &
 planted=$!
+sh "$root/tools/check-no-float.sh" "$root/tests/planted_atomic.c" \
+    > "$work/planted-atomic.log" 2>&1 &
+planted_atomic=$!
 (cd "$root" && python3 tools/convert-font.py third_party/terminus-font |
     cmp - src/font_table.c) > "$work/font.log" 2>&1 &
 font=$!
@@ -88,12 +91,21 @@ echo "yes"
 say "No floating point"
 if wait $no_float; then cat "$work/no-float.log"; else cat "$work/no-float.log"; exit 1; fi
 
-say "A planted double must be noticed twice"
+say "Planted faults must be noticed, each for its own reason"
 if wait $planted; then
-    echo "It was not noticed"
+    echo "The planted double was not noticed"
     exit 1
 fi
-grep -E '^(x86-64|i386): the' "$work/planted.log"
-[ "$(grep -cE '^(x86-64|i386): the' "$work/planted.log")" = 2 ]
+# Any other failure must not count as success.
+for evidence in 'planted_double\.c:[0-9]+:double ' 'planted_double\.c.*error: SSE register' \
+    'planted_double\.c\.o: +U __muldf3'; do
+    grep -m1 -E "$evidence" "$work/planted.log" ||
+        { cat "$work/planted.log"; echo "Missing: $evidence"; exit 1; }
+done
+if wait $planted_atomic; then
+    echo "The planted atomic was not noticed"
+    exit 1
+fi
+grep -m1 -E 'planted_atomic\.c:[0-9]+:.*__atomic_store_n' "$work/planted-atomic.log"
 
 say "All checks passed"

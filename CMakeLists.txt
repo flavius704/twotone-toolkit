@@ -73,14 +73,18 @@ target_link_libraries(twotone PRIVATE ${libraries})
 target_link_libraries(twotone_static PUBLIC ${libraries})
 
 list(JOIN private_packages " " private_packages)
+# Relative to the file itself, so that "cmake --install --prefix" works.
+file(RELATIVE_PATH prefix_from_pc "/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "/")
 configure_file(tools/twotone.pc.in twotone.pc @ONLY)
 
 install(TARGETS twotone twotone_static
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES include/twotone.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/twotone.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
-install(FILES README.md LICENSE THIRD-PARTY-NOTICES.md third_party/terminus-font/OFL.TXT
-    DESTINATION ${CMAKE_INSTALL_DOCDIR})
+install(FILES README.md LICENSE THIRD-PARTY-NOTICES.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+# The same path as in the repository, because the notices link to it.
+install(FILES third_party/terminus-font/OFL.TXT
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}/third_party/terminus-font)
 
 if(TWOTONE_TESTS)
     enable_testing()
