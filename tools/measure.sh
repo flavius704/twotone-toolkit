@@ -5,6 +5,7 @@ set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$root/build-measure
+mkdir -p "$work"
 cmake -S "$root" -B "$work" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS= -DTWOTONE_WAYLAND=OFF \
     -DTWOTONE_TRUETYPE=OFF > "$work/log.txt"
 cmake --build "$work" -j 4 >> "$work/log.txt"

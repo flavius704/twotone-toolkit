@@ -5,6 +5,7 @@ set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$root/build-random
+mkdir -p "$work"
 seconds=$1
 seed=${2:-$(date +%s)}
 cmake -S "$root" -B "$work" -DCMAKE_BUILD_TYPE=Debug \
