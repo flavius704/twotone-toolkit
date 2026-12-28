@@ -65,6 +65,20 @@ class Screen:
 
 
 started = []
+is_starting = False
+is_stopped = False
+
+
+def start(command, **options):
+    """A signal has to wait until we know the new program."""
+    global is_starting
+    is_starting = True
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, **options)
+    started.append(process)
+    is_starting = False
+    if is_stopped:
+        stopped()
+    return process
 
 
 def end_all():
@@ -77,6 +91,10 @@ def end_all():
 
 
 def stopped(*_):
+    global is_stopped
+    is_stopped = True
+    if is_starting:
+        return
     end_all()
     os._exit(1) # at once: nobody waits for a result any more
 
@@ -88,9 +106,7 @@ for number in (signal.SIGTERM, signal.SIGHUP):
 
 class User:
     def __init__(self):
-        self.process = subprocess.Popen([INJECT], stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, text=True)
-        started.append(self.process)
+        self.process = start([INJECT], stdin=subprocess.PIPE)
         assert self.process.stdout.readline() == "ok\n"
 
     def do(self, *lines):
@@ -130,9 +146,7 @@ def window(title):
 
 class Program:
     def __init__(self, *command, **environment):
-        self.process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True,
-                                        env=dict(os.environ, **environment))
-        started.append(self.process)
+        self.process = start(command, env=dict(os.environ, **environment))
         os.set_blocking(self.process.stdout.fileno(), False)
         self.output = ""
 

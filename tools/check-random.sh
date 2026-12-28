@@ -39,6 +39,7 @@ run calls-wayland wayland "$work/tests/random_program" "$((seed + 1))" "$seconds
 # If Sway itself crashes, that must be said, and the time still has to be used up.
 user() { # server, seed
     pids=""
+    trap stop_all INT TERM HUP # a subshell forgets it
     end=$(($(date +%s) + seconds))
     crashes=0
     while [ "$(date +%s)" -lt "$end" ]; do

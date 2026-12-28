@@ -15,26 +15,48 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/twotone.XXXXXX")
 server=
 command=
 watcher=
-gone() { # process number, seconds: waits, and returns 1 if it is still there
-    tries=$(($2 * 20))
-    while kill -0 "$1" 2> /dev/null; do
-        tries=$((tries - 1))
-        [ $tries -gt 0 ] || return 1
-        sleep 0.05
-    done
+end() { # process number: asks, and after 5 seconds no longer asks
+    kill "$1" 2> /dev/null || return 0
+    (
+        tries=50
+        while [ $tries -gt 0 ] && kill -0 "$1"; do
+            tries=$((tries - 1))
+            sleep 0.1
+        done
+        kill -KILL "$1"
+    ) > /dev/null 2>&1 &
+    wait "$1" 2> /dev/null || true
+    kill $! 2> /dev/null || true
+}
+clean() {
+    # A server that was killed leaves these. Only ours: its number is in the lock.
+    number=${DISPLAY#:}
+    if [ -n "$number" ] && [ "$(tr -d ' ' 2> /dev/null < "/tmp/.X$number-lock")" = "$server" ]; then
+        rm -f "/tmp/.X$number-lock" "/tmp/.X11-unix/X$number"
+    fi
+    rm -rf "$work"
 }
 finish() {
     trap '' INT TERM HUP
-    # Still running only if we were stopped. It has to end its own programs.
-    if [ -n "$command" ] && kill "$command" 2> /dev/null; then
-        gone "$command" 5 || kill -KILL "$command" 2> /dev/null || true
-    fi
     [ -z "$watcher" ] || kill "$watcher" 2> /dev/null || true
-    if [ -n "$server" ]; then
-        kill "$server" 2> /dev/null || true
-        wait "$server" 2> /dev/null || true
-    fi
-    rm -rf "$work"
+    # Still running only if we were stopped. It has to end its own programs.
+    [ -z "$command" ] || end "$command"
+    [ -z "$server" ] || end "$server"
+    clean
+}
+# If whoever started us is killed, nobody tells us. If we are killed, somebody
+# has to clean up. We may not be allowed to ask about a parent of another user.
+watch() {
+    parent=$PPID
+    kill -0 "$parent" || parent=$$
+    while kill -0 "$parent" && kill -0 $$; do sleep 1; done
+    kill $$ && exit
+    kill "$command"
+    sleep 2
+    kill "$server"
+    sleep 1
+    kill -KILL "$command" "$server"
+    clean
 }
 trap finish EXIT
 trap 'exit 1' INT TERM HUP
@@ -52,7 +74,8 @@ wait_for() { # file
     done
 }
 
-unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET TT_SCALE TT_BACKEND || true
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK TT_SCALE TT_BACKEND || true
+DISPLAY=
 
 if [ "$kind" = x ]; then
     command -v Xvfb > /dev/null || exit 77
@@ -92,10 +115,12 @@ export TEST_SERVER="$server"
 result=0
 # In the background, because the shell handles a signal only when it does not
 # wait for a command in the foreground.
-"$@" <&0 &
+# Some shells give it an empty input unless we say otherwise.
+if (exec 3<&0) 2> /dev/null; then exec 3<&0; else exec 3< /dev/null; fi
+"$@" <&3 3<&- &
 command=$!
-# If whoever started us is killed, nobody tells us.
-while kill -0 "$PPID" 2> /dev/null; do sleep 1; done > /dev/null 2>&1 && kill $$ &
+exec 3<&-
+watch > /dev/null 2>&1 &
 watcher=$!
 wait "$command" || result=$?
 command=
