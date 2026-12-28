@@ -67,6 +67,14 @@ if [ ! -x "$work/gcc-both/demo/calculator-fasm" ]; then
     echo "The Calculator in fasm was not built. Is fasm in the PATH?"
     exit 1
 fi
+for section in text rodata; do
+    bytes=$(size -A -d "$work/gcc-both/demo/calculator-fasm.o" |
+        awk -v name=".$section" '$1 == name { print $2 }')
+    if ! grep -q " $bytes bytes" "$root/README.md"; then
+        echo "The README has another size than $bytes bytes for .$section of the Calculator"
+        exit 1
+    fi
+done
 
 # After the builds, so that the machine is not overloaded: some of these tests
 # measure how often a program wakes up. clang gets no round of its own; what

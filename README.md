@@ -25,6 +25,10 @@ is only for x86-64. Where fasm does not run, assemble on Linux and link there:
     fasm demo/calculator.asm calculator.o
     cc -o calculator-fasm calculator.o -ltwotone
 
+Its own code is 2126 bytes, and its texts and the table of buttons are 828 bytes. The
+finished file is larger, 14 to 16 KB. The rest is what every program for a shared
+library needs, and empty space that keeps code and data on separate pages.
+
     cmake -B build
     cmake --build build
     ctest --test-dir build
