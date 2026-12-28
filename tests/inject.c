@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -27,7 +28,14 @@ static struct zwlr_virtual_pointer_v1 *pointer;
 static struct zwp_virtual_keyboard_v1 *keyboard;
 static struct xkb_keymap *keymap;
 static struct xkb_state *state;
-static uint32_t clock_ms;
+/* The clock that servers use, too. */
+static uint32_t milliseconds(void)
+{
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint32_t)now.tv_sec * 1000u + (uint32_t)(now.tv_nsec / 1000000);
+}
 
 static void fail(const char *why)
 {
@@ -108,7 +116,7 @@ static uint32_t find_key(const char *name, int *found_level)
 
 static void press(uint32_t code, int down)
 {
-    zwp_virtual_keyboard_v1_key(keyboard, clock_ms++, code, down ? 1 : 0);
+    zwp_virtual_keyboard_v1_key(keyboard, milliseconds(), code, down ? 1 : 0);
     xkb_state_update_key(state, code + 8, down ? XKB_KEY_DOWN : XKB_KEY_UP);
     zwp_virtual_keyboard_v1_modifiers(keyboard,
                                       xkb_state_serialize_mods(state, XKB_STATE_MODS_DEPRESSED),
@@ -158,11 +166,16 @@ static void obey(char *line)
     int unused;
 
     if (sscanf(line, "move %d %d", &x, &y) == 2) {
-        zwlr_virtual_pointer_v1_motion_absolute(pointer, clock_ms++, (uint32_t)x, (uint32_t)y,
+        zwlr_virtual_pointer_v1_motion_absolute(pointer, milliseconds(), (uint32_t)x, (uint32_t)y,
                                                 1280, 800);
         zwlr_virtual_pointer_v1_frame(pointer);
     } else if (strcmp(line, "down\n") == 0 || strcmp(line, "up\n") == 0) {
-        zwlr_virtual_pointer_v1_button(pointer, clock_ms++, 0x110, line[0] == 'd' ? 1 : 0);
+        zwlr_virtual_pointer_v1_button(pointer, milliseconds(), 0x110, line[0] == 'd' ? 1 : 0);
+        zwlr_virtual_pointer_v1_frame(pointer);
+    } else if (sscanf(line, "wheel %d", &y) == 1) { /* steps, down is positive */
+        zwlr_virtual_pointer_v1_axis_source(pointer, WL_POINTER_AXIS_SOURCE_WHEEL);
+        zwlr_virtual_pointer_v1_axis_discrete(pointer, milliseconds(), 0,
+                                              wl_fixed_from_int(15 * y), y);
         zwlr_virtual_pointer_v1_frame(pointer);
     } else if (sscanf(line, "keydown %63s", name) == 1) {
         press(find_key(name, &unused), 1);

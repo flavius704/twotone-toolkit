@@ -1,17 +1,25 @@
 /* Where each item goes: rows and grids, never fixed positions.
  *
  * All cells of a grid have the same size, so the widest and the highest item
- * decide for all. In a window, items and grids stand below each other; when
- * the window is larger than needed, the grids share the rest. */
+ * decide for all, unless its items have weights. In a window or a panel, items
+ * stand below each other. What is left over goes to those with a weight. */
 #ifndef TTI_LAYOUT_H
 #define TTI_LAYOUT_H
 
 #include "item.h"
 
-/* The least size of what is inside a window, with the menu bar. */
-void tti_layout_need(int window_item, int *width, int *height);
-/* Gives every item its rectangle. Call tti_layout_need() first. */
-void tti_layout_place(int window_item, tti_rect inside);
+/* The least size of what is inside a window, with the menu bar. The height is the
+ * one for this width: labels need more lines in a narrow window. A comfortable
+ * size does not make labels as narrow as they can be. 0, or an error. */
+int tti_layout_need(int window_item, int inside_width, int comfortable, int *width, int *height);
+/* Gives every item its rectangle. Call tti_layout_need() first. 0, or an error. */
+int tti_layout_place(int window_item, tti_rect inside);
+/* What is inside the frame of a panel, a scrolled area or pages. */
+tti_rect tti_layout_inside(const tti_item *item);
+tti_rect tti_layout_tab(int page);
+tti_rect tti_layout_scroll_bar(const tti_item *item);
+/* 1 if a window holds nothing but panels: then dots are seen between them. */
+int tti_layout_on_ground(int window_item);
 /* The size of a menu when it is open. Places its entries. */
 void tti_layout_menu(int menu, int *width, int *height);
 

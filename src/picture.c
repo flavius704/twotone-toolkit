@@ -227,6 +227,31 @@ void tti_checker(tti_picture *picture, tti_rect rect, int square)
     }
 }
 
+void tti_dots(tti_picture *picture, tti_rect rect, int square)
+{
+    tti_rect seen = visible_part(picture, rect);
+    int in = (square - TTI_DOT) / 2;
+    /* seen lies inside rect, so the differences are not negative. */
+    int first_column = (int)(((unsigned)seen.x - (unsigned)rect.x) / (unsigned)square);
+    int first_row = (int)(((unsigned)seen.y - (unsigned)rect.y) / (unsigned)square);
+    tti_rect before = picture->clip;
+
+    tti_fill(picture, rect, TTI_PAPER);
+    picture->clip = tti_rect_common(before, tti_picture_pixels(picture, seen));
+    for (int row = first_row;; row++) {
+        int y = sum(rect.y, row * square + in);
+        if (y >= sum(seen.y, seen.height))
+            break;
+        for (int column = first_column;; column++) {
+            int x = sum(rect.x, column * square + in);
+            if (x >= sum(seen.x, seen.width))
+                break;
+            tti_fill(picture, (tti_rect){x, y, TTI_DOT, TTI_DOT}, TTI_INK);
+        }
+    }
+    picture->clip = before;
+}
+
 /* Dots from start to end, the same distance from both. */
 static void dotted_line(tti_picture *picture, int x, int y, int length, int down)
 {

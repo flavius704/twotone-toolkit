@@ -53,5 +53,12 @@ int tti_fitting_bytes(const tti_font *font, const char *text, int room);
 /* The width of the first bytes as they are drawn at this scale. That can be a
  * little less than what the layout keeps free for a system font. */
 int tti_drawn_width(const tti_font *font, const char *text, int bytes, int scale);
+/* Of the first bytes. */
+int tti_part_width(const tti_font *font, const char *text, int bytes);
+
+/* Text in lines: they end with a line feed, or between two words before they get
+ * wider than room. A word that is wider than that has a line of its own. Says how
+ * many bytes this line has, and returns where the next one starts, or NULL. */
+const char *tti_line(const tti_font *font, const char *text, int room, int *bytes);
 
 #endif

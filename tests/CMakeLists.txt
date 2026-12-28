@@ -21,6 +21,7 @@ twotone_test(test_picture)
 # Compares with the stored pictures. What it drew is left in the build
 # directory, so that a difference can be looked at: tools/show-pictures.py
 twotone_test(test_look ${CMAKE_CURRENT_SOURCE_DIR}/pictures ${CMAKE_CURRENT_BINARY_DIR}/drawn)
+twotone_test(test_parts ${CMAKE_CURRENT_SOURCE_DIR}/pictures ${CMAKE_CURRENT_BINARY_DIR}/drawn)
 
 foreach(name draw_display draw_fonts)
     twotone_program(${name})
@@ -77,8 +78,9 @@ twotone_program(test_wait)
 twotone_program(test_loop)
 twotone_program(test_lost)
 twotone_program(test_items)
+twotone_program(test_structure)
 twotone_program(random_program)
-foreach(name test_items random_program)
+foreach(name test_items test_structure random_program)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
 if(TWOTONE_TRUETYPE)
@@ -108,7 +110,7 @@ if(TWOTONE_X)
     target_link_libraries(measure PRIVATE PkgConfig::X11)
 endif()
 foreach(server ${servers})
-    foreach(name test_wait test_loop test_lost test_items)
+    foreach(name test_wait test_loop test_lost test_items test_structure)
         server_test(${name} ${server} $<TARGET_FILE:${name}>)
     endforeach()
     # A short taste. For a milestone it runs for an hour: tools/check-random.sh
@@ -129,6 +131,10 @@ if(TWOTONE_WAYLAND AND PYTHON3)
                 ${CMAKE_CURRENT_SOURCE_DIR}/drive_calculator.py $<TARGET_FILE:${calculator}>
                 $<TARGET_FILE:draw_display>)
         endforeach()
+        if(TARGET parts)
+            server_test(drive_parts ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_parts.py
+                $<TARGET_FILE:parts>)
+        endif()
         if(TARGET calculator-fasm)
             server_test(same_look ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/same_look.py
                 $<TARGET_FILE:calculator> $<TARGET_FILE:calculator-fasm>)

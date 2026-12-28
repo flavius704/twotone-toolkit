@@ -11,7 +11,12 @@ enum {
     TTI_GRID,
     TTI_BUTTON,
     TTI_DISPLAY,
-    TTI_LABEL, /* only in the About box, so far */
+    TTI_LABEL,
+    TTI_LINE,
+    TTI_PANEL,
+    TTI_SCROLL, /* a panel that can be smaller than what is in it */
+    TTI_PAGES,
+    TTI_PAGE,
     TTI_MENU_TITLE,
     TTI_MENU_ENTRY
 };
@@ -30,11 +35,19 @@ typedef struct {
     int columns, rows;           /* of a grid; it counts the rows itself */
     int span_columns, span_rows; /* in a grid */
     int column, row;
+    int weighted, weight_columns, weight_rows; /* tt_weight() */
+    int own_sizes;                             /* of a grid: an item in it is weighted */
+    int wish_width, wish_height;               /* tt_set_size() */
     int need_width, need_height;
     tti_rect rect; /* in its window; of a menu entry, in the open menu */
+    tti_rect view; /* the part of the window where it can be seen */
+
+    int value;                 /* of pages: the number of the open one */
+    int has_bar;               /* of a scrolled area, and these: */
+    int offset, seen, content; /* in logical units, from the top */
 
     const tti_font *font;
-    int disabled, stop;
+    int disabled, stop, centred;
     struct {
         int key, modifiers;
     } keys[TTI_KEYS_MOST]; /* unused ones are 0 */
@@ -49,6 +62,12 @@ int tti_item_add(int kind, int window, int parent, const char *text);
 /* The next item of the same window, parents before their children; -1 at the
  * end. Start with the item of the window. */
 int tti_item_after(int item);
+/* The same, but leaves out what lies on closed pages. */
+int tti_item_after_open(int item);
+/* Can the program put items into this kind? */
+int tti_item_holds_items(int kind);
+/* A page by its number, or -1. */
+int tti_item_page(int pages, int number);
 /* Forgets every item of a window. */
 void tti_items_forget(int window);
 void tti_items_forget_all(void);

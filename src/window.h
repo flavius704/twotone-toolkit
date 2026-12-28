@@ -11,10 +11,13 @@ typedef struct {
     int owner; /* place in tti_windows, or -1 */
     int open;  /* the server knows it */
     int own_title;
+    int ours;   /* the About box: nothing for the program to change or hear of */
+    int number; /* grows with each window that is opened */
 
     tti_picture picture;
     int width, height;             /* logical units, as seen */
     int least_width, least_height; /* logical units */
+    int first_width, first_height; /* when it was opened */
     int wanted_width, wanted_height, wanted_scale; /* the server's last word, pixels */
 
     tti_rect changed; /* to be drawn, logical units */
@@ -30,7 +33,7 @@ typedef struct {
 
 extern tti_window tti_windows[TTI_WINDOWS_MOST];
 
-/* The place in tti_windows for the handle of a normal window, or an error. */
+/* The place in tti_windows for the handle of a window of the program, or an error. */
 int tti_window_find(int handle);
 
 /* What tt_set_application() was told, or "". */

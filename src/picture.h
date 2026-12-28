@@ -45,6 +45,9 @@ void tti_frame(tti_picture *picture, tti_rect rect, int thickness, int colour);
  * in reverse order of the last ones. */
 void tti_fill_round(tti_picture *picture, tti_rect rect, const int *insets, int rows, int colour);
 void tti_checker(tti_picture *picture, tti_rect rect, int square);
+/* Dots of TTI_DOT, one in the middle of each square of this size. The squares are
+ * counted from the corner of rect. */
+void tti_dots(tti_picture *picture, tti_rect rect, int square);
 /* A dotted line along the inside of rect. round moves the corner dots in. */
 void tti_dotted_frame(tti_picture *picture, tti_rect rect, int round);
 

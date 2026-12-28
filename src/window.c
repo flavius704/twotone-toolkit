@@ -7,12 +7,14 @@
 #include "paint.h"
 #include "twotone.h"
 
+#include <limits.h>
 #include <string.h>
 
 tti_window tti_windows[TTI_WINDOWS_MOST];
 
 static const tti_rect nothing = {0, 0, 0, 0};
 
+static int greater(int a, int b) { return a > b ? a : b; }
 static int is_empty(tti_rect rect) { return rect.width <= 0 || rect.height <= 0; }
 
 int tti_window_add(int kind, int owner)
@@ -55,19 +57,23 @@ tti_rect tti_window_inside(const tti_window *window)
     return rect;
 }
 
-static void arrange(int window)
+/* 0, or an error. */
+static int arrange(int window)
 {
     tti_window *w = &tti_windows[window];
     int width;
     int height;
+    int error = 0;
 
     w->arrange = 0;
     if (w->kind == TTI_MENU) {
         tti_layout_menu(w->item, &width, &height);
     } else {
-        tti_layout_need(w->item, &width, &height);
+        tti_rect inside = tti_window_inside(w);
+        error = tti_layout_need(w->item, inside.width, 0, &width, &height);
         add_frame(w, &width, &height);
-        tti_layout_place(w->item, tti_window_inside(w));
+        if (error == 0)
+            error = tti_layout_place(w->item, inside);
     }
     if (width != w->least_width || height != w->least_height) {
         w->least_width = width;
@@ -76,6 +82,7 @@ static void arrange(int window)
             tti_server->set_least(window, width, height);
     }
     tti_window_changed_all(window);
+    return error;
 }
 
 void tti_window_arrange(int window) { tti_windows[window].arrange = 1; }
@@ -93,20 +100,50 @@ static const char *application_of(int window)
     return tti_items[tti_windows[window].item].text;
 }
 
-int tti_window_open(int window, tti_rect anchor)
+/* As wide as is comfortable, or as the program wished, and as high as that width
+ * demands. */
+static int first_size(int window)
 {
     tti_window *w = &tti_windows[window];
-    tti_opening opening;
-    int error;
+    const tti_item *item = &tti_items[w->item];
+    int width = item->wish_width;
+    int height;
+    int unused;
+    int error = 0;
 
-    arrange(window);
+    if (width == 0)
+        error = tti_layout_need(w->item, 0, 1, &width, &height);
+    w->first_width = greater(width, w->least_width);
+    if (error == 0)
+        error = tti_layout_need(w->item, w->first_width, 0, &unused, &w->least_height);
+    w->first_height = greater(item->wish_height, w->least_height);
+    return error;
+}
+
+int tti_window_open(int window, tti_rect anchor)
+{
+    static int opened;
+    tti_window *w = &tti_windows[window];
+    tti_opening opening = {0};
+    int error = arrange(window);
+
+    w->first_width = w->least_width;
+    w->first_height = w->least_height;
+    if (error == 0 && w->kind != TTI_MENU)
+        error = first_size(window);
+    if (error != 0)
+        return error;
+    opening.width = w->first_width;
+    opening.height = w->first_height;
     opening.kind = w->kind;
     opening.owner = w->owner;
     opening.title = tti_items[w->item].text;
     opening.application = application_of(window);
-    opening.width = w->least_width;
-    opening.height = w->least_height;
+    opening.least_width = w->least_width;
+    opening.least_height = w->least_height;
+    opening.one_size = w->ours;
     opening.anchor = anchor;
+    w->number = opened = opened < INT_MAX ? opened + 1 : 1;
     w->open = 1; /* first, because the carrier already reports the size */
     error = tti_server->open(window, &opening);
     if (error != 0)
@@ -181,6 +218,36 @@ void tti_window_placed(int window, int x, int y)
     tti_windows[window].placed_y = y / scale;
 }
 
+static void draw_scroll(tti_picture *picture, const tti_item *item, int state)
+{
+    tti_paint_panel(picture, item->rect, item->text);
+    if (item->has_bar)
+        tti_paint_scroll_bar(picture, tti_layout_scroll_bar(item),
+                             (tti_scrolled){item->offset, item->seen, item->content},
+                             tti_input_scroll_part((int)(item - tti_items)));
+    if (state & TTI_FOCUSED)
+        tti_frame(picture, tti_rect_grown(tti_layout_inside(item), -TTI_FOCUS_GAP),
+                  TTI_FOCUS_LINE, TTI_INK);
+}
+
+/* The open tab comes last: it covers the line of the page and its neighbours. */
+static void draw_pages(tti_picture *picture, const tti_item *item, int state)
+{
+    int open = tti_item_page((int)(item - tti_items), item->value);
+    tti_rect page = item->rect;
+
+    page.y += TTI_TAB_HEIGHT;
+    page.height -= TTI_TAB_HEIGHT;
+    tti_paint_panel(picture, page, "");
+    for (int i = item->first; i >= 0; i = tti_items[i].next)
+        if (i != open)
+            tti_paint_tab(picture, tti_layout_tab(i), tti_items[i].text,
+                          tti_items[i].disabled ? TTI_DISABLED : 0);
+    if (open >= 0)
+        tti_paint_tab(picture, tti_layout_tab(open), tti_items[open].text,
+                      TTI_OPEN | (state & TTI_FOCUSED));
+}
+
 static void draw_item(tti_picture *picture, const tti_item *item, int state)
 {
     char shortcut[TTI_SHORTCUT_SIZE];
@@ -190,7 +257,13 @@ static void draw_item(tti_picture *picture, const tti_item *item, int state)
         tti_paint_button(picture, item->rect, item->font, item->text, state);
         break;
     case TTI_DISPLAY: tti_paint_display(picture, item->rect, item->text); break;
-    case TTI_LABEL: tti_paint_label(picture, item->rect, item->font, item->text); break;
+    case TTI_LABEL: 
+        tti_paint_label(picture, item->rect, item->font, item->text, item->centred);
+        break;
+    case TTI_LINE: tti_paint_line(picture, item->rect); break;
+    case TTI_PANEL: tti_paint_panel(picture, item->rect, item->text); break;
+    case TTI_SCROLL: draw_scroll(picture, item, state); break;
+    case TTI_PAGES: draw_pages(picture, item, state); break;
     case TTI_MENU_TITLE: tti_paint_menu_title(picture, item->rect, item->text, state); break;
     case TTI_MENU_ENTRY:
         tti_shortcut_text(item, shortcut);
@@ -200,19 +273,28 @@ static void draw_item(tti_picture *picture, const tti_item *item, int state)
     }
 }
 
-/* The window's items, or the entries of an open menu, as far as they changed. */
+/* The entries of an open menu, as far as they changed. */
+static void draw_entries(tti_window *w)
+{
+    for (int i = tti_items[w->item].first; i >= 0; i = tti_items[i].next)
+        if (!is_empty(tti_rect_common(tti_items[i].rect, w->changed)))
+            draw_item(&w->picture, &tti_items[i], tti_input_state(i));
+}
+
+/* Parents come before what is in them, and nothing sticks out of its parent. */
 static void draw_items(tti_window *w)
 {
-    int item = w->kind == TTI_MENU ? tti_items[w->item].first : tti_item_after(w->item);
+    tti_rect clip = w->picture.clip;
 
-    while (item >= 0) {
-        const tti_item *it = &tti_items[item];
-        tti_rect reach = tti_rect_grown(it->rect, TTI_REACH);
-        int wanted = w->kind == TTI_MENU || it->kind != TTI_MENU_ENTRY;
-        if (wanted && !is_empty(tti_rect_common(reach, w->changed)))
-            draw_item(&w->picture, it, tti_input_state(item));
-        item = w->kind == TTI_MENU ? it->next : tti_item_after(item);
+    for (int i = tti_item_after_open(w->item); i >= 0; i = tti_item_after_open(i)) {
+        const tti_item *it = &tti_items[i];
+        tti_rect seen = tti_rect_common(tti_rect_grown(it->rect, TTI_REACH), it->view);
+        if (it->kind == TTI_MENU_ENTRY || is_empty(tti_rect_common(seen, w->changed)))
+            continue;
+        w->picture.clip = tti_rect_common(clip, tti_picture_pixels(&w->picture, it->view));
+        draw_item(&w->picture, it, tti_input_state(i));
     }
+    w->picture.clip = clip;
 }
 
 static void draw(tti_window *w)
@@ -223,7 +305,10 @@ static void draw(tti_window *w)
     tti_fill(picture, w->changed, TTI_PAPER);
     if (w->kind == TTI_MENU) {
         tti_paint_menu(picture, (tti_rect){0, 0, w->width, w->height});
+        draw_entries(w);
     } else {
+        if (tti_layout_on_ground(w->item))
+            tti_paint_ground(picture, tti_window_inside(w));
         if (w->own_title) {
             tti_frame(picture, (tti_rect){0, 0, w->width, w->height}, TTI_BORDER, TTI_INK);
             tti_paint_title_bar(picture, tti_input_title_bar(w), tti_items[w->item].text,
@@ -234,8 +319,8 @@ static void draw(tti_window *w)
             bar.height = TTI_MENU_BAR_HEIGHT;
             tti_paint_menu_bar(picture, bar);
         }
+        draw_items(w);
     }
-    draw_items(w);
     w->unsent = tti_rect_around(w->unsent, picture->clip);
     w->changed = nothing;
 }
@@ -254,7 +339,9 @@ static int update(int window)
     if (w->arrange) {
         int width = w->least_width;
         int height = w->least_height;
-        arrange(window);
+        int error = arrange(window);
+        if (error != 0)
+            return error;
         if (w->kind == TTI_MENU && (w->least_width != width || w->least_height != height)) {
             tti_menu_open_again(); /* and is drawn in the next round */
             return 0;
@@ -273,9 +360,10 @@ static int update(int window)
         w->width = (w->picture.width + scale - 1) / scale;
         w->height = (w->picture.height + scale - 1) / scale;
         w->unsent = nothing; /* those were pixels of the old size */
-        if (w->kind != TTI_MENU)
-            tti_layout_place(w->item, tti_window_inside(w));
         tti_window_changed_all(window);
+        /* Labels may need another height in the new width. */
+        if (w->kind != TTI_MENU && (error = arrange(window)) != 0)
+            return error;
     }
     if (w->picture.bits == NULL)
         return 0;
@@ -321,20 +409,12 @@ int tti_windows_waiting(void)
     return 0;
 }
 
-int tt_window(const char *title, int colours)
+/* Returns the handle of a new window, or an error. */
+static int new_window(int kind, int owner, const char *title)
 {
-    int window;
+    int window = tti_window_add(kind, owner);
     int item;
 
-    if (tti_server == NULL)
-        return TT_ERROR_NOT_STARTED;
-    if (!tti_text_acceptable(title, TTI_TITLE_MOST))
-        return TT_ERROR_VALUE;
-    if (colours == TT_COLOURS_16 || colours == TT_COLOURS_256 || colours == TT_COLOURS_FULL)
-        return TT_ERROR_NOT_SUPPORTED;
-    if (colours != TT_COLOURS_2)
-        return TT_ERROR_VALUE;
-    window = tti_window_add(TTI_NORMAL, -1);
     if (window < 0)
         return window;
     item = tti_item_add(TTI_WINDOW, window, -1, title);
@@ -345,6 +425,19 @@ int tt_window(const char *title, int colours)
     tti_text_repair(tti_items[item].text);
     tti_windows[window].item = item;
     return tti_item_handle(item);
+}
+
+int tt_window(const char *title, int colours)
+{
+    if (tti_server == NULL)
+        return TT_ERROR_NOT_STARTED;
+    if (!tti_text_acceptable(title, TTI_TITLE_MOST))
+        return TT_ERROR_VALUE;
+    if (colours == TT_COLOURS_16 || colours == TT_COLOURS_256 || colours == TT_COLOURS_FULL)
+        return TT_ERROR_NOT_SUPPORTED;
+    if (colours != TT_COLOURS_2)
+        return TT_ERROR_VALUE;
+    return new_window(TTI_NORMAL, -1, title);
 }
 
 /* The place in tti_windows for the handle of any window, or an error. */
@@ -364,7 +457,18 @@ int tti_window_find(int handle)
 {
     int window = find_any(handle);
 
-    return window >= 0 && tti_windows[window].kind != TTI_NORMAL ? TT_ERROR_HANDLE : window;
+    return window >= 0 && tti_windows[window].ours ? TT_ERROR_HANDLE : window;
+}
+
+int tt_dialog(int handle, const char *title)
+{
+    int owner = tti_window_find(handle);
+
+    if (owner < 0)
+        return owner;
+    if (!tti_text_acceptable(title, TTI_TITLE_MOST))
+        return TT_ERROR_VALUE;
+    return new_window(TTI_DIALOG, owner, title);
 }
 
 int tt_show(int handle)
@@ -375,6 +479,11 @@ int tt_show(int handle)
         return window;
     if (tti_windows[window].open)
         return 0;
+    if (tti_windows[window].owner >= 0) {
+        if (!tti_windows[tti_windows[window].owner].open)
+            return TT_ERROR_VALUE;
+        tti_input_covered(tti_windows[window].owner);
+    }
     return tti_window_open(window, nothing);
 }
 

@@ -70,7 +70,7 @@ static void call_something(void)
 {
     int descriptors[4];
 
-    switch (below(25)) {
+    switch (below(36)) {
     case 0: keep(tt_window(any_text(), below(20) ? 2 : any_number())); break;
     case 1: if (below(8) == 0) check(tt_close(any_handle())); break;
     case 2: check(tt_show(any_handle())); break;
@@ -97,6 +97,19 @@ static void call_something(void)
     case 21: check(tt_unwatch(any_number())); break;
     case 22: check(tt_descriptors(descriptors, below(5))); break;
     case 23: check(tt_set_application(any_text())); break;
+    case 24:
+    case 25: keep(tt_label(any_handle(), any_text())); break;
+    case 26: keep(tt_panel(any_handle(), any_text())); break;
+    case 27: keep(tt_scroll(any_handle(), any_text())); break;
+    case 28: keep(tt_pages(any_handle())); break;
+    case 29:
+    case 30: keep(tt_page(any_handle(), any_text())); break;
+    case 31: check(tt_weight(any_handle(), below(4), below(4))); break;
+    case 32: check(tt_set_size(any_handle(), below(300), below(3) ? below(300) : any_number()));
+             break;
+    case 33: check(tt_set_value(any_handle(), below(5) ? below(5) : any_number())); break;
+    case 34: check(tt_value(any_handle(), below(9) ? descriptors : NULL)); break;
+    case 35: keep(tt_dialog(any_handle(), any_text())); break;
     default: break;
     }
 }
@@ -105,7 +118,8 @@ static void call_something(void)
 static void invent_input(void)
 {
     static const int keys[] = {TT_KEY_TAB, TT_KEY_ENTER, TT_KEY_ESCAPE, TT_KEY_LEFT, TT_KEY_UP,
-                               TT_KEY_DOWN, TT_KEY_RIGHT, ' ', TT_KEY_F1 + 9, TTI_KEY_ALT};
+                               TT_KEY_DOWN, TT_KEY_RIGHT, ' ', TT_KEY_F1 + 9, TTI_KEY_ALT,
+                               TT_KEY_PAGE_UP, TT_KEY_PAGE_DOWN};
     int window = below(TTI_WINDOWS_MOST);
     const tti_window *w = &tti_windows[window];
 
@@ -115,17 +129,21 @@ static void invent_input(void)
     }
     if (!w->open)
         return;
-    switch (below(6)) {
+    switch (below(7)) {
+    case 6:
+        tti_wheel(window, below(w->wanted_width + 1), below(w->wanted_height + 1),
+                  below(2) ? below(200) - 100 : any_number(), 0);
+        break;
     case 0:
     case 1:
         tti_pointer(window, 1 + below(4), below(w->wanted_width + 20) - 10,
-                    below(w->wanted_height + 20) - 10);
+                    below(w->wanted_height + 20) - 10, 0);
         break;
-    case 2: tti_pointer(window, 1 + below(4), any_number(), any_number()); break;
+    case 2: tti_pointer(window, 1 + below(4), any_number(), any_number(), 0); break;
     case 3:
     case 4:
-        tti_key(window, below(2), below(5), below(3) ? keys[below(10)] : 32 + below(100),
-                below(3) ? 0 : below(8));
+        tti_key(window, below(2), below(5), below(3) ? keys[below(12)] : 32 + below(100),
+                below(3) ? 0 : below(8), 0);
         break;
     default:
         if (below(20) == 0)

@@ -95,28 +95,69 @@ void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
                  inside == TTI_INK ? TTI_PAPER : TTI_INK);
 }
 
-void tti_paint_label(tti_picture *picture, tti_rect rect, const tti_font *font, const char *text)
+static int label_step(const tti_font *font, int centred)
 {
-    char line[TTI_LABEL_WIDTH_MOST / 8 * 4 + 5]; /* a character has at most 4 bytes */
+    return font->height + (centred ? 0 : TTI_LABEL_LINE_GAP);
+}
+
+/* Of the widest line, if none may be wider than this. */
+int tti_label_width(const tti_font *font, const char *text, int most)
+{
+    int widest = 0;
+
+    while (text != NULL && widest < most) {
+        int bytes;
+        const char *line = text;
+        int width;
+        text = tti_line(font, text, most, &bytes);
+        width = tti_part_width(font, line, bytes);
+        widest = width > widest ? width : widest;
+    }
+    return widest > most ? most : widest;
+}
+
+static int label_padding(int centred) { return centred ? TTI_ABOUT_PADDING : TTI_LABEL_PADDING; }
+
+int tti_label_height(const tti_font *font, const char *text, int width, int centred)
+{
+    int height = 2 * label_padding(centred) - (label_step(font, centred) - font->height);
+    int bytes;
+
+    do {
+        height += label_step(font, centred);
+        text = tti_line(font, text, width, &bytes);
+    } while (text != NULL && height < TTI_PICTURE_SIDE_MOST);
+    return height;
+}
+
+void tti_paint_label(tti_picture *picture, tti_rect rect, const tti_font *font,
+                     const char *text, int centred)
+{
+    tti_rect before = picture->clip;
+    int y;
 
     rect = tti_rect_sane(rect);
-    rect.y += TTI_LABEL_PADDING;
-    rect.height = font->height;
-    while (*text != '\0') {
-        size_t length = 0;
-        while (text[length] != '\0' && text[length] != '\n' && length < sizeof line - 1) {
-            line[length] = text[length];
-            length++;
-        }
-        line[length] = '\0';
-        centred_text(picture, rect, font, line, TTI_INK);
-        rect.y += font->height;
-        /* What did not fit into the line would be cut anyway. */
-        while (*text != '\0' && *text != '\n')
-            text++;
-        if (*text == '\n')
-            text++;
+    picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
+    y = rect.y + label_padding(centred);
+    while (text != NULL && y < rect.y + rect.height) {
+        int bytes;
+        const char *line = text;
+        int x = rect.x;
+        text = tti_line(font, text, rect.width, &bytes);
+        if (centred)
+            x += (rect.width - tti_part_width(font, line, bytes)) / 2;
+        tti_text_part(picture, font, x, y, line, bytes, TTI_INK);
+        y += label_step(font, centred);
     }
+    picture->clip = before;
+}
+
+void tti_paint_line(tti_picture *picture, tti_rect rect)
+{
+    rect = tti_rect_sane(rect);
+    rect.y += (rect.height - TTI_BORDER) / 2;
+    rect.height = TTI_BORDER;
+    tti_fill(picture, rect, TTI_INK);
 }
 
 void tti_paint_display(tti_picture *picture, tti_rect rect, const char *text)
@@ -160,23 +201,17 @@ tti_rect tti_title_close_box(tti_rect bar)
     return (tti_rect){bar.x, bar.y, bar.height + 2 * TTI_BORDER, bar.height};
 }
 
-void tti_paint_title_bar(tti_picture *picture, tti_rect rect, const char *title, int close_state)
+/* The bar with the title in the middle, and as much free at both sides. */
+static void bar_with_title(tti_picture *picture, tti_rect rect, const char *title, int side)
 {
-    int colour = close_state & TTI_PRESSED ? TTI_PAPER : TTI_INK;
     int edges = 2 * (TTI_TITLE_PADDING + TTI_BORDER);
     int width = tti_text_width(&tti_font_bold, title) + edges;
-    tti_rect before = picture->clip;
-    tti_rect box;
+    int most = rect.width - 2 * side;
     tti_rect plate;
-    int most;
 
-    rect = tti_rect_sane(rect);
-    box = tti_title_close_box(rect);
-    most = rect.width - 2 * box.width;
     if (width > most)
         width = most;
     plate = (tti_rect){rect.x + (rect.width - width) / 2, rect.y, width, rect.height};
-
     tti_checker(picture, rect, TTI_CHECKER);
     tti_fill(picture, (tti_rect){rect.x, rect.y + rect.height, rect.width, TTI_BORDER}, TTI_INK);
     if (width > edges) {
@@ -188,6 +223,17 @@ void tti_paint_title_bar(tti_picture *picture, tti_rect rect, const char *title,
         plate.width -= 2 * TTI_TITLE_PADDING;
         centred_text(picture, plate, &tti_font_bold, title, TTI_INK);
     }
+}
+
+void tti_paint_title_bar(tti_picture *picture, tti_rect rect, const char *title, int close_state)
+{
+    int colour = close_state & TTI_PRESSED ? TTI_PAPER : TTI_INK;
+    tti_rect before = picture->clip;
+    tti_rect box;
+
+    rect = tti_rect_sane(rect);
+    box = tti_title_close_box(rect);
+    bar_with_title(picture, rect, title, box.width);
     picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
 
     /* The close box: a cross on a plate, at the left end. */
@@ -260,4 +306,146 @@ void tti_paint_menu_entry(tti_picture *picture, tti_rect rect, const char *text,
     else
         room.width -= room.width % tti_font_bold.width;
     centred_text(picture, room, &tti_font_bold, text, colour);
+}
+
+void tti_paint_ground(tti_picture *picture, tti_rect rect) { tti_dots(picture, rect, TTI_GROUND); }
+
+void tti_paint_panel(tti_picture *picture, tti_rect rect, const char *title)
+{
+    tti_rect box;
+    tti_rect before = picture->clip;
+
+    rect = tti_rect_sane(rect);
+    box = tti_rect_sane((tti_rect){rect.x, rect.y, rect.width - TTI_WINDOW_SHADOW,
+                                   rect.height - TTI_WINDOW_SHADOW});
+    tti_fill(picture, moved(box, TTI_WINDOW_SHADOW), TTI_INK);
+    tti_fill(picture, box, TTI_INK);
+    box = tti_rect_sane(tti_rect_grown(box, -TTI_BORDER));
+    tti_fill(picture, box, TTI_PAPER);
+    if (title[0] == '\0')
+        return;
+    picture->clip = tti_rect_common(before, tti_picture_pixels(picture, box));
+    box.height = TTI_TITLE_HEIGHT;
+    bar_with_title(picture, box, title, 0);
+    picture->clip = before;
+}
+
+/* Like a button without a shadow whose lower corners are missing. Tabs share the
+ * line between them, so each one covers TTI_BORDER of the one before. */
+void tti_paint_tab(tti_picture *picture, tti_rect rect, const char *text, int state)
+{
+    int open = (state & TTI_OPEN) != 0;
+    int end;
+    tti_rect before = picture->clip;
+    tti_rect room;
+
+    rect = tti_rect_sane(rect);
+    end = rect.y + rect.height;
+    if (!open) {
+        rect.y += TTI_TAB_LOWER;
+        rect.height -= TTI_TAB_LOWER;
+    }
+    room = rect;
+    /* The open tab goes on through the line of the page. */
+    rect.height += open ? TTI_BORDER : 0;
+    picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
+    rect.height += 2 * TTI_CORNER_ROWS; /* so that no lower corners are seen */
+    if (state & TTI_DISABLED) {
+        tti_fill(picture, rect, TTI_PAPER);
+        tti_dotted_frame(picture, rect, 1);
+    } else {
+        tti_fill_round(picture, rect, corner, TTI_CORNER_ROWS, TTI_INK);
+        tti_fill_round(picture, tti_rect_grown(rect, -TTI_BORDER), inner_corner,
+                       TTI_INNER_CORNER_ROWS, TTI_PAPER);
+    }
+    if (!open)
+        tti_fill(picture, (tti_rect){rect.x, end - TTI_BORDER, rect.width, TTI_BORDER}, TTI_INK);
+    picture->clip = before;
+    if (state & TTI_FOCUSED) /* outside there is no room for the frame */
+        tti_frame(picture, tti_rect_grown(room, -TTI_BORDER - TTI_FOCUS_GAP), TTI_FOCUS_LINE,
+                  TTI_INK);
+    room = tti_rect_sane((tti_rect){room.x + TTI_BORDER, room.y, room.width - 2 * TTI_BORDER,
+                                    room.height});
+    centred_text(picture, room, &tti_font_bold, text, TTI_INK);
+}
+
+/* The way of the handle, between the arrows. */
+static tti_rect scroll_way(tti_rect rect)
+{
+    int arrow = TTI_SCROLL_ARROW + TTI_BORDER;
+
+    return (tti_rect){rect.x + TTI_BORDER, rect.y + arrow, rect.width - TTI_BORDER,
+                      rect.height > 2 * arrow ? rect.height - 2 * arrow : 0};
+}
+
+tti_rect tti_scroll_handle(tti_rect rect, tti_scrolled scrolled)
+{
+    tti_rect way;
+    int hidden = scrolled.all - scrolled.seen;
+    int height;
+
+    way = scroll_way(tti_rect_sane(rect));
+    way = tti_rect_sane((tti_rect){way.x + 3, way.y + 2, way.width - 6, way.height - 4});
+    if (scrolled.all <= 0 || hidden <= 0)
+        return way;
+    height = (int)((int64_t)way.height * scrolled.seen / scrolled.all);
+    if (height < TTI_SCROLL_HANDLE_LEAST)
+        height = TTI_SCROLL_HANDLE_LEAST;
+    if (height > way.height)
+        height = way.height;
+    way.y += (int)((int64_t)(way.height - height) * scrolled.offset / hidden);
+    way.height = height;
+    return way;
+}
+
+int tti_scroll_bar_at(tti_rect rect, tti_scrolled scrolled, int x, int y)
+{
+    tti_rect way = scroll_way(rect);
+    tti_rect handle = tti_scroll_handle(rect, scrolled);
+
+    if (!tti_rect_contains(rect, x, y))
+        return TTI_NOWHERE;
+    if (y < way.y)
+        return TTI_ARROW_UP;
+    if (y >= way.y + way.height)
+        return TTI_ARROW_DOWN;
+    if (y < handle.y)
+        return TTI_ABOVE;
+    return y >= handle.y + handle.height ? TTI_BELOW : TTI_HANDLE;
+}
+
+static void arrow(tti_picture *picture, tti_rect box, int down, int pressed)
+{
+    static const int widths[] = {2, 6, 10, 12};
+    int x = box.x + box.width / 2;
+    int y = box.y + (box.height - 8) / 2;
+
+    tti_fill(picture, box, pressed ? TTI_INK : TTI_PAPER);
+    for (int i = 0; i < 4; i++) {
+        int width = widths[down ? 3 - i : i];
+        tti_fill(picture, (tti_rect){x - width / 2, y + 2 * i, width, 2},
+                 pressed ? TTI_PAPER : TTI_INK);
+    }
+}
+
+void tti_paint_scroll_bar(tti_picture *picture, tti_rect rect, tti_scrolled scrolled,
+                          int pressed)
+{
+    tti_rect way;
+    tti_rect box;
+    tti_rect before = picture->clip;
+
+    rect = tti_rect_sane(rect);
+    picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
+    way = scroll_way(rect);
+    box = (tti_rect){way.x, rect.y, way.width, TTI_SCROLL_ARROW};
+    tti_fill(picture, rect, TTI_INK); /* what remains of this are the lines */
+    arrow(picture, box, 0, pressed == TTI_ARROW_UP);
+    box.y = rect.y + rect.height - TTI_SCROLL_ARROW;
+    arrow(picture, box, 1, pressed == TTI_ARROW_DOWN);
+    if (way.height > 0) {
+        tti_dots(picture, way, TTI_SCROLL_DOTS);
+        tti_fill(picture, tti_scroll_handle(rect, scrolled), TTI_INK);
+    }
+    picture->clip = before;
 }

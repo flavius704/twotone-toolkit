@@ -34,7 +34,10 @@ enum {
     TT_EVENT_CLOSE = 2,      /* window: the user wants it closed. tt_close() does it */
     TT_EVENT_KEY = 3,        /* window, key, modifiers: a key that no item uses */
     TT_EVENT_WAKE = 4,       /* tt_wake() was called, once or several times */
-    TT_EVENT_DESCRIPTOR = 5  /* fd: a watched descriptor has data. Read it */
+    TT_EVENT_DESCRIPTOR = 5, /* fd: a watched descriptor has data. Read it */
+    TT_EVENT_CHANGE = 6      /* item: the user changed its value, for instance opened
+                              * another page. What the program does itself is not
+                              * reported */
 };
 
 /* Keys are Unicode characters. Keys that are not characters have numbers above
@@ -67,8 +70,18 @@ typedef struct {
     int32_t modifiers;   /* TT_SHIFT, TT_CTRL, TT_ALT, added together */
     int32_t x, y;        /* in logical units */
     int32_t fd;
-    int32_t reserved[8]; /* 0 */
+    int32_t age;         /* see below */
+    int32_t reserved[7]; /* 0 */
 } tt_event;              /* always 64 bytes */
+
+/* The age says how many milliseconds ago the user did it, when tt_wait() returns
+ * the event. It is -1 if that is not known: take that for old, not for new. Only
+ * TT_EVENT_PRESS, TT_EVENT_CHANGE, TT_EVENT_KEY and TT_EVENT_CLOSE can have one.
+ *
+ * After a program was stuck, all the keys and clicks of that time arrive at once.
+ * A program that moves a machine must not carry them out late. Throw away old
+ * commands that start something, but never one that stops something, however old
+ * it is. */
 
 enum {
     TT_ERROR_NOT_STARTED = -1,   /* tt_init() was not called, or failed */
@@ -100,18 +113,39 @@ TT_PUBLIC int tt_set_application(const char *id);
 /* A new window is not visible until tt_show(). The title is UTF-8. */
 TT_PUBLIC int tt_window(const char *title, int colours);
 TT_PUBLIC int tt_show(int window);
-/* Closes the window and forgets all its items and waiting events. */
+/* Closes the window and forgets all its items and waiting events. The dialogs that
+ * belong to it are closed, too. */
 TT_PUBLIC int tt_close(int window);
 
+/* A window that belongs to another one and stays in front of it. While it is
+ * open, the user cannot use the other one; the program goes on as always. Items,
+ * tt_show() and tt_close() work as in any window. The Escape key and the close
+ * box send TT_EVENT_CLOSE. The other window has to be shown first. */
+TT_PUBLIC int tt_dialog(int window, const char *title);
+
 /* Items stand below each other in a window. In a grid they fill it row by row;
- * all its cells have the same size. A grid can lie in a grid. Nothing has a
- * fixed position: the longest text decides how large the cells are, and a
- * larger window gives its grids more room.
+ * all its cells have the same size. Items can lie in each other, 8 deep. Nothing
+ * has a fixed position: the longest text decides how large the cells are, and a
+ * larger window gives its grids and panels more room.
  *
  * Each of these returns the handle of the new item. The text is UTF-8, at most
- * 10000 bytes, and is copied. A parent is a window or a grid. */
+ * 10000 bytes, and is copied. A parent is a window, a dialog, a grid, a panel, a
+ * scrolled area or a page. */
 TT_PUBLIC int tt_grid(int parent, int columns); /* 1 to 64 columns */
 TT_PUBLIC int tt_button(int parent, const char *text);
+/* Text to read. If there is not enough room for one line, it takes several. */
+TT_PUBLIC int tt_label(int parent, const char *text);
+/* A line that separates what is above from what is below. */
+TT_PUBLIC int tt_line(int parent);
+/* A frame with a title, or without one if it is "". Items in it stand below each
+ * other. A window with nothing but panels shows dots between them. */
+TT_PUBLIC int tt_panel(int parent, const char *title);
+/* A panel that may be smaller than what is in it. Then it has a scroll bar. */
+TT_PUBLIC int tt_scroll(int parent, const char *title);
+/* Several pages with tabs, of which one is open. The parent of a page is what
+ * tt_pages() returned. tt_value() says which one is open; 0 is the first. */
+TT_PUBLIC int tt_pages(int parent);
+TT_PUBLIC int tt_page(int pages, const char *title);
 /* A number in large letters, at the right. Only the program changes it. */
 TT_PUBLIC int tt_display(int parent, const char *text);
 /* The menu bar of a window appears with its first menu. */
@@ -120,10 +154,24 @@ TT_PUBLIC int tt_menu_item(int menu, const char *text);
 
 /* The item covers several cells of its grid. */
 TT_PUBLIC int tt_span(int item, int columns, int rows);
+/* Which share of the space that is left over goes to the column and the row of
+ * this item: 0 to 100 each. With the first weight in a grid, also with 0, its
+ * columns and rows stop having all the same size: each is as large as its own
+ * items demand, and what is left over is shared by weight. In a window or a panel
+ * only the rows count. An item over several cells gives its weight to the last. */
+TT_PUBLIC int tt_weight(int item, int columns, int rows);
+/* The least size, in logical units, if it should be larger than the item needs. Of
+ * a window it is the size it opens with, and the user can make it smaller. Use
+ * it for scrolled areas; a button knows its size better. 0: as needed. */
+TT_PUBLIC int tt_set_size(int item, int width, int height);
 /* Of a window, this is the title. */
 TT_PUBLIC int tt_set_text(int item, const char *text);
 
-/* These are for buttons and menu items. */
+/* The open page. TT_ERROR_VALUE if there is none with this number. */
+TT_PUBLIC int tt_set_value(int item, int value);
+TT_PUBLIC int tt_value(int item, int *value);
+
+/* These are for buttons and menu items, the first one also for pages. */
 
 TT_PUBLIC int tt_set_enabled(int item, int enabled);
 /* This key presses the item. An item can have up to 4 keys; a menu shows the

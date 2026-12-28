@@ -52,8 +52,27 @@ enum {
     TTI_MENU_ENTRY_HEIGHT = 40,
     TTI_MENU_SHORTCUT_GAP = 32,
 
-    TTI_LABEL_PADDING = 4, /* above and below the text */
-    TTI_LABEL_WIDTH_MOST = 384, /* longer lines in the About box are broken */
+    TTI_GROUND = 6, /* the size of the squares with one dot between panels */
+
+    /* A tab is as high as a finger needs. The open one sticks out above. */
+    TTI_TAB_HEIGHT = 44, /* of the open one, without the line of the page */
+    TTI_TAB_LOWER = 4,
+    TTI_TAB_START = 12,
+    TTI_TAB_PADDING = 16,
+
+    TTI_SCROLL_WIDTH = 28, /* with the line at its left */
+    TTI_SCROLL_ARROW = 24, /* the height of its place, without the line */
+    TTI_SCROLL_DOTS = 4,
+    TTI_SCROLL_HANDLE_LEAST = 24, /* ours */
+
+    TTI_LABEL_PADDING = 2, /* above and below the text */
+    TTI_ABOUT_PADDING = 4,
+    TTI_LABEL_LINE_GAP = 4, /* between the lines, but not in the About box */
+    TTI_LABEL_WIDTH_MOST = 384, /* longer lines are broken when a window opens */
+    TTI_LABEL_WIDTH_LEAST = 160, /* ours: how narrow the user can make them */
+
+    TTI_SCROLL_LEAST = 140, /* ours: about three rows of buttons */
+    TTI_SCROLL_STEP = 60,   /* ours: three lines */
 
     /* A window without items. */
     TTI_EMPTY_WIDTH = 240,

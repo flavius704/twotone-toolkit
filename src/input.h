@@ -11,6 +11,14 @@ void tti_input_forget(int window);
 
 /* Whatever the pointer holds down counts as let go, and nothing is pressed. */
 void tti_input_let_go(void);
+/* A dialog is going to open in front of this window: its menu closes, and nothing
+ * in it is held any more. */
+void tti_input_covered(int window);
+
+/* Opens another page. The program did it, or the user. */
+void tti_input_open_page(int pages, int number);
+/* The arrow of a scroll bar that the pointer holds down, or TTI_NOWHERE. */
+int tti_input_scroll_part(int item);
 
 /* The entries of this menu changed. If it is open, it has to be drawn again,
  * and perhaps needs another size. */

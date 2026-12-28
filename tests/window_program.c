@@ -14,6 +14,8 @@ int main(int count, char **arguments)
         result = tt_show(window);
         while (result >= 0 && (result = tt_wait(&event, -1)) > 0) {
             printf("%d key=%d modifiers=%d\n", event.type, event.key, event.modifiers);
+            if (event.key == 't')
+                printf("age %s\n", event.age < 0 ? "?" : event.age < 700 ? "new" : "old");
             fflush(stdout);
             if (event.type == TT_EVENT_CLOSE) {
                 tt_close(window);

@@ -18,6 +18,10 @@ static int queue_length;
 static int queue_room;
 static int queue_failed;
 
+/* Our clock when what is being handled now happened, as far as we know. */
+static int happened_known;
+static uint32_t happened;
+
 static int watched[WATCHED_MOST];
 static int watched_count;
 
@@ -62,6 +66,41 @@ void tti_events_stop(void)
     watched_count = 0;
 }
 
+static uint32_t milliseconds(void)
+{
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint32_t)now.tv_sec * 1000u + (uint32_t)(now.tv_nsec / 1000000);
+}
+
+/* X and Wayland give a number of milliseconds, but do not say when they started to
+ * count. All known servers on the same computer take the monotonic clock, which is
+ * ours, too. If the number is not within the last ten minutes of our clock, it is
+ * another one, and then the age is unknown. We cannot find out by comparing: after
+ * the program was stuck, old events would look new. */
+int tti_event_age(uint32_t now, uint32_t server_time)
+{
+    enum { TEN_MINUTES = 600000 };
+    /* Without a sign, so it stays right when the clocks start again at 0. */
+    uint32_t age = now - server_time;
+
+    if (server_time == 0)
+        return -1;
+    if (age > UINT32_MAX - 5) /* the clocks are read one after the other */
+        return 0;
+    return age > TEN_MINUTES ? -1 : (int)age;
+}
+
+void tti_event_time(uint32_t server_time)
+{
+    uint32_t now = server_time == 0 ? 0 : milliseconds();
+    int age = tti_event_age(now, server_time);
+
+    happened_known = age >= 0;
+    happened = now - (uint32_t)(age > 0 ? age : 0);
+}
+
 void tti_event_add(const tt_event *event)
 {
     if (queue_length == queue_room) {
@@ -76,7 +115,10 @@ void tti_event_add(const tt_event *event)
         queue = larger;
         queue_room = room;
     }
-    queue[queue_length++] = *event;
+    queue[queue_length] = *event;
+    /* Until tt_wait() returns it, this holds the time instead of the age. */
+    queue[queue_length].age = happened_known ? (int32_t)(happened & INT32_MAX) : -1;
+    queue_length++;
 }
 
 static int take_event(tt_event *event)
@@ -84,6 +126,8 @@ static int take_event(tt_event *event)
     if (queue_length == 0)
         return 0;
     *event = queue[0];
+    if (event->age >= 0)
+        event->age = (int32_t)((milliseconds() - (uint32_t)event->age) & INT32_MAX);
     queue_length--;
     memmove(queue, queue + 1, (size_t)queue_length * sizeof *queue);
     return 1;

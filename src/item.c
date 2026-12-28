@@ -87,6 +87,7 @@ int tti_item_add(int kind, int window, int parent, const char *text)
     tti_items[place].window = window;
     tti_items[place].text = copy;
     tti_items[place].font = &tti_font_bold;
+    tti_items[place].columns = 1;
     tti_items[place].span_columns = tti_items[place].span_rows = 1;
     tti_items[place].parent = parent;
     tti_items[place].first = tti_items[place].last = tti_items[place].next = -1;
@@ -100,13 +101,43 @@ int tti_item_add(int kind, int window, int parent, const char *text)
     return place;
 }
 
-int tti_item_after(int item)
+static int beside_or_above(int item)
 {
-    if (tti_items[item].first >= 0)
-        return tti_items[item].first;
     while (item >= 0 && tti_items[item].next < 0)
         item = tti_items[item].parent;
     return item < 0 ? -1 : tti_items[item].next;
+}
+
+int tti_item_after(int item)
+{
+    return tti_items[item].first >= 0 ? tti_items[item].first : beside_or_above(item);
+}
+
+int tti_item_page(int pages, int number)
+{
+    int page = number < 0 ? -1 : tti_items[pages].first;
+
+    while (page >= 0 && number-- > 0)
+        page = tti_items[page].next;
+    return page;
+}
+
+int tti_item_after_open(int item)
+{
+    item = tti_item_after(item);
+    while (item >= 0 && tti_items[item].kind == TTI_PAGE) {
+        int pages = tti_items[item].parent;
+        if (item == tti_item_page(pages, tti_items[pages].value))
+            break;
+        item = beside_or_above(item);
+    }
+    return item;
+}
+
+int tti_item_holds_items(int kind)
+{
+    return kind == TTI_WINDOW || kind == TTI_GRID || kind == TTI_PANEL || kind == TTI_SCROLL ||
+           kind == TTI_PAGE;
 }
 
 static void forget(tti_item *item)

@@ -90,12 +90,13 @@ int tti_fitting_bytes(const tti_font *font, const char *text, int room)
     }
 }
 
-int tti_text_width(const tti_font *font, const char *text)
+static int width_until(const tti_font *font, const char *text, const char *end)
 {
     int width = 0;
     int32_t code;
 
-    while (width < TTI_TEXT_WIDTH_MOST && (code = tti_next_character(&text)) != 0)
+    while (width < TTI_TEXT_WIDTH_MOST && text != end &&
+           (code = tti_next_character(&text)) != 0)
         width += tti_letter_width(font, code);
     return width < TTI_TEXT_WIDTH_MOST ? width : TTI_TEXT_WIDTH_MOST;
 }
@@ -111,4 +112,38 @@ int tti_drawn_width(const tti_font *font, const char *text, int bytes, int scale
                                          : tti_system_letter(font, code, scale)->advance;
     }
     return (pixels + scale - 1) / scale;
+}
+
+int tti_text_width(const tti_font *font, const char *text)
+{
+    return width_until(font, text, NULL);
+}
+
+int tti_part_width(const tti_font *font, const char *text, int bytes)
+{
+    return width_until(font, text, text + bytes);
+}
+
+const char *tti_line(const tti_font *font, const char *text, int room, int *bytes)
+{
+    const char *at = text;
+    const char *space = NULL;
+    int width = 0;
+
+    for (;;) {
+        const char *here = at;
+        int32_t code = tti_next_character(&at);
+        if (code == 0 || code == '\n') {
+            *bytes = (int)(here - text);
+            return code == 0 ? NULL : at;
+        }
+        width = width < TTI_TEXT_WIDTH_MOST ? width + tti_letter_width(font, code) : width;
+        /* A space may stick out: nobody sees it. */
+        if (code == ' ')
+            space = here;
+        else if (width > room && space != NULL) {
+            *bytes = (int)(space - text);
+            return space + 1;
+        }
+    }
 }

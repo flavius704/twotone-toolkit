@@ -42,7 +42,8 @@ typedef struct {
     struct xdg_popup *popup;
     int popup_ended; /* the server closed it */
     struct zxdg_toplevel_decoration_v1 *decoration;
-    int kind;
+    int kind, one_size;
+    int first_width, first_height; /* it opens with this size, if we may decide */
     int width, height;               /* surface units */
     int offered_width, offered_height; /* by the configure event that is under way */
     int free_width, free_height;     /* the last size that was not fixed, surface units */
@@ -304,7 +305,7 @@ static void pointer_enter(void *data, struct wl_pointer *which, uint32_t serial,
     show_arrow(&windows[pointer_window]);
     pointer_x = to_pixels(pointer_window, x);
     pointer_y = to_pixels(pointer_window, y);
-    tti_pointer(pointer_window, TTI_MOVE, pointer_x, pointer_y);
+    tti_pointer(pointer_window, TTI_MOVE, pointer_x, pointer_y, 0);
 }
 
 static void pointer_leave(void *data, struct wl_pointer *which, uint32_t serial,
@@ -318,7 +319,7 @@ static void pointer_leave(void *data, struct wl_pointer *which, uint32_t serial,
     (void)surface;
     pointer_window = -1;
     if (window >= 0)
-        tti_pointer(window, TTI_LEAVE, pointer_x, pointer_y);
+        tti_pointer(window, TTI_LEAVE, pointer_x, pointer_y, 0);
 }
 
 static void pointer_motion(void *data, struct wl_pointer *which, uint32_t time, wl_fixed_t x,
@@ -326,12 +327,11 @@ static void pointer_motion(void *data, struct wl_pointer *which, uint32_t time, 
 {
     (void)data;
     (void)which;
-    (void)time;
     if (pointer_window < 0)
         return;
     pointer_x = to_pixels(pointer_window, x);
     pointer_y = to_pixels(pointer_window, y);
-    tti_pointer(pointer_window, TTI_MOVE, pointer_x, pointer_y);
+    tti_pointer(pointer_window, TTI_MOVE, pointer_x, pointer_y, time);
 }
 
 static void pointer_button(void *data, struct wl_pointer *which, uint32_t serial, uint32_t time,
@@ -341,22 +341,31 @@ static void pointer_button(void *data, struct wl_pointer *which, uint32_t serial
 
     (void)data;
     (void)which;
-    (void)time;
     if (pointer_window < 0 || button != BUTTON_LEFT)
         return;
     if (pressed)
         note_press(serial);
-    tti_pointer(pointer_window, pressed ? TTI_PRESS : TTI_RELEASE, pointer_x, pointer_y);
+    tti_pointer(pointer_window, pressed ? TTI_PRESS : TTI_RELEASE, pointer_x, pointer_y, time);
 }
 
 static void pointer_axis(void *data, struct wl_pointer *which, uint32_t time, uint32_t axis,
                          wl_fixed_t value)
 {
+    /* One step of a wheel is 15 on most servers, two fingers send less. What is
+     * too little to scroll is kept for the next time. */
+    static wl_fixed_t rest;
+    wl_fixed_t most = wl_fixed_from_int(1000);
+    int down;
+
     (void)data;
     (void)which;
-    (void)time;
-    (void)axis;
-    (void)value;
+    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL || pointer_window < 0)
+        return;
+    rest += greater(-most, lesser(most, value)) * (TTI_WHEEL_STEP / 15);
+    down = wl_fixed_to_int(rest);
+    rest -= wl_fixed_from_int(down);
+    if (down != 0)
+        tti_wheel(pointer_window, pointer_x, pointer_y, down, time);
 }
 
 static void pointer_frame(void *data, struct wl_pointer *which)
@@ -408,7 +417,6 @@ static void touch_down(void *data, struct wl_touch *which, uint32_t serial, uint
 {
     (void)data;
     (void)which;
-    (void)time;
     if (touch_window >= 0)
         return;
     touch_window = find_window(surface);
@@ -418,7 +426,7 @@ static void touch_down(void *data, struct wl_touch *which, uint32_t serial, uint
     note_press(serial);
     pointer_x = to_pixels(touch_window, x);
     pointer_y = to_pixels(touch_window, y);
-    tti_pointer(touch_window, TTI_PRESS, pointer_x, pointer_y);
+    tti_pointer(touch_window, TTI_PRESS, pointer_x, pointer_y, time);
 }
 
 static void touch_up(void *data, struct wl_touch *which, uint32_t serial, uint32_t time,
@@ -429,11 +437,10 @@ static void touch_up(void *data, struct wl_touch *which, uint32_t serial, uint32
     (void)data;
     (void)which;
     (void)serial;
-    (void)time;
     if (window < 0 || id != touch_id)
         return;
     touch_window = -1;
-    tti_pointer(window, TTI_RELEASE, pointer_x, pointer_y);
+    tti_pointer(window, TTI_RELEASE, pointer_x, pointer_y, time);
 }
 
 static void touch_motion(void *data, struct wl_touch *which, uint32_t time, int32_t id,
@@ -441,12 +448,11 @@ static void touch_motion(void *data, struct wl_touch *which, uint32_t time, int3
 {
     (void)data;
     (void)which;
-    (void)time;
     if (touch_window < 0 || id != touch_id)
         return;
     pointer_x = to_pixels(touch_window, x);
     pointer_y = to_pixels(touch_window, y);
-    tti_pointer(touch_window, TTI_MOVE, pointer_x, pointer_y);
+    tti_pointer(touch_window, TTI_MOVE, pointer_x, pointer_y, time);
 }
 
 static void touch_frame(void *data, struct wl_touch *which)
@@ -463,7 +469,7 @@ static void touch_cancel(void *data, struct wl_touch *which)
     (void)which;
     touch_window = -1;
     if (window >= 0)
-        tti_pointer(window, TTI_LEAVE, pointer_x, pointer_y);
+        tti_pointer(window, TTI_LEAVE, pointer_x, pointer_y, 0);
 }
 
 static const struct wl_touch_listener touch_listener = {
@@ -598,7 +604,6 @@ static void keyboard_key(void *data, struct wl_keyboard *which, uint32_t serial,
 
     (void)data;
     (void)which;
-    (void)time;
     if (keyboard_window < 0 || key_state == NULL)
         return;
     if (state == WL_KEYBOARD_KEY_STATE_PRESSED)
@@ -610,7 +615,7 @@ static void keyboard_key(void *data, struct wl_keyboard *which, uint32_t serial,
     if (key == 0)
         key = (int)xkb_keysym_to_utf32(keysym);
     tti_key(keyboard_window, state == WL_KEYBOARD_KEY_STATE_PRESSED, (int)(code & 0xFFFF), key,
-            modifiers);
+            modifiers, time);
 }
 
 static void keyboard_modifiers(void *data, struct wl_keyboard *which, uint32_t serial,
@@ -714,7 +719,7 @@ static void send_limits(const wayland_window *w)
     if (w->toplevel == NULL)
         return;
     xdg_toplevel_set_min_size(w->toplevel, width, height);
-    if (w->kind == TTI_DIALOG)
+    if (w->one_size)
         xdg_toplevel_set_max_size(w->toplevel, width, height);
 }
 
@@ -941,8 +946,8 @@ static void surface_configure(void *data, struct xdg_surface *xdg_surface, uint3
 
     xdg_surface_ack_configure(xdg_surface, serial);
     if (first) {
-        w->free_width = surface_units(w, w->least_width);
-        w->free_height = surface_units(w, w->least_height);
+        w->free_width = surface_units(w, greater(w->first_width, w->least_width));
+        w->free_height = surface_units(w, greater(w->first_height, w->least_height));
     }
     if (width <= 0)
         width = w->free_width;
@@ -1104,8 +1109,11 @@ static int wayland_open(int window, const tti_opening *opening)
             if (outputs[i].output != NULL)
                 w->density = greater(w->density, outputs[i].density);
     }
-    w->least_width = opening->width;
-    w->least_height = opening->height;
+    w->least_width = opening->least_width;
+    w->least_height = opening->least_height;
+    w->first_width = opening->width;
+    w->first_height = opening->height;
+    w->one_size = opening->one_size;
     w->surface = wl_compositor_create_surface(compositor);
     wl_surface_add_listener(w->surface, &surface_listener, NULL);
     w->xdg_surface = xdg_wm_base_get_xdg_surface(shell, w->surface);

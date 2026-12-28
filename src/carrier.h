@@ -21,6 +21,8 @@ typedef struct {
     const char *title;
     const char *application; /* names the program for the desktop */
     int width, height; /* logical units, like everything here */
+    int least_width, least_height;
+    int one_size; /* the user cannot change it */
     /* Only for a menu: the title it hangs from, in its owner. */
     tti_rect anchor;
 } tti_opening;
@@ -50,6 +52,9 @@ typedef struct {
     /* The user drags our own title bar, or an edge (TTI_LEFT + TTI_TOP...). */
     void (*drag)(int window, int edges);
 } tti_carrier;
+
+/* What one step of a wheel is. */
+enum { TTI_WHEEL_STEP = 60 };
 
 enum { TTI_LEFT = 1, TTI_RIGHT = 2, TTI_TOP = 4, TTI_BOTTOM = 8 };
 
@@ -82,13 +87,16 @@ void tti_window_close_wanted(int window);
 void tti_window_dismissed(int window); /* a menu was closed by the server */
 
 enum { TTI_MOVE = 1, TTI_PRESS = 2, TTI_RELEASE = 3, TTI_LEAVE = 4 };
-void tti_pointer(int window, int what, int x, int y);
+/* The time is the server's clock in milliseconds, or 0 if it says none. */
+void tti_pointer(int window, int what, int x, int y, uint32_t time);
+/* The wheel, or two fingers. down is a distance in logical units. */
+void tti_wheel(int window, int x, int y, int down, uint32_t time);
 
 /* The left Alt key alone, which opens the menus. Not for programs. */
 enum { TTI_KEY_ALT = 0x110201 };
 
 /* code is the number of the key on the keyboard. Repeats are not reported. */
-void tti_key(int window, int down, int code, int key, int modifiers);
+void tti_key(int window, int down, int code, int key, int modifiers, uint32_t time);
 void tti_keyboard_left(int window);
 
 #endif

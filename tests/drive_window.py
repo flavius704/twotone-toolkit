@@ -62,6 +62,11 @@ def check_plain(scale):
     for key, modifiers in ((97, 0), (65, 1), (43, 1), (13, 0), (113, 2), (0x11010A, 0),
                            (0x110001, 0)):
         program.expect(f"3 key={key} modifiers={modifiers}\n")
+    # A key that was pressed while the program was stuck is old when it goes on.
+    user.do("key t")
+    program.expect("age new\n")
+    program.pause(1, lambda: user.do("key t"))
+    program.expect("age old\n")
     swaymsg('[title="Plain"]', "kill")
     program.expect("2 key=0 modifiers=0\n")
     program.expect("closed")

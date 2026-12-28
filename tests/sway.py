@@ -162,6 +162,13 @@ class Program:
         wait_until(lambda: text in self.read(), f"{text!r} in {self.output!r}")
         self.output = self.output.split(text, 1)[1]
 
+    def pause(self, seconds, meanwhile):
+        """The program is stuck for this time, and something happens then."""
+        os.kill(self.process.pid, signal.SIGSTOP)
+        meanwhile()
+        time.sleep(seconds)
+        os.kill(self.process.pid, signal.SIGCONT)
+
     def end(self):
         try:
             return self.process.wait(5)

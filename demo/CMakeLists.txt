@@ -14,6 +14,12 @@ foreach(size 16 22 24 32 48 64 128 256)
         DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/${size}x${size}/apps)
 endforeach()
 
+# Shows every part in every state.
+add_executable(parts parts.c)
+target_compile_options(parts PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(parts PRIVATE twotone)
+set_target_properties(parts PROPERTIES OUTPUT_NAME twotone-parts-sampler)
+
 # The same program in fasm. It is only for x86-64, and not installed, because it
 # would take the place of the other one.
 find_program(FASM NAMES fasm.x64 fasm)

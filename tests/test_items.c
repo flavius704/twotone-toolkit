@@ -1,54 +1,7 @@
 /* Items without a user: wrong calls, the layout, the focus and the keys. What
  * the pointer and the keyboard do is told to the library directly here;
  * drive_calculator.py does the same with real ones. */
-#include "check.h"
-#include "input.h"
-#include "item.h"
-#include "layout.h"
-#include "look.h"
-#include "paint.h"
-#include "twotone.h"
-#include "window.h"
-
-#include <stdlib.h>
-#include <string.h>
-
-static tt_event event;
-
-static void settle(void)
-{
-    while (tt_wait(&event, 60) > 0)
-        ;
-}
-
-/* The item that was pressed since the last call, or 0. */
-static int pressed(void)
-{
-    int item = 0;
-
-    while (tt_wait(&event, 0) > 0)
-        if (event.type == TT_EVENT_PRESS)
-            item = event.item;
-    return item;
-}
-
-static int place_of(int window) { return tti_window_find(window); }
-
-static void key(int window, int symbol, int modifiers)
-{
-    tti_key(place_of(window), 1, 50, symbol, modifiers);
-    tti_key(place_of(window), 0, 50, symbol, modifiers);
-}
-
-static void point(int what, int item)
-{
-    const tti_item *it = &tti_items[tti_item_find(item)];
-
-    tti_pointer(it->window, what, it->rect.x + 3, it->rect.y + 3);
-}
-
-static int state(int item) { return tti_input_state(tti_item_find(item)); }
-static int has_frame(int item) { return (state(item) & TTI_FOCUSED) != 0; }
+#include "user.h"
 
 #ifdef TWOTONE_TRUETYPE
 /* As many fonts as there is room for. None may go while a button uses it. */
@@ -90,12 +43,12 @@ static void check_system_font(void)
     int error = tt_set_font(button, "sans", 100);
     CHECK(error == 0 || error == TT_ERROR_NOT_SUPPORTED); /* a system without fonts */
 #endif
-    tti_layout_need(tti_item_find(window), &width, &height);
+    tti_layout_need(tti_item_find(window), 0, 0, &width, &height);
     small = item->need_width;
 #ifdef TWOTONE_TRUETYPE
     CHECK(error != 0 || (item->need_height > 100 && item->need_width > 200));
     CHECK(tt_set_font(button, "", 16) == 0);
-    tti_layout_need(tti_item_find(window), &width, &height);
+    tti_layout_need(tti_item_find(window), 0, 0, &width, &height);
 #endif
     CHECK(item->need_height == TTI_BUTTON_HEIGHT && item->need_width <= small);
     CHECK(tt_close(window) == 0);
@@ -291,7 +244,7 @@ static void check_layout(void)
         int width;
         int height;
         fill(grid, columns, 0);
-        tti_layout_need(tti_items[item].parent, &width, &height);
+        tti_layout_need(tti_items[item].parent, 0, 0, &width, &height);
         /* Beyond 10000 units, sizes are cut off. */
         for (int more = 0; width < 10000 && height < 10000 && more < 100; more += 33) {
             checked++;
@@ -364,10 +317,10 @@ static void check_focus(void)
     CHECK(has_frame(b[2])); /* 3 is skipped now */
 
     /* Space and Enter press at once, and it looks pressed until they are let go. */
-    tti_key(place_of(window), 1, 65, ' ', 0);
+    tti_key(place_of(window), 1, 65, ' ', 0, 0);
     CHECK(pressed() == b[2]);
     CHECK((state(b[2]) & TTI_PRESSED) != 0);
-    tti_key(place_of(window), 0, 65, ' ', 0);
+    tti_key(place_of(window), 0, 65, ' ', 0, 0);
     CHECK((state(b[2]) & TTI_PRESSED) == 0);
     CHECK(pressed() == 0);
     key(window, TT_KEY_ENTER, 0);
@@ -422,12 +375,12 @@ static void check_pointer(void)
     point(TTI_RELEASE, b);
     CHECK(pressed() == 0);
     point(TTI_PRESS, a);
-    tti_pointer(place, TTI_LEAVE, 0, 0);
+    tti_pointer(place, TTI_LEAVE, 0, 0, 0);
     CHECK((state(a) & TTI_PRESSED) == 0);
     point(TTI_RELEASE, a);
     CHECK(pressed() == 0);
-    tti_pointer(place, TTI_PRESS, -5, -100000);
-    tti_pointer(place, TTI_RELEASE, 100000, 5);
+    tti_pointer(place, TTI_PRESS, -5, -100000, 0);
+    tti_pointer(place, TTI_RELEASE, 100000, 5, 0);
 
     /* Disabled while it is held down. */
     point(TTI_PRESS, a);
@@ -441,8 +394,8 @@ static void check_pointer(void)
 
     /* The window is closed while something is held, by pointer and by key. */
     point(TTI_PRESS, b);
-    tti_key(place, 1, 40, TT_KEY_TAB, 0);
-    tti_key(place, 1, 41, ' ', 0);
+    tti_key(place, 1, 40, TT_KEY_TAB, 0, 0);
+    tti_key(place, 1, 41, ' ', 0, 0);
     CHECK(tt_close(window) == 0);
     CHECK(pressed() == 0); /* its events are forgotten */
     window = tt_window("Pointer", 2);
@@ -465,7 +418,7 @@ static void point_in_menu(int what, int x, int y)
 {
     const tti_window *w = &tti_windows[open_menu_window()];
 
-    tti_pointer(open_menu_window(), what, x - w->placed_x, y - w->placed_y);
+    tti_pointer(open_menu_window(), what, x - w->placed_x, y - w->placed_y, 0);
 }
 
 static void check_menus(void)
@@ -566,7 +519,7 @@ static void check_huge_menu(void)
     settle();
     x = tti_items[tti_item_find(file)].rect.x + 5;
     y = tti_items[tti_item_find(file)].rect.y + 5;
-    tti_pointer(place_of(window), TTI_PRESS, x, y);
+    tti_pointer(place_of(window), TTI_PRESS, x, y, 0);
     settle();
     CHECK(open_menu_window() >= 0);
     point_in_menu(TTI_MOVE, x + 1, y);

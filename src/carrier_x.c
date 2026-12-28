@@ -15,7 +15,7 @@
 
 typedef struct {
     Window id; /* 0: not open */
-    int kind;
+    int kind, one_size;
     int width, height; /* pixels, as last reported by the server */
 } x_window;
 
@@ -175,7 +175,7 @@ static void x_set_least(int window, int width, int height)
     hints.flags = PMinSize;
     hints.min_width = width * scale;
     hints.min_height = height * scale;
-    if (w->kind == TTI_DIALOG) {
+    if (w->one_size) {
         hints.flags |= PMaxSize;
         hints.max_width = hints.min_width;
         hints.max_height = hints.min_height;
@@ -270,6 +270,7 @@ static int x_open(int window, const tti_opening *opening)
     if (lost)
         return TT_ERROR_SERVER_LOST;
     w->kind = opening->kind;
+    w->one_size = opening->one_size;
     w->width = opening->width * scale;
     w->height = opening->height * scale;
     if (w->width > TTI_PICTURE_SIDE_MOST || w->height > TTI_PICTURE_SIDE_MOST)
@@ -298,7 +299,7 @@ static int x_open(int window, const tti_opening *opening)
         }
     } else {
         describe(window, opening);
-        x_set_least(window, opening->width, opening->height);
+        x_set_least(window, opening->least_width, opening->least_height);
         XMapWindow(display, w->id);
     }
     tti_window_resized(window, w->width, w->height, scale);
@@ -378,9 +379,10 @@ static void handle_key(int window, XKeyEvent *event)
     /* Knows about Shift, Num Lock and the layout. */
     XLookupString(event, text, sizeof text, &keysym, NULL);
     if (keysym == XK_Alt_L)
-        tti_key(window, down, (int)code, TTI_KEY_ALT, modifiers);
+        tti_key(window, down, (int)code, TTI_KEY_ALT, modifiers, (uint32_t)event->time);
     else
-        tti_key(window, down, (int)code, tti_key_from_keysym((uint32_t)keysym), modifiers);
+        tti_key(window, down, (int)code, tti_key_from_keysym((uint32_t)keysym), modifiers,
+                (uint32_t)event->time);
 }
 
 static void handle_message(int window, XClientMessageEvent *event)
@@ -455,16 +457,23 @@ static void handle(XEvent *event)
     case ButtonRelease:
         if (event->xbutton.button == Button1)
             tti_pointer(window, event->type == ButtonPress ? TTI_PRESS : TTI_RELEASE,
-                        event->xbutton.x, event->xbutton.y);
+                        event->xbutton.x, event->xbutton.y, (uint32_t)event->xbutton.time);
+        else if (event->type == ButtonPress &&
+                 (event->xbutton.button == Button4 || event->xbutton.button == Button5))
+            tti_wheel(window, event->xbutton.x, event->xbutton.y,
+                      event->xbutton.button == Button4 ? -TTI_WHEEL_STEP : TTI_WHEEL_STEP,
+                      (uint32_t)event->xbutton.time);
         break;
     case MotionNotify:
-        tti_pointer(window, TTI_MOVE, event->xmotion.x, event->xmotion.y);
+        tti_pointer(window, TTI_MOVE, event->xmotion.x, event->xmotion.y,
+                    (uint32_t)event->xmotion.time);
         break;
     case LeaveNotify:
         /* Our own menus grab the pointer, and that is not leaving. When others
          * do, for instance to move the window with Alt and the pointer, it is. */
         if (event->xcrossing.mode == NotifyNormal || !menu_is_open())
-            tti_pointer(window, TTI_LEAVE, event->xcrossing.x, event->xcrossing.y);
+            tti_pointer(window, TTI_LEAVE, event->xcrossing.x, event->xcrossing.y,
+                        (uint32_t)event->xcrossing.time);
         break;
     case FocusOut: tti_keyboard_left(window); break;
     default: break;
