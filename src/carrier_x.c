@@ -349,7 +349,8 @@ static int note_key(const XKeyEvent *event)
  *   must not count again.
  * - Back from a grab: only that keys were let go is news. A hotkey program may
  *   have looked at a key first and passed it on. Then it is down already, but
- *   its press comes after this. */
+ *   its press comes after this. The price: a key that is still held when such
+ *   a program ends gives one event here. Losing keys would be worse. */
 static void note_all_keys(const unsigned char *down)
 {
     for (size_t i = 0; i < sizeof keys_down; i++)
