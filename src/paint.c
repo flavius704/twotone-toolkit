@@ -62,16 +62,16 @@ void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
                       const char *text, int state)
 {
     int pressed = (state & TTI_PRESSED) != 0;
-    int emergency = (state & TTI_EMERGENCY) != 0;
+    int stop = (state & TTI_STOP) != 0;
     int disabled = (state & TTI_DISABLED) != 0;
-    /* A pressed emergency button turns white, as in the reference. */
-    int inside = !disabled && pressed != emergency ? TTI_INK : TTI_PAPER;
+    /* A pressed stop button turns white, so that you see that the press arrived. */
+    int inside = !disabled && pressed != stop ? TTI_INK : TTI_PAPER;
     tti_rect room;
 
     rect = tti_rect_sane(rect);
     room = tti_rect_sane(tti_rect_grown(rect, -TTI_BORDER));
-    if (emergency) /* keep off the white line */
-        room = tti_rect_sane(tti_rect_grown(room, -2 * TTI_EMERGENCY_LINE));
+    if (stop) /* keep off the white line */
+        room = tti_rect_sane(tti_rect_grown(room, -2 * TTI_STOP_LINE));
     if (text_width(font, text) > room.width || font->height > room.height)
         font = &tti_font_bold;
     if (state & TTI_FOCUSED)
@@ -87,10 +87,10 @@ void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
                        TTI_INNER_CORNER_ROWS, inside);
         /* A black button at rest must not look like a pressed one: a thin
          * white line runs inside its edge. */
-        if (emergency && !pressed) {
+        if (stop && !pressed) {
             tti_rect line = tti_rect_grown(rect, -TTI_BORDER);
             tti_fill_round(picture, line, inner_corner, TTI_INNER_CORNER_ROWS, TTI_PAPER);
-            tti_fill_round(picture, tti_rect_grown(line, -TTI_EMERGENCY_LINE), core_corner,
+            tti_fill_round(picture, tti_rect_grown(line, -TTI_STOP_LINE), core_corner,
                            TTI_CORE_CORNER_ROWS, TTI_INK);
         }
     }

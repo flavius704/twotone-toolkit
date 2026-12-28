@@ -90,7 +90,7 @@ static void check_wrong_calls(void)
         CHECK(tt_set_text(wrong[i], "x") == TT_ERROR_HANDLE);
         CHECK(tt_set_enabled(wrong[i], 1) == TT_ERROR_HANDLE);
         CHECK(tt_set_key(wrong[i], 'x', 0) == TT_ERROR_HANDLE);
-        CHECK(tt_set_emergency(wrong[i], 1) == TT_ERROR_HANDLE);
+        CHECK(tt_set_stop(wrong[i], 1) == TT_ERROR_HANDLE);
         CHECK(tt_set_font(wrong[i], "", 16) == TT_ERROR_HANDLE);
         CHECK(tt_about(wrong[i], "", "", "") == TT_ERROR_HANDLE);
     }
@@ -103,7 +103,7 @@ static void check_wrong_calls(void)
     CHECK(tt_span(window, 1, 1) == TT_ERROR_HANDLE);
     CHECK(tt_set_text(grid, "x") == TT_ERROR_HANDLE);
     CHECK(tt_set_enabled(display, 1) == TT_ERROR_HANDLE);
-    CHECK(tt_set_emergency(entry, 1) == TT_ERROR_HANDLE);
+    CHECK(tt_set_stop(entry, 1) == TT_ERROR_HANDLE);
     CHECK(tt_set_font(display, "", 16) == TT_ERROR_HANDLE);
     CHECK(tt_show(button) == TT_ERROR_HANDLE);
     CHECK(tt_close(button) == TT_ERROR_HANDLE);

@@ -78,8 +78,8 @@ static void draw_buttons(int scale)
     } states[] = {
         {"Normal", 0}, {"Pressed", TTI_PRESSED}, {"Disabled", TTI_DISABLED},
         {"Focus", TTI_FOCUSED}, {"Focus", TTI_FOCUSED | TTI_PRESSED},
-        {"Focus", TTI_FOCUSED | TTI_DISABLED}, {"Stop", TTI_EMERGENCY},
-        {"Stop", TTI_EMERGENCY | TTI_PRESSED}, {"Stop", TTI_EMERGENCY | TTI_DISABLED},
+        {"Focus", TTI_FOCUSED | TTI_DISABLED}, {"Stop", TTI_STOP},
+        {"Stop", TTI_STOP | TTI_PRESSED}, {"Stop", TTI_STOP | TTI_DISABLED},
     };
     tti_picture picture = {0};
 

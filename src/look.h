@@ -26,7 +26,7 @@ enum {
     TTI_REACH = TTI_BUTTON_SHADOW + TTI_FOCUS_GAP + TTI_FOCUS_LINE,
 
     /* The white line inside the edge of a black button at rest. */
-    TTI_EMERGENCY_LINE = 1,
+    TTI_STOP_LINE = 1,
 
     TTI_BUTTON_HEIGHT = 44,
     TTI_BUTTON_PADDING = 12,

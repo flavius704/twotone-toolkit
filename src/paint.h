@@ -8,7 +8,7 @@ enum {
     TTI_PRESSED = 1,  /* or selected */
     TTI_DISABLED = 2,
     TTI_FOCUSED = 4,
-    TTI_EMERGENCY = 8
+    TTI_STOP = 8
 };
 
 void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,

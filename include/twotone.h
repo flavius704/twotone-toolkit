@@ -124,8 +124,10 @@ TT_PUBLIC int tt_set_enabled(int item, int enabled);
  * counts for letters together with TT_CTRL or TT_ALT, and for keys that are not
  * characters. Key 0 takes all keys away. */
 TT_PUBLIC int tt_set_key(int item, int key, int modifiers);
-/* For buttons only: stop and emergency stop. */
-TT_PUBLIC int tt_set_emergency(int item, int emergency);
+/* For buttons only. A stop button is black at rest, so that it is found at once.
+ * It is not an emergency stop: that is a switch on the machine, which cuts the
+ * power and works without any software. Do not call a button that. */
+TT_PUBLIC int tt_set_stop(int item, int stop);
 /* For buttons only. "" is the bundled font, in size 16 or 32. */
 TT_PUBLIC int tt_set_font(int item, const char *name, int size);
 

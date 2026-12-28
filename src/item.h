@@ -34,7 +34,7 @@ typedef struct {
     tti_rect rect; /* in its window; of a menu entry, in the open menu */
 
     const tti_font *font;
-    int disabled, emergency;
+    int disabled, stop;
     struct {
         int key, modifiers;
     } keys[TTI_KEYS_MOST]; /* unused ones are 0 */

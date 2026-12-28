@@ -180,7 +180,7 @@ int tt_set_enabled(int handle, int enabled)
     return 0;
 }
 
-int tt_set_emergency(int handle, int emergency)
+int tt_set_stop(int handle, int stop)
 {
     int item = find_pressable(handle);
 
@@ -188,7 +188,7 @@ int tt_set_emergency(int handle, int emergency)
         return item;
     if (tti_items[item].kind != TTI_BUTTON)
         return TT_ERROR_HANDLE;
-    tti_items[item].emergency = emergency != 0;
+    tti_items[item].stop = stop != 0;
     tti_input_changed(item);
     return 0;
 }

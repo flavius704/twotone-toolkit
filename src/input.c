@@ -112,8 +112,8 @@ int tti_input_state(int item)
         state |= TTI_PRESSED;
     if (it->disabled)
         state |= TTI_DISABLED;
-    if (it->emergency)
-        state |= TTI_EMERGENCY;
+    if (it->stop)
+        state |= TTI_STOP;
     if (w->focus == item && w->focus_shown)
         state |= TTI_FOCUSED;
     return state;

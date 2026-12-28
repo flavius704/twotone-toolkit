@@ -80,7 +80,7 @@ static void call_something(void)
     case 13: check(tt_set_text(any_handle(), any_text())); break;
     case 14:
     case 15: check(tt_set_enabled(any_handle(), below(4))); break;
-    case 16: check(tt_set_emergency(any_handle(), below(3) - 1)); break;
+    case 16: check(tt_set_stop(any_handle(), below(3) - 1)); break;
     case 17: check(tt_set_key(any_handle(), below(4) ? 32 + below(100) : any_number(),
                               below(4) ? below(8) : any_number())); break;
     case 18: check(tt_set_font(any_handle(), any_text(), below(2) ? 32 : any_number())); break;
