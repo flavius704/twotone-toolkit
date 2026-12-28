@@ -44,18 +44,22 @@ finish() {
     [ -z "$server" ] || end "$server"
     clean
 }
-# If whoever started us is killed, nobody tells us. If we are killed, somebody
-# has to clean up. We may not be allowed to ask about a parent of another user.
+# If whoever started us is killed, nobody tells us, but we get another parent. If
+# we are killed ourselves, somebody has to clean up. So this runs beside us from
+# the beginning, and finds the numbers of the others in files.
 watch() {
-    parent=$PPID
-    kill -0 "$parent" || parent=$$
-    while kill -0 "$parent" && kill -0 $$; do sleep 1; done
+    set +e # most of these may be gone already
+    while [ "$(ps -o ppid= -p $$ | tr -d ' ')" = "$PPID" ]; do sleep 1; done
     kill $$ && exit
-    kill "$command"
+    server=$(cat "$work/server")
+    command=$(cat "$work/command")
+    [ "$kind" = x ] && DISPLAY=:$(cat "$work/ready")
+    [ -z "$command" ] || kill "$command"
     sleep 2
-    kill "$server"
+    [ -z "$server" ] || kill "$server"
     sleep 1
-    kill -KILL "$command" "$server"
+    [ -z "$command" ] || kill -KILL "$command"
+    [ -z "$server" ] || kill -KILL "$server"
     clean
 }
 trap finish EXIT
@@ -76,12 +80,15 @@ wait_for() { # file
 
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK TT_SCALE TT_BACKEND || true
 DISPLAY=
+watch > /dev/null 2>&1 < /dev/null &
+watcher=$!
 
 if [ "$kind" = x ]; then
     command -v Xvfb > /dev/null || exit 77
     Xvfb -displayfd 3 -screen 0 "${TEST_SCREEN:-1280x800x24}" -nolisten tcp -noreset \
         3> "$work/ready" > "$work/log" 2>&1 &
     server=$!
+    echo $server > "$work/server"
     wait_for "$work/ready"
     DISPLAY=:$(cat "$work/ready")
     export DISPLAY
@@ -99,6 +106,7 @@ END
     XDG_RUNTIME_DIR=$work WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
         sway -c "$work/config" > "$work/log" 2>&1 &
     server=$!
+    echo $server > "$work/server"
     wait_for "$work/ready"
     export XDG_RUNTIME_DIR="$work"
     if [ "$kind" = xwayland ]; then
@@ -119,9 +127,8 @@ result=0
 if (exec 3<&0) 2> /dev/null; then exec 3<&0; else exec 3< /dev/null; fi
 "$@" <&3 3<&- &
 command=$!
+echo $command > "$work/command"
 exec 3<&-
-watch > /dev/null 2>&1 &
-watcher=$!
 wait "$command" || result=$?
 command=
 exit $result

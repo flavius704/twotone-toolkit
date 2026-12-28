@@ -34,6 +34,7 @@ class Between:
         server = socket.socket(socket.AF_UNIX)
         server.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"]))
         rest = b"" # of the server's last message, which has not arrived yet
+        waiting = [] # descriptors that came with it
         while True:
             readable, _, _ = select.select([program, server], [], [], 0.01)
             for source in readable:
@@ -53,7 +54,10 @@ class Between:
                             break
                         end += size
                     rest = data[end:]
-                    self.send(program, data[:end], files)
+                    waiting += files
+                    if end > 0: # descriptors cannot travel without a byte
+                        self.send(program, data[:end], waiting)
+                        waiting = []
             with self.lock:
                 extra, self.extra = self.extra, b""
             self.send(program, extra, [])

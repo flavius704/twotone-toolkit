@@ -39,6 +39,8 @@ To install it for yourself, with the Calculator, its icon and its entry in the m
     cmake --build build
     cmake --install build --prefix ~/.local
 
+The entry in the menu works only if `~/.local/bin` is in the `PATH` of the desktop.
+
 The checks that run before every merge: `tools/check-all.sh`
 
 ## Where things are

@@ -45,15 +45,27 @@ def menus(since, what):
 # F10 is pressed, and the user goes to another window before the menu opens. The
 # keyboard must work again when they come back.
 other = start(1)
-for way_back in ("while it is stopped", "before the menu closes", "later", "over Help"):
+for way_back in ("while it is stopped", "before the menu closes", "later", "over Help",
+                 "after another menu", "after Sway closed another menu"):
     calculator = start(2)
     swaymsg(f"[pid={other.process.pid}]", "move", "position", "800", "100")
     swaymsg(f"[pid={calculator.process.pid}]", "move", "position", "200", "100")
     # Already inside: Sway gives the keyboard to a window that the pointer enters.
     user.do("move 210 110", "move 211 110")
     focus(calculator)
+    if "another menu" in way_back:
+        user.do("key F10")
+        time.sleep(0.3)
+    if way_back == "after another menu":
+        user.do("key Escape")
+        time.sleep(0.2)
     since = os.path.getsize(log)
     stop(calculator)
+    if way_back == "after Sway closed another menu":
+        user.click(1000, 300) # in the other window
+        time.sleep(0.1)
+        user.do("move 210 110", "move 211 110")
+        focus(calculator)
     user.do("key F10")
     time.sleep(0.1)
     focus(other)
@@ -62,7 +74,7 @@ for way_back in ("while it is stopped", "before the menu closes", "later", "over
     if way_back == "over Help": # its menu would take the place of the first one
         user.do("move 270 110", "move 271 110")
     go_on(calculator)
-    if way_back in ("before the menu closes", "over Help"):
+    if way_back not in ("while it is stopped", "later"):
         focus(calculator)
     if menus(since, "get_popup") == 0:
         sys.exit(f"{way_back}: no menu, so this tests nothing")

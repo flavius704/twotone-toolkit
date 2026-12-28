@@ -46,8 +46,13 @@ user() { # server, seed
         code=0
         sh "$root/tests/with-server.sh" "$1" python3 "$root/tests/monkey.py" \
             $((end - $(date +%s))) $(($2 + crashes)) "$work/demo/twotone-calculator-sampler" &
-        pids="user:$!"
-        wait $! || code=$?
+        child=$!
+        pids="user:$child"
+        # If the script itself is killed, this subshell would go on.
+        while kill -0 $$; do sleep 1; done > /dev/null 2>&1 && kill $child &
+        watcher=$!
+        wait $child || code=$?
+        kill $watcher 2> /dev/null || true
         [ $code = 0 ] && break
         [ $code = 76 ] || return 1
         crashes=$((crashes + 1))

@@ -287,6 +287,11 @@ static void check_application(void)
     check_class(find_window("Named"), "some-program");
     check_class(find_window("About Them"), "some-program");
     tt_quit();
+    CHECK(tt_init(TT_API_1) == 0);
+    CHECK(tt_show(tt_window("Next", 2)) == 0);
+    settle();
+    check_class(find_window("Next"), "Next"); /* the name was forgotten */
+    tt_quit();
 }
 
 /* libX11 loads it when it takes a picture for an old cursor, see x_send(). */

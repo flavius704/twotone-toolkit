@@ -13,7 +13,15 @@ ABOUT = "About " + NAME
 APPLICATION = "twotone-calculator-sampler"
 WIDTH, HEIGHT = 352, 396
 ROWS = ["C<~/", "789*", "456-", "123+", "00.="]
+SIGNS = {"<": "\u2190", "~": "+/-", "/": "\u00f7", "*": "\u00d7"} # on the buttons
 user = User()
+
+
+def only_ink(dots):
+    """Without the white around it."""
+    rows = [i for i, row in enumerate(dots) if any(row)]
+    columns = [i for i, column in enumerate(zip(*dots)) if any(column)]
+    return [row[columns[0]:columns[-1] + 1] for row in dots[rows[0]:rows[-1] + 1]]
 
 
 class Calculator:
@@ -44,10 +52,25 @@ class Calculator:
         row = next(i for i, keys in enumerate(ROWS) if key in keys)
         self.click(14 + ROWS[row].index(key) * 84 + 36, 114 + row * 56 + 22)
 
+    def drawn(self, text):
+        """The display as the toolkit draws it, with the same letters as the buttons."""
+        rows = subprocess.run([sys.argv[2], str(WIDTH - 28), str(self.scale), text],
+                              capture_output=True, text=True, check=True).stdout.split()
+        return [[dot == "1" for dot in row] for row in rows]
+
+    def check_signs(self):
+        screen = Screen()
+        edge = 4 * self.scale
+        for y, keys in enumerate(ROWS):
+            for key in dict.fromkeys(keys):
+                width = 72 + 84 * (keys.count(key) - 1)
+                button = screen.part(*self.spot(14 + 84 * keys.index(key) + 4, 114 + 56 * y + 4),
+                                     (width - 8) * self.scale, 36 * self.scale)
+                sign = [row[edge:-edge] for row in self.drawn(SIGNS.get(key, key))[edge:-edge]]
+                assert only_ink(button) == only_ink(sign), f"The button {key} looks wrong"
+
     def shows(self, text):
-        wanted = subprocess.run([sys.argv[2], str(WIDTH - 28), str(self.scale), text],
-                                capture_output=True, text=True, check=True).stdout.split()
-        wanted = [[dot == "1" for dot in row] for row in wanted]
+        wanted = self.drawn(text)
 
         def same():
             return Screen().part(*self.spot(14, 48), len(wanted[0]), len(wanted)) == wanted
@@ -85,6 +108,7 @@ class Calculator:
 
 def mouse_alone(scale):
     c = Calculator(scale)
+    c.check_signs()
     for keys, result in (("12.5+7=", "19.5"), ("C", "0"), ("34<6*89~=", "-3204"),
                          ("C1/0=", "Error"), ("C6-0.25=", "5.75")):
         for key in keys:

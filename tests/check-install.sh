@@ -6,7 +6,16 @@
 set -eu
 
 place=$(mktemp -d "${TMPDIR:-/tmp}/twotone.XXXXXX")
-trap 'rm -rf "$place"' EXIT
+# CMake notes there what it installed. Keep the list of a real installation.
+manifest=$2/install_manifest.txt
+[ ! -e "$manifest" ] || cp "$manifest" "$place/manifest"
+finish() {
+    rm -f "$manifest"
+    [ ! -e "$place/manifest" ] || cp "$place/manifest" "$manifest"
+    rm -rf "$place"
+}
+trap finish EXIT
+unset DESTDIR || true # set while a package is made
 "$1" --install "$2" --prefix "$place" > "$place/log"
 
 id=twotone-calculator-sampler

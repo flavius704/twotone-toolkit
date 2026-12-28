@@ -40,6 +40,7 @@ typedef struct {
     struct xdg_surface *xdg_surface;
     struct xdg_toplevel *toplevel;
     struct xdg_popup *popup;
+    int popup_ended; /* the server closed it */
     struct zxdg_toplevel_decoration_v1 *decoration;
     int kind;
     int width, height;               /* surface units */
@@ -80,7 +81,7 @@ static int keyboard_window = -1;
 static int keyboard_lost; /* since the last press */
 static struct wl_callback *keyboard_check;
 static int menu_unsent; /* the server cannot know of any menu yet */
-static int menu_replaced; /* since the last flush we closed one that it knew */
+static int menu_replaced; /* since the last flush we closed one that was open there */
 static int touch_window = -1;
 static int32_t touch_id;
 static uint32_t press_serial; /* of the last click or key: menus and drags need it */
@@ -575,8 +576,8 @@ static void keyboard_leave(void *data, struct wl_keyboard *which, uint32_t seria
         tti_keyboard_left(window);
     /* The server did not do this for a menu that it does not know. And it must not
      * wait: if the user returns while the menu is open, it is too late. But if the
-     * menu took the place of one that the server knew, the server may have moved
-     * the keyboard into that one, and then nothing is lost. */
+     * menu took the place of one that was open there, the server may have moved the
+     * keyboard into that one, and then nothing is lost. */
     if (menu_unsent)
         dismiss_menus();
     else
@@ -897,8 +898,11 @@ static void popup_configure(void *data, struct xdg_popup *popup, int32_t x, int3
 
 static void popup_done(void *data, struct xdg_popup *popup)
 {
+    wayland_window *w = data;
+
     (void)popup;
-    tti_window_dismissed((int)((wayland_window *)data - windows));
+    w->popup_ended = 1;
+    tti_window_dismissed((int)(w - windows));
 }
 
 static const struct xdg_popup_listener popup_listener = {
@@ -1010,7 +1014,7 @@ static void wayland_close(int window)
     if (w->decoration != NULL)
         zxdg_toplevel_decoration_v1_destroy(w->decoration);
     if (w->popup != NULL) {
-        if (!menu_unsent)
+        if (!menu_unsent && !w->popup_ended)
             menu_replaced = 1;
         xdg_popup_destroy(w->popup);
     }

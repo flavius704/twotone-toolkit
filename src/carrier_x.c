@@ -313,8 +313,9 @@ static int x_send(int window, const tti_picture *picture, tti_rect pixels)
     if (lost)
         return TT_ERROR_SERVER_LOST;
     image.width = picture->width;
-    /* One row more than there is. Otherwise libX11 takes a small picture for an
-     * old cursor and loads libXcursor. That row is never read or sent. */
+    /* One row more than there is. Otherwise libX11 thinks that a picture which is
+     * drawn as a whole may be an old cursor, and loads libXcursor to find out. That
+     * row is never read or sent. */
     image.height = picture->height + 1;
     image.format = XYBitmap;
     image.data = (char *)picture->bits;
