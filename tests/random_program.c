@@ -59,6 +59,13 @@ static void keep(int handle)
         handles[below(HANDLES)] = handle;
 }
 
+static void close_all(void)
+{
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        if (tti_windows[i].kind != 0 && tti_windows[i].item >= 0)
+            tt_close(tti_item_handle(tti_windows[i].item));
+}
+
 static void call_something(void)
 {
     int descriptors[4];
@@ -153,10 +160,10 @@ int main(int count, char **arguments)
                 check(tt_close(event.window));
         }
         check(result);
-        /* Many windows cost much time and find little. */
+        /* Many windows cost much time and find little. All of them, not only
+         * those whose handles we still know. */
         if (below(150) == 0)
-            for (int i = 0; i < HANDLES; i++)
-                tt_close(handles[i]);
+            close_all();
         if (below(3000) == 0) {
             tt_quit();
             if (tt_init(TT_API_1) != 0)

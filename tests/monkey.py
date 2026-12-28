@@ -2,14 +2,19 @@
 """Clicks, types and resizes at random, for a while. The program may end by
 itself with 0 and is started again; anything else is a fault.
 
+If input has no effect, the traffic shows whether it reached the program. If it
+did, that is a fault. If Sway never sent it, it is counted.
+
 Ends with 76 if Sway itself crashed. Then check-random.sh starts both again.
 Usage: monkey.py SECONDS SEED PROGRAM [ARGUMENT...]"""
 import os
 import random
 import sys
+import tempfile
 import time
 
 from sway import at_rest, Program, User, swaymsg, wait_until, window, windows
+import traffic
 
 seconds, seed = int(sys.argv[1]), int(sys.argv[2])
 random.seed(seed)
@@ -21,13 +26,19 @@ starts = actions = checked = 0
 scale = own_title = 0
 is_down = False
 program = None
+never_sent = 0
+wayland = "WAYLAND_DISPLAY" in os.environ
+log = os.path.join(tempfile.mkdtemp(), "log")
 
 
 def start():
     global starts, scale, own_title
     starts += 1
     scale, own_title = random.choice((1, 1, 2)), random.choice((0, 1))
-    started = Program(*sys.argv[3:], TT_SCALE=str(scale), TT_OWN_TITLE=str(own_title))
+    command = sys.argv[3:]
+    if wayland:
+        command = ["sh", "-c", 'WAYLAND_DEBUG=1 exec "$@" 2> "$0"', log, *command]
+    started = Program(*command, TT_SCALE=str(scale), TT_OWN_TITLE=str(own_title))
     wait_until(lambda: windows() or started.process.poll() is not None, "a window", 20)
     return started
 
@@ -98,6 +109,40 @@ def bring_back():
             swaymsg(f'[title="{place.title}"]', "focus")
 
 
+def show_errors():
+    """What the program itself said, without the traffic."""
+    if wayland and os.path.exists(log):
+        with open(log, errors="replace") as file:
+            print("".join([line for line in file if not line.startswith("[")][-60:]))
+
+
+def failed_with(code):
+    show_errors()
+    sys.exit(f"ended with {code}, seed {seed}, {actions} actions")
+
+
+def draws():
+    """Whether the program still answers to a new size."""
+    since = os.path.getsize(log)
+    swaymsg('[title="^Calculator$"]', "fullscreen", "disable")
+    swaymsg('[title="^Calculator$"]', "floating", "enable")
+    limit = time.monotonic() + 20
+    width = 500
+    while time.monotonic() < limit:
+        width = 1100 - width
+        swaymsg('[title="^Calculator$"]', "resize", "set", str(width), "600")
+        time.sleep(0.5)
+        if traffic.answers_after(log, since):
+            return True
+    return False
+
+
+def file_menu():
+    """Our own title bar and frame move everything. Wayland only."""
+    shift = 1 if own_title and wayland else 0
+    return (12 + 2 * shift) * scale, (10 + 30 * shift) * scale
+
+
 def quit_with_mouse():
     """File, Quit. The window has to lie where the menu fits."""
     for command in (("fullscreen", "disable"), ("floating", "enable"),
@@ -107,9 +152,7 @@ def quit_with_mouse():
     place = window("Calculator")
     if place is None:
         return
-    # Our own title bar and frame move everything. Wayland only.
-    shift = 1 if own_title and "WAYLAND_DISPLAY" in os.environ else 0
-    x, y = place.x + (12 + 2 * shift) * scale, place.y + (10 + 30 * shift) * scale
+    x, y = place.x + file_menu()[0], place.y + file_menu()[1]
     user.do(f"move {x + 1} {y}", f"move {x} {y}", "down", "up")
     at_rest()
     y += 40 * scale
@@ -119,11 +162,12 @@ def quit_with_mouse():
 def still_listens():
     """The real proof: the program ends when it is told to, by turns with the
     keyboard and with the mouse. Escape closes what may be open."""
-    global checked
+    global checked, never_sent, program
     swaymsg('[title="^Calculator$"]', "focus")
     button(False)
     user.do("key Escape", "key Escape", "key Escape")
-    way = "mouse" if checked % 2 else "keyboard"
+    way = "mouse" if (checked + never_sent) % 2 else "keyboard"
+    since = os.path.getsize(log) if wayland else 0
     if way == "mouse":
         quit_with_mouse()
     else:
@@ -132,9 +176,18 @@ def still_listens():
     limit = time.monotonic() + 10
     while program.process.poll() is None and time.monotonic() < limit:
         time.sleep(0.02)
-    if program.process.poll() is None:
+    if program.process.poll() is not None:
+        checked += 1
+        return
+    arrived = not wayland or (traffic.key_q_arrived(log, since) if way == "keyboard" else
+                              traffic.quit_clicks_arrived(log, since, *file_menu()))
+    # A program that hangs reads nothing, so nothing seems to arrive.
+    if arrived or not draws():
         sys.exit(f"The {way} has no effect any more, seed {seed}, {actions} actions")
-    checked += 1
+    never_sent += 1
+    program.process.kill()
+    program.process.wait()
+    program = start()
 
 
 def test():
@@ -144,8 +197,7 @@ def test():
     while time.monotonic() < end:
         if program.process.poll() is not None:
             if program.process.returncode != 0:
-                sys.exit(f"ended with {program.process.returncode}, seed {seed}, "
-                         f"{actions} actions")
+                failed_with(program.process.returncode)
             program = start()
         places = windows()
         if places:
@@ -158,8 +210,11 @@ def test():
             last_check = time.monotonic()
     if program.process.poll() is None:
         still_listens()
-    if program.process.returncode != 0:
-        sys.exit(f"ended with {program.process.returncode}, seed {seed}, {actions} actions")
+    if program.process.poll() not in (None, 0):
+        failed_with(program.process.returncode)
+    # Then too little would be proved.
+    if never_sent > 3 and never_sent * 10 > checked:
+        sys.exit(f"Sway did not send the input {never_sent} times, seed {seed}")
 
 
 try:
@@ -171,4 +226,5 @@ except (SystemExit, ValueError, OSError, AttributeError):
         stop_if_server_crashed()
         time.sleep(0.1)
     raise
-print(f"{actions} actions, {starts} starts, still listened {checked} times, seed {seed}")
+print(f"{actions} actions, {starts} starts, still listened {checked} times, "
+      f"Sway did not send the input {never_sent} times, seed {seed}")
