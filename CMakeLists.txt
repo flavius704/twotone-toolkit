@@ -110,6 +110,8 @@ foreach(library twotone twotone_static)
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
 endforeach()
 target_link_libraries(twotone PRIVATE ${libraries})
+# Only what we really use: wayland-client.pc asks for libm, and we do not.
+target_link_options(twotone PRIVATE LINKER:--as-needed)
 target_link_libraries(twotone_static PUBLIC ${libraries})
 
 list(JOIN private_packages " " private_packages)

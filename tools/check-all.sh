@@ -98,6 +98,14 @@ echo "X only:       $(needed gcc-x-plain)"
 echo "Wayland only: $(needed gcc-wayland)"
 if needed gcc-x-plain | grep -E 'wayland|xkbcommon|freetype|fontconfig'; then exit 1; fi
 if needed gcc-wayland | grep 'libX'; then exit 1; fi
+for name in $builds; do
+    [ "$name" = sanitizers ] && continue # they bring their own
+    if needed "$name" | tr ' ' '\n' |
+        grep -vE '^(libX11|libwayland-client|libxkbcommon|libc)\.so|^$'; then
+        echo "$name needs more than it should"
+        exit 1
+    fi
+done
 
 say "X and Wayland code stay in their carriers"
 if grep -nE '#include <(X11|wayland|xkbcommon)' "$root"/src/*.[ch] |
