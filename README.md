@@ -50,8 +50,7 @@ The checks that run before every merge: `tools/check-all.sh`
 | `include/twotone.h` | the public interface |
 | `src/` | the library |
 | `demo/` | TwoTone Calculator (Sampler) and its icon, drawn by `tools/make-icon.py` |
-| `docs/` | the handoff, the rules for agents, the style reference, measurements |
-| `tasks/` | one short file per task |
+| `docs/` | testing, event loops, measurements |
 | `third_party/` | the source of the bundled font |
 
 ## Licence

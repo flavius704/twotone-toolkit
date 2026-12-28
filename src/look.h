@@ -1,7 +1,7 @@
 /* The look: every number that decides what TT/AT looks like, in one place.
  *
  * All values are in logical units, which are pixels at 1x. They come from the
- * CSS in docs/style-reference.html, except where a comment says otherwise. */
+ * design drawing, except where a comment says otherwise. */
 #ifndef TTI_LOOK_H
 #define TTI_LOOK_H
 

@@ -1,6 +1,6 @@
 # Measurements
 
-HANDOFF section 11, on the owner's PC unless it says otherwise. "Idle" counts
+The goals for stage 1, on the owner's PC unless it says otherwise. "Idle" counts
 how often the process was scheduled again, with `test_wait 60` and
 `test_loop 60`.
 

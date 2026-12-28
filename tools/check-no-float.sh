@@ -1,6 +1,6 @@
 #!/bin/sh
-# HANDOFF section 9: no floating point, atomics or inline assembler in our code.
-# Section 8 says the same of the Calculator.
+# No floating point, atomics or inline assembler in our code.
+# The same goes for the Calculator.
 #
 #   check-no-float.sh          checks the library
 #   check-no-float.sh FILE.c   builds FILE.c into the library first

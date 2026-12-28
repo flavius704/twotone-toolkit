@@ -1,5 +1,5 @@
 #!/bin/sh
-# The measurements of HANDOFF section 11, on an X-only build without TrueType.
+# The numbers for docs/measurements.md, on an X-only build without TrueType.
 # Usage: tools/measure.sh [SECONDS_IDLE]
 set -eu
 

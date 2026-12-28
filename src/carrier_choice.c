@@ -1,4 +1,4 @@
-/* Which server to use: HANDOFF section 4, "Choosing at start". And what both
+/* Which server to use: TT_BACKEND, or Wayland before X. And what both
  * carriers share. */
 #include "carrier.h"
 #include "twotone.h"

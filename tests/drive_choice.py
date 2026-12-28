@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Which server is used, when both are there: HANDOFF section 4.
+"""Which server is used when both are there?
 Usage: drive_choice.py PROGRAM (with-server.sh xwayland)"""
 import os
 import sys
