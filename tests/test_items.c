@@ -1,6 +1,7 @@
 /* Items without a user: wrong calls, the layout, the focus and the keys. What
  * the pointer and the keyboard do is told to the library directly here;
  * drive_calculator.py does the same with real ones. */
+#include "menu.h"
 #include "user.h"
 
 #ifdef TWOTONE_TRUETYPE
@@ -612,6 +613,40 @@ static void check_keys(void)
     tt_quit();
 }
 
+/* No server should send such places, but nothing may depend on that. */
+static void check_far_pointer(void)
+{
+    static const int far[] = {INT32_MIN, INT32_MIN + 1, -1, 0, INT32_MAX - 1, INT32_MAX};
+    int window, menu, place;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Far", 2);
+    menu = tt_menu(window, "Menu");
+    place = place_of(window);
+    tt_menu_item(menu, "Entry");
+    tt_button(tt_scroll(window, ""), "Button");
+    CHECK(tt_show(window) == 0);
+    settle();
+    for (int what = TTI_MOVE; what <= TTI_LEAVE; what++) {
+        for (int x = 0; x < 6; x++) {
+            for (int y = 0; y < 6; y++) {
+                tti_pointer(place, what, far[x], far[y], 0);
+                /* And with a menu that was opened just now, there and in its window. */
+                while (tti_menu_window() >= 0)
+                    key(window, TT_KEY_ESCAPE, 0);
+                point(TTI_PRESS, menu);
+                CHECK(tt_wait(&event, 0) >= 0); /* draws it */
+                CHECK(tti_menu_window() >= 0);
+                if (tti_menu_window() >= 0)
+                    tti_pointer(tti_menu_window(), what, far[x], far[y], 0);
+                tti_pointer(place, what, far[x], far[y], 0);
+                tti_wheel(place, far[x], far[y], far[y], 0);
+            }
+        }
+    }
+    tt_quit();
+}
+
 int main(void)
 {
     setenv("TT_SCALE", "1", 1);
@@ -624,5 +659,6 @@ int main(void)
     check_huge_menu();
     check_about();
     check_keys();
+    check_far_pointer();
     return CHECK_RESULT();
 }

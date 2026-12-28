@@ -739,9 +739,13 @@ static void item_pointer(int window, int what, int x, int y)
         item_pressed(item, x, y);
 }
 
-/* Rounded down, also left of the window and above it. */
+/* Rounded down, also left of the window and above it. Far outside, it does not matter
+ * how far: everything behind this can add and subtract without a second thought. */
 static int units(int pixels, int scale)
 {
+    enum { FAR = 1000000 };
+
+    pixels = pixels > FAR ? FAR : pixels < -FAR ? -FAR : pixels;
     return pixels < 0 ? -1 - (-1 - pixels) / scale : pixels / scale;
 }
 
@@ -769,11 +773,12 @@ void tti_wheel(int window, int x, int y, int down, uint32_t time)
     int item;
 
     if (tti_menu_window() >= 0)
-        tti_menu_wheel(down);
+        tti_menu_wheel(units(down, 1));
     if (w->picture.scale == 0 || tti_menu_window() >= 0 || dialog_of(window) >= 0)
         return;
     x = units(x, w->picture.scale);
     y = units(y, w->picture.scale);
+    down = units(down, 1);
     tti_event_time(time);
     /* If the inner area is at its end, the one around it goes on. */
     for (item = item_at(window, x, y); item >= 0; item = tti_items[item].parent) {
