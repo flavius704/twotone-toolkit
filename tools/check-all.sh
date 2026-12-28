@@ -1,0 +1,82 @@
+#!/bin/sh
+# Everything that has to pass before a merge. Stops at the first fault.
+# Usage: tools/check-all.sh [directory for the builds]
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=${1:-$root/build-checks}
+mkdir -p "$work"
+
+say() { printf '\n== %s\n' "$*"; }
+
+# The builds do not depend on each other, so they run side by side. Each one
+# leaves a file "passed" behind; a build without it failed.
+build_and_test() { # name, cmake options...
+    name=$1
+    shift
+    rm -f "$work/$name.passed"
+    cmake -S "$root" -B "$work/$name" "$@" > "$work/$name.log" 2>&1 &&
+        cmake --build "$work/$name" -j 2 >> "$work/$name.log" 2>&1 &&
+        ctest --test-dir "$work/$name" --output-on-failure >> "$work/$name.log" 2>&1 &&
+        touch "$work/$name.passed"
+}
+
+say "Builds and tests"
+builds="sanitizers"
+for compiler in gcc clang; do
+    build_and_test "$compiler-both" -DCMAKE_C_COMPILER=$compiler &
+    build_and_test "$compiler-x" -DCMAKE_C_COMPILER=$compiler -DTWOTONE_WAYLAND=OFF &
+    build_and_test "$compiler-wayland" -DCMAKE_C_COMPILER=$compiler -DTWOTONE_X=OFF &
+    build_and_test "$compiler-x-plain" -DCMAKE_C_COMPILER=$compiler \
+        -DTWOTONE_WAYLAND=OFF -DTWOTONE_TRUETYPE=OFF &
+    builds="$builds $compiler-both $compiler-x $compiler-wayland $compiler-x-plain"
+done
+build_and_test sanitizers -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Debug \
+    "-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all" \
+    "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined" &
+wait
+for name in $builds; do
+    if [ ! -e "$work/$name.passed" ]; then
+        cat "$work/$name.log"
+        echo "$name failed"
+        exit 1
+    fi
+    printf '%-18s %s\n' "$name" "$(grep 'tests passed' "$work/$name.log" | tail -1)"
+done
+
+say "Neither X nor Wayland: must be refused"
+if cmake -S "$root" -B "$work/neither" -DTWOTONE_X=OFF -DTWOTONE_WAYLAND=OFF \
+    > "$work/neither.log" 2>&1; then
+    echo "It was accepted"
+    exit 1
+fi
+grep -A1 'TwoTone needs a display server' "$work/neither.log"
+
+say "What the libraries need"
+needed() { objdump -p "$work/$1/libtwotone.so" | awk '/NEEDED/ { print $2 }' | tr '\n' ' '; }
+echo "X only:       $(needed gcc-x-plain)"
+echo "Wayland only: $(needed gcc-wayland)"
+if needed gcc-x-plain | grep -E 'wayland|xkbcommon|freetype|fontconfig'; then exit 1; fi
+if needed gcc-wayland | grep 'libX'; then exit 1; fi
+
+say "X and Wayland code stay in their carriers"
+if grep -nE '#include <(X11|wayland|xkbcommon)' "$root"/src/*.[ch] |
+    grep -vE '/carrier_(x|wayland)\.c:'; then exit 1; fi
+if grep -nE 'wayland-|xkbcommon' "$root"/src/carrier_x.c; then exit 1; fi
+if grep -n 'X11/' "$root"/src/carrier_wayland.c; then exit 1; fi
+echo "yes"
+
+say "No floating point"
+sh "$root/tools/check-no-float.sh" "$root/tests/planted_double.c" > "$work/planted.log" 2>&1 &
+planted=$!
+sh "$root/tools/check-no-float.sh"
+
+say "A planted double must be noticed twice"
+if wait $planted; then
+    echo "It was not noticed"
+    exit 1
+fi
+grep -E '^(x86-64|i386): the' "$work/planted.log"
+[ "$(grep -cE '^(x86-64|i386): the' "$work/planted.log")" = 2 ]
+
+say "All checks passed"

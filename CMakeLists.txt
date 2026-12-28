@@ -1,0 +1,84 @@
+cmake_minimum_required(VERSION 3.16)
+project(twotone VERSION 0.1.0 LANGUAGES C)
+
+option(TWOTONE_X "Build the X carrier" ON)
+option(TWOTONE_WAYLAND "Build the Wayland carrier" ON)
+option(TWOTONE_TRUETYPE "Use system fonts through fontconfig and FreeType" ON)
+option(TWOTONE_TESTS "Build the tests" ON)
+# Used by the test of the no-floating-point check: a source file to sneak in.
+set(TWOTONE_EXTRA_SOURCE "" CACHE FILEPATH "For testing the checks only")
+
+if(NOT TWOTONE_X AND NOT TWOTONE_WAYLAND)
+    message(FATAL_ERROR
+        "TwoTone needs a display server: switch on TWOTONE_X, TWOTONE_WAYLAND or both.")
+endif()
+
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_C_VISIBILITY_PRESET hidden)
+
+include(GNUInstallDirs)
+find_package(PkgConfig REQUIRED)
+
+set(sources
+    src/twotone.c
+    src/carrier_choice.c)
+set(definitions _POSIX_C_SOURCE=200809L)
+set(private_packages "")
+
+if(TWOTONE_X)
+    pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
+    list(APPEND sources src/carrier_x.c)
+    list(APPEND definitions TWOTONE_X)
+    list(APPEND libraries PkgConfig::X11)
+    list(APPEND private_packages x11)
+endif()
+if(TWOTONE_WAYLAND)
+    pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client xkbcommon)
+    list(APPEND sources src/carrier_wayland.c)
+    list(APPEND definitions TWOTONE_WAYLAND)
+    list(APPEND libraries PkgConfig::WAYLAND)
+    list(APPEND private_packages wayland-client xkbcommon)
+endif()
+if(TWOTONE_TRUETYPE)
+    # Checked now, so the switch means something; linked from milestone M5 on.
+    pkg_check_modules(TRUETYPE REQUIRED IMPORTED_TARGET freetype2 fontconfig)
+endif()
+
+# Compiled once, position-independent, for both libraries and the tests.
+add_library(twotone_objects OBJECT ${sources} ${TWOTONE_EXTRA_SOURCE})
+set_target_properties(twotone_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(twotone_objects PUBLIC include PRIVATE src)
+target_compile_definitions(twotone_objects PRIVATE ${definitions})
+target_compile_options(twotone_objects PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(twotone_objects PUBLIC ${libraries})
+
+add_library(twotone SHARED $<TARGET_OBJECTS:twotone_objects>)
+set_target_properties(twotone PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION 0)
+add_library(twotone_static STATIC $<TARGET_OBJECTS:twotone_objects>)
+set_target_properties(twotone_static PROPERTIES OUTPUT_NAME twotone)
+foreach(library twotone twotone_static)
+    target_include_directories(${library} PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+endforeach()
+target_link_libraries(twotone PRIVATE ${libraries})
+target_link_libraries(twotone_static PUBLIC ${libraries})
+
+list(JOIN private_packages " " private_packages)
+configure_file(tools/twotone.pc.in twotone.pc @ONLY)
+
+install(TARGETS twotone twotone_static
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(FILES include/twotone.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/twotone.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+install(FILES README.md LICENSE THIRD-PARTY-NOTICES.md third_party/terminus-font/OFL.TXT
+    DESTINATION ${CMAKE_INSTALL_DOCDIR})
+
+if(TWOTONE_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

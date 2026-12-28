@@ -1,0 +1,10 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+libdir=@CMAKE_INSTALL_FULL_LIBDIR@
+includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
+
+Name: TwoTone Application Toolkit
+Description: Programs with windows, in two colours
+Version: @PROJECT_VERSION@
+Requires.private: @private_packages@
+Libs: -L${libdir} -ltwotone
+Cflags: -I${includedir}
