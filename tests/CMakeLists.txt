@@ -93,6 +93,10 @@ if(TWOTONE_WAYLAND AND PYTHON3)
                 $<TARGET_FILE:draw_display>)
         endif()
     endforeach()
+    if(TWOTONE_DEMO)
+        server_test(drive_slow wayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_slow.py
+            $<TARGET_FILE:calculator>)
+    endif()
     if(TWOTONE_X)
         server_test(drive_choice xwayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_choice.py
             $<TARGET_FILE:window_program>)

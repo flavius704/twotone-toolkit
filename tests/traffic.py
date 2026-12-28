@@ -2,58 +2,65 @@
 import re
 
 EVENT = re.compile(r"^\[ *[\d.]+\] (?:\{[^}]*\} )?( -> )?(\w+)[#@](\d+)\.(\w+)\((.*)\)")
-KEY_Q = "16"
 
 
-def messages(path, since):
-    """(sent by us, kind, number, name, [arguments]) after that many bytes."""
+def messages(path, since=0):
+    """(sent by us, object, name, [arguments]) after that many bytes. Objects are
+    written as in the arguments, such as wl_surface#3."""
     with open(path, errors="replace") as file:
         file.seek(since)
         for line in file:
             found = EVENT.match(line)
             if found:
                 sent, kind, number, name, rest = found.groups()
-                yield bool(sent), kind, number, name, rest.split(", ")
+                yield bool(sent), f"{kind}#{number}", name, rest.replace("@", "#").split(", ")
 
 
-def key_q_arrived(path, since):
-    return any(kind == "wl_keyboard" and name == "key" and values[2:] == [KEY_Q, "1"]
-               for _, kind, _, name, values in messages(path, since))
+def new_object(values):
+    """From "new id wl_buffer#16"."""
+    return next((each.split()[-1] for each in values if each.startswith("new id ")), None)
 
 
-def quit_clicks_arrived(path, since, x, y):
-    """The first click has to arrive on File, at x, y in the window. If it does,
-    a menu has to open. The second one has to arrive in that menu. Returns
-    whether all that the program needed for quitting has reached it."""
-    surface = place = first = None
-    opened = False
-    for sent, kind, _, name, values in messages(path, since):
-        if kind == "wl_pointer" and name == "enter":
-            surface, place = values[1], (float(values[2]), float(values[3]))
-        elif kind == "wl_pointer" and name == "leave":
-            surface = None
-        elif kind == "wl_pointer" and name == "motion":
-            place = float(values[1]), float(values[2])
-        elif kind == "xdg_popup" and name == "popup_done":
-            return False  # Sway closed the menu
-        elif sent and name == "get_popup":
-            opened = True
-        elif kind == "wl_pointer" and name == "button" and values[3] == "1" and surface:
-            if first is None:
-                if abs(place[0] - x) < 3 and abs(place[1] - y) < 3:
-                    first = surface
-            elif surface != first:
-                return True
-    # On File, but no menu: that is the program's fault.
-    return first is not None and not opened
-
-
-def answers_after(path, since):
-    """Whether the program has drawn something for a new size."""
-    asked = False
-    for sent, kind, _, name, _ in messages(path, since):
-        if kind == "xdg_toplevel" and name == "configure":
-            asked = True
-        elif asked and sent and kind == "wl_surface" and name == "attach":
+def two_sizes_by_turns(path, since):
+    """Sway asks for one size, then another, then the first again, and so on. The
+    window jumps, and no click can hit. It starts when a program answers later
+    than Sway waits while its size changes quickly; KCalc has it as well."""
+    sizes = [tuple(values[:2]) for sent, _, name, values in messages(path, since)
+             if not sent and name == "configure" and len(values) == 3]
+    turns = 0
+    for i in range(2, len(sizes)):
+        turns = turns + 1 if sizes[i] == sizes[i - 2] != sizes[i - 1] else 0
+        if turns >= 6:
             return True
     return False
+
+
+def answered_with_old_picture(path):
+    """How often we agreed to a size and then showed a picture of another."""
+    surface_of, buffer_size, asked, agreed, shown, pending, scale = {}, {}, {}, {}, {}, {}, {}
+    wrong = 0
+    for sent, thing, name, values in messages(path):
+        if name == "get_xdg_surface":
+            surface_of[new_object(values)] = values[1]
+            # Numbers are used again: this one may have been another window.
+            for each in (asked, agreed, shown, pending, scale):
+                each.pop(values[1], None)
+        elif name == "get_toplevel":
+            surface_of[new_object(values)] = surface_of[thing]
+        elif name == "create_buffer":
+            buffer_size[new_object(values)] = int(values[2]), int(values[3])
+        elif name == "configure" and thing.startswith("xdg_toplevel#"):
+            asked[surface_of[thing]] = int(values[0]), int(values[1])
+        elif name == "ack_configure":
+            agreed[surface_of[thing]] = asked.get(surface_of[thing], (0, 0))
+        elif name == "set_buffer_scale":
+            scale[thing] = int(values[0])
+        elif name == "attach":
+            pending[thing] = buffer_size.get(values[0])
+        elif sent and name == "commit":
+            shown[thing] = pending.get(thing, shown.get(thing))
+            size = agreed.get(thing, (0, 0))
+            if 0 not in size and shown[thing] is not None and \
+                    shown[thing] != tuple(each * scale.get(thing, 1) for each in size):
+                wrong += 1
+    return wrong

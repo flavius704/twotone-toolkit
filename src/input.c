@@ -788,7 +788,7 @@ void tti_key(int window, int down, int code, int key, int modifiers)
 }
 
 /* The menu stays open: opening it is itself a reason for the window to lose the
- * keyboard. If the user goes elsewhere, the server closes it. */
+ * keyboard. If the user goes elsewhere, the server or the carrier closes it. */
 void tti_keyboard_left(int window)
 {
     alt_alone = 0;

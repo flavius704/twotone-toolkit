@@ -13,10 +13,12 @@ cmake -S "$root" -B "$work" -DCMAKE_BUILD_TYPE=Debug \
     "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined" > "$work/log.txt"
 cmake --build "$work" -j 4 >> "$work/log.txt"
 TEST_INJECT=$work/tests/inject
+mkdir -p "$work/kept" # the traffic of failures
+KEEP_LOGS=$work/kept
 # A number of their own, to tell them from a program that lost its server.
 ASAN_OPTIONS=exitcode=86
 UBSAN_OPTIONS=exitcode=86
-export TEST_INJECT ASAN_OPTIONS UBSAN_OPTIONS
+export TEST_INJECT KEEP_LOGS ASAN_OPTIONS UBSAN_OPTIONS
 
 pids=""
 run() { # name, server, command...

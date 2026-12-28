@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""A program that is slow for a moment, in Sway. It is stopped, things happen,
+and it goes on. Usage: drive_slow.py CALCULATOR"""
+import os
+import signal
+import sys
+import tempfile
+import time
+
+from sway import Program, User, swaymsg, wait_until, windows
+import traffic
+
+user = User()
+work = tempfile.TemporaryDirectory()
+log = os.path.join(work.name, "log")
+
+
+def start(count):
+    """The only window, or the second one. Each has a log of its own."""
+    program = Program("sh", "-c", 'WAYLAND_DEBUG=1 exec "$@" 2> "$0"',
+                      log if count == 2 else log + "-other", sys.argv[1], TT_SCALE="1")
+    wait_until(lambda: len(windows()) == count, "a window")
+    return program
+
+
+def focus(program):
+    swaymsg(f"[pid={program.process.pid}]", "focus")
+    time.sleep(0.2)
+
+
+def stop(program):
+    os.kill(program.process.pid, signal.SIGSTOP)
+
+
+def go_on(program):
+    os.kill(program.process.pid, signal.SIGCONT)
+    time.sleep(0.4)
+
+
+def log_has(since, what):
+    return any(name == what for _, _, name, _ in traffic.messages(log, since))
+
+
+# F10 is pressed, and the user goes to another window before the menu opens. The
+# keyboard must work again when they come back.
+other = start(1)
+for way_back in ("while it is stopped", "before the menu closes", "later"):
+    calculator = start(2)
+    focus(calculator)
+    since = os.path.getsize(log)
+    stop(calculator)
+    user.do("key F10")
+    time.sleep(0.1)
+    focus(other)
+    if way_back == "while it is stopped":
+        focus(calculator)
+    go_on(calculator)
+    if way_back == "before the menu closes":
+        focus(calculator)
+    if not log_has(since, "get_popup"):
+        sys.exit(f"{way_back}: no menu, so nothing is tested")
+    user.do("key Escape")
+    time.sleep(0.2)
+    if way_back == "later":
+        focus(calculator)
+    user.do("key q ctrl")
+    if calculator.end() != 0:
+        sys.exit(f"{way_back}: the keyboard is lost")
+if other.process.poll() is not None:
+    sys.exit("The other window got the keys")
+other.process.kill()
+other.process.wait()
+
+# The same size twice, before the program could draw it.
+calculator = start(1)
+log += "-other"
+swaymsg("floating", "enable")
+time.sleep(0.3)
+for size in (("600", "500"), ("500", "600")):
+    stop(calculator)
+    swaymsg("resize", "set", *size)
+    time.sleep(0.3)
+    swaymsg("fullscreen", "enable")
+    swaymsg("fullscreen", "disable")
+    time.sleep(0.3)
+    go_on(calculator)
+wrong = traffic.answered_with_old_picture(log)
+if wrong:
+    sys.exit(f"Agreed to a size and showed another {wrong} times")
+user.do("key q ctrl")
+if calculator.end() != 0:
+    sys.exit("The Calculator did not end well")

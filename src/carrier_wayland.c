@@ -46,6 +46,7 @@ typedef struct {
     int offered_width, offered_height; /* by the configure event that is under way */
     int free_width, free_height;     /* the last size that was not fixed, surface units */
     int least_width, least_height;   /* logical units */
+    int sent_width, sent_height;     /* of the last picture sent, pixels */
     int fixed;                       /* maximised or tiled: the server decides the size */
     int configured;
     int density;
@@ -76,6 +77,8 @@ static wayland_window windows[TTI_WINDOWS_MOST];
 static int pointer_window = -1;
 static int pointer_x, pointer_y; /* pixels */
 static int keyboard_window = -1;
+static int keyboard_lost; /* since the last menu was opened */
+static struct wl_callback *keyboard_check;
 static int touch_window = -1;
 static int32_t touch_id;
 static uint32_t press_serial; /* of the last click or key: menus and drags need it */
@@ -496,6 +499,39 @@ static void keyboard_keymap(void *data, struct wl_keyboard *which, uint32_t form
     keymap = new_map;
 }
 
+static void keyboard_checked(void *data, struct wl_callback *callback, uint32_t number)
+{
+    (void)data;
+    (void)number;
+    wl_callback_destroy(callback);
+    keyboard_check = NULL;
+    for (int i = 0; i < TTI_WINDOWS_MOST && keyboard_lost; i++)
+        if (windows[i].popup != NULL)
+            tti_window_dismissed(i);
+}
+
+static const struct wl_callback_listener keyboard_check_listener = {keyboard_checked};
+
+/* A menu takes the keyboard. If our window had lost it before the server heard
+ * of the menu, the server does not close the menu, and Sway never gives the
+ * keyboard back, even when the user returns. So we close the menu ourselves.
+ * But a server may also take the keyboard from the window in order to give it
+ * to the menu, at the latest when the menu is seen. So we wait until the server
+ * has handled the first picture of the menu, and look again. */
+static void check_keyboard(void)
+{
+    if (!keyboard_lost || keyboard_check != NULL)
+        return;
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++) {
+        if (windows[i].popup == NULL || windows[i].sent_width == 0)
+            continue;
+        keyboard_check = wl_display_sync(display);
+        if (keyboard_check != NULL)
+            wl_callback_add_listener(keyboard_check, &keyboard_check_listener, NULL);
+        return;
+    }
+}
+
 static void keyboard_enter(void *data, struct wl_keyboard *which, uint32_t serial,
                            struct wl_surface *surface, struct wl_array *keys)
 {
@@ -504,6 +540,7 @@ static void keyboard_enter(void *data, struct wl_keyboard *which, uint32_t seria
     (void)serial;
     (void)keys;
     keyboard_window = find_window(surface);
+    keyboard_lost = 0;
 }
 
 static void keyboard_leave(void *data, struct wl_keyboard *which, uint32_t serial,
@@ -516,8 +553,10 @@ static void keyboard_leave(void *data, struct wl_keyboard *which, uint32_t seria
     (void)serial;
     (void)surface;
     keyboard_window = -1;
+    keyboard_lost = 1;
     if (window >= 0)
         tti_keyboard_left(window);
+    check_keyboard();
 }
 
 static int modifier(const char *name, int value)
@@ -890,8 +929,10 @@ static void surface_configure(void *data, struct xdg_surface *xdg_surface, uint3
         w->free_height = height;
     }
     if (!first && width == w->width && height == w->height) {
-        /* Nothing to draw, but the answer only counts with a commit. */
-        wl_surface_commit(w->surface);
+        /* The answer only counts with a commit. If the picture of this size was
+         * not sent yet, it brings the commit. The old one would be wrong. */
+        if (w->sent_width == width * w->density && w->sent_height == height * w->density)
+            wl_surface_commit(w->surface);
         return;
     }
     w->width = width;
@@ -996,6 +1037,7 @@ static void open_popup(int window, const tti_opening *opening)
     int left = surface_units(w, opening->anchor.x);
     int top = surface_units(w, opening->anchor.y);
 
+    keyboard_lost = 0; /* a click can open a menu in a window without the keyboard */
     xdg_positioner_set_size(positioner, surface_units(w, opening->width),
                             surface_units(w, opening->height));
     xdg_positioner_set_anchor_rect(positioner, left, top,
@@ -1089,6 +1131,10 @@ static int wayland_send(int window, const tti_picture *picture, tti_rect pixels)
     wl_surface_attach(w->surface, buffer->buffer, 0, 0);
     wl_surface_damage_buffer(w->surface, pixels.x, pixels.y, pixels.width, pixels.height);
     wl_surface_commit(w->surface);
+    w->sent_width = picture->width;
+    w->sent_height = picture->height;
+    if (w->popup != NULL)
+        check_keyboard();
     return 1;
 }
 
@@ -1146,6 +1192,9 @@ static void wayland_disconnect(void)
     wl_display_dispatch_pending(display); /* all windows are closed by now */
     destroy_closed_surfaces();
     drop_devices(0);
+    if (keyboard_check != NULL)
+        wl_callback_destroy(keyboard_check);
+    keyboard_check = NULL;
     buffer_free(&cursor_buffer);
     if (cursor != NULL)
         wl_surface_destroy(cursor);

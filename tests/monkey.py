@@ -2,13 +2,15 @@
 """Clicks, types and resizes at random, for a while. The program may end by
 itself with 0 and is started again; anything else is a fault.
 
-If input has no effect, the traffic shows whether it reached the program. If it
-did, that is a fault. If Sway never sent it, it is counted.
+Input without effect is a fault, with one exception: while Sway asks for two
+sizes by turns, the window jumps and no click can hit. That is counted, and the
+traffic is kept. Whether we showed the right pictures is checked all the time.
 
 Ends with 76 if Sway itself crashed. Then check-random.sh starts both again.
 Usage: monkey.py SECONDS SEED PROGRAM [ARGUMENT...]"""
 import os
 import random
+import shutil
 import sys
 import tempfile
 import time
@@ -26,13 +28,22 @@ starts = actions = checked = 0
 scale = own_title = 0
 is_down = False
 program = None
-never_sent = 0
+jumped = 0
 wayland = "WAYLAND_DISPLAY" in os.environ
-log = os.path.join(tempfile.mkdtemp(), "log")
+work = tempfile.mkdtemp(dir=os.environ.get("KEEP_LOGS"))
+log = os.path.join(work, "log")
+
+
+def check_pictures():
+    wrong = traffic.answered_with_old_picture(log) if starts and wayland else 0
+    if wrong:
+        sys.exit(f"Agreed to a size and showed another {wrong} times, seed {seed}, "
+                 f"{actions} actions, see {log}")
 
 
 def start():
     global starts, scale, own_title
+    check_pictures()
     starts += 1
     scale, own_title = random.choice((1, 1, 2)), random.choice((0, 1))
     command = sys.argv[3:]
@@ -121,22 +132,6 @@ def failed_with(code):
     sys.exit(f"ended with {code}, seed {seed}, {actions} actions")
 
 
-def draws():
-    """Whether the program still answers to a new size."""
-    since = os.path.getsize(log)
-    swaymsg('[title="^Calculator$"]', "fullscreen", "disable")
-    swaymsg('[title="^Calculator$"]', "floating", "enable")
-    limit = time.monotonic() + 20
-    width = 500
-    while time.monotonic() < limit:
-        width = 1100 - width
-        swaymsg('[title="^Calculator$"]', "resize", "set", str(width), "600")
-        time.sleep(0.5)
-        if traffic.answers_after(log, since):
-            return True
-    return False
-
-
 def file_menu():
     """Our own title bar and frame move everything. Wayland only."""
     shift = 1 if own_title and wayland else 0
@@ -162,11 +157,11 @@ def quit_with_mouse():
 def still_listens():
     """The real proof: the program ends when it is told to, by turns with the
     keyboard and with the mouse. Escape closes what may be open."""
-    global checked, never_sent, program
+    global checked, jumped, program
     swaymsg('[title="^Calculator$"]', "focus")
     button(False)
     user.do("key Escape", "key Escape", "key Escape")
-    way = "mouse" if (checked + never_sent) % 2 else "keyboard"
+    way = "mouse" if (checked + jumped) % 2 else "keyboard"
     since = os.path.getsize(log) if wayland else 0
     if way == "mouse":
         quit_with_mouse()
@@ -179,12 +174,10 @@ def still_listens():
     if program.process.poll() is not None:
         checked += 1
         return
-    arrived = not wayland or (traffic.key_q_arrived(log, since) if way == "keyboard" else
-                              traffic.quit_clicks_arrived(log, since, *file_menu()))
-    # A program that hangs reads nothing, so nothing seems to arrive.
-    if arrived or not draws():
-        sys.exit(f"The {way} has no effect any more, seed {seed}, {actions} actions")
-    never_sent += 1
+    if not wayland or not traffic.two_sizes_by_turns(log, since):
+        sys.exit(f"The {way} has no effect any more, seed {seed}, {actions} actions, see {log}")
+    jumped += 1
+    shutil.copy(log, f"{log}-jumped-{jumped}")
     program.process.kill()
     program.process.wait()
     program = start()
@@ -212,9 +205,10 @@ def test():
         still_listens()
     if program.process.poll() not in (None, 0):
         failed_with(program.process.returncode)
+    check_pictures()
     # Then too little would be proved.
-    if never_sent > 3 and never_sent * 10 > checked:
-        sys.exit(f"Sway did not send the input {never_sent} times, seed {seed}")
+    if jumped > 3 and jumped * 10 > checked:
+        sys.exit(f"The window jumped {jumped} times, seed {seed}")
 
 
 try:
@@ -227,4 +221,8 @@ except (SystemExit, ValueError, OSError, AttributeError):
         time.sleep(0.1)
     raise
 print(f"{actions} actions, {starts} starts, still listened {checked} times, "
-      f"Sway did not send the input {never_sent} times, seed {seed}")
+      f"the window jumped {jumped} times, seed {seed}")
+if jumped:
+    print(f"See {work}")
+else:
+    shutil.rmtree(work)
