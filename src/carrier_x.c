@@ -39,6 +39,7 @@ static int lost;
 static Atom atoms[ATOMS];
 static x_window windows[TTI_WINDOWS_MOST];
 static unsigned char keys_down[256 / 8];
+static int focus_is_new; /* it came from another window, not from a grab */
 static XErrorHandler other_error_handler;
 static XIOErrorHandler other_io_handler;
 
@@ -113,6 +114,7 @@ static int x_connect(void)
     lost = 0;
     memset(windows, 0, sizeof windows);
     memset(keys_down, 0, sizeof keys_down);
+    focus_is_new = 0;
     other_error_handler = XSetErrorHandler(on_error);
     other_io_handler = XSetIOErrorHandler(on_io_error);
 #ifdef TWOTONE_X_EXIT_HANDLER
@@ -342,6 +344,19 @@ static int note_key(const XKeyEvent *event)
     return event->type != KeyPress || !was_down;
 }
 
+/* The server says which keys are down, right after the keyboard came to us.
+ * - From another window: a key that is down already may have opened ours, and
+ *   must not count again.
+ * - Back from a grab: only that keys were let go is news. A hotkey program may
+ *   have looked at a key first and passed it on. Then it is down already, but
+ *   its press comes after this. */
+static void note_all_keys(const unsigned char *down)
+{
+    for (size_t i = 0; i < sizeof keys_down; i++)
+        keys_down[i] = focus_is_new ? down[i] : keys_down[i] & down[i];
+    focus_is_new = 0;
+}
+
 static void handle_key(int window, XKeyEvent *event)
 {
     unsigned code = event->keycode % 256;
@@ -395,12 +410,13 @@ static void handle(XEvent *event)
         XRefreshKeyboardMapping(&event->xmapping);
         return;
     }
-    /* Comes right after the keyboard, and says which keys are down already. One
-     * of them may have opened this window: it must not count again. */
     if (event->type == KeymapNotify) {
-        memcpy(keys_down, event->xkeymap.key_vector, sizeof keys_down);
+        note_all_keys((const unsigned char *)event->xkeymap.key_vector);
         return;
     }
+    if (event->type == FocusIn)
+        focus_is_new = event->xfocus.mode == NotifyNormal ||
+                       event->xfocus.mode == NotifyWhileGrabbed;
     /* Also for a window that is closed by now. */
     if ((event->type == KeyPress || event->type == KeyRelease) && !note_key(&event->xkey))
         return;

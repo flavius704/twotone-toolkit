@@ -2,15 +2,14 @@
 """Clicks, types and resizes at random, for a while. The program may end by
 itself with 0 and is started again; anything else is a fault.
 
-Ends with 76 if Sway itself crashed, which it does now and then when windows
-change so quickly. Then check-random.sh starts both again.
+Ends with 76 if Sway itself crashed. Then check-random.sh starts both again.
 Usage: monkey.py SECONDS SEED PROGRAM [ARGUMENT...]"""
 import os
 import random
 import sys
 import time
 
-from sway import Program, User, swaymsg, wait_until, window, windows
+from sway import at_rest, Program, User, swaymsg, wait_until, window, windows
 
 seconds, seed = int(sys.argv[1]), int(sys.argv[2])
 random.seed(seed)
@@ -18,16 +17,28 @@ user = User()
 KEYS = ("Tab Return Escape space Left Right Up Down F10 BackSpace Delete 0 1 2 5 9 plus minus "
         "asterisk slash equal period KP_7 KP_Enter a f h q x").split()
 end = time.monotonic() + seconds
-starts = actions = 0
+starts = actions = checked = 0
+scale = own_title = 0
+is_down = False
+program = None
 
 
 def start():
-    global starts
+    global starts, scale, own_title
     starts += 1
-    started = Program(*sys.argv[3:], TT_SCALE=random.choice("112"),
-                      TT_OWN_TITLE=random.choice("01"))
+    scale, own_title = random.choice((1, 1, 2)), random.choice((0, 1))
+    started = Program(*sys.argv[3:], TT_SCALE=str(scale), TT_OWN_TITLE=str(own_title))
     wait_until(lambda: windows() or started.process.poll() is not None, "a window", 20)
     return started
+
+
+def button(down):
+    """A real button cannot go down twice. Sway loses count then, holds on to
+    the pointer, and seems to crash more often."""
+    global is_down
+    if down != is_down:
+        user.do("down" if down else "up")
+        is_down = down
 
 
 def act(places):
@@ -38,11 +49,12 @@ def act(places):
     if what < 0.35:
         user.do(f"move {max(0, x)} {max(0, y)}")
     elif what < 0.55:
-        user.do("down", "up")
+        button(True)
+        button(False)
     elif what < 0.60:
-        user.do("down")
+        button(True)
     elif what < 0.65:
-        user.do("up")
+        button(False)
     elif what < 0.93:
         modifiers = random.choice(["", "", "", "", " shift", " alt", " ctrl"])
         user.do(f"key {random.choice(KEYS)}{modifiers}")
@@ -64,7 +76,7 @@ def server_runs():
 
 
 def stop_if_server_crashed():
-    if server_runs():
+    if server_runs() or program is None:
         return
     # Without a server the program ends with 1. Anything else is its own fault.
     code = program.process.wait(20)
@@ -86,43 +98,77 @@ def bring_back():
             swaymsg(f'[title="{place.title}"]', "focus")
 
 
+def quit_with_mouse():
+    """File, Quit. The window has to lie where the menu fits."""
+    for command in (("fullscreen", "disable"), ("floating", "enable"),
+                    ("move", "position", "200", "40")):
+        swaymsg('[title="^Calculator$"]', *command)
+    at_rest()
+    place = window("Calculator")
+    if place is None:
+        return
+    # Our own title bar and frame move everything. Wayland only.
+    shift = 1 if own_title and "WAYLAND_DISPLAY" in os.environ else 0
+    x, y = place.x + (12 + 2 * shift) * scale, place.y + (10 + 30 * shift) * scale
+    user.do(f"move {x + 1} {y}", f"move {x} {y}", "down", "up")
+    at_rest()
+    y += 40 * scale
+    user.do(f"move {x + 1} {y}", f"move {x} {y}", "down", "up")
+
+
 def still_listens():
-    """The real proof: a key gets an answer. Escape, C and Ctrl+Q end it."""
-    user.do("up", "key Escape", "key Escape", "key Escape")
-    if window("Calculator"):
-        swaymsg('[title="Calculator"]', "focus")
-    user.do("key q ctrl")
-    end = time.monotonic() + 10
-    while program.process.poll() is None and time.monotonic() < end:
+    """The real proof: the program ends when it is told to, by turns with the
+    keyboard and with the mouse. Escape closes what may be open."""
+    global checked
+    swaymsg('[title="^Calculator$"]', "focus")
+    button(False)
+    user.do("key Escape", "key Escape", "key Escape")
+    way = "mouse" if checked % 2 else "keyboard"
+    if way == "mouse":
+        quit_with_mouse()
+    else:
+        swaymsg('[title="^Calculator$"]', "focus")
+        user.do("key q ctrl")
+    limit = time.monotonic() + 10
+    while program.process.poll() is None and time.monotonic() < limit:
         time.sleep(0.02)
-    stop_if_server_crashed()
     if program.process.poll() is None:
-        sys.exit(f"The program does not listen any more, seed {seed}, {actions} actions")
-
-
-program = start()
-checked = 0
-last_check = time.monotonic()
-while time.monotonic() < end:
-    stop_if_server_crashed()
-    if program.process.poll() is not None:
-        if program.process.returncode != 0:
-            sys.exit(f"ended with {program.process.returncode}, seed {seed}, {actions} actions")
-        program = start()
-    places = windows()
-    if places:
-        for _ in range(10):
-            act(places)
-            actions += 1
-        bring_back()
-    if time.monotonic() - last_check > 10 and program.process.poll() is None:
-        still_listens()
-        checked += 1
-        last_check = time.monotonic()
-stop_if_server_crashed()
-if program.process.poll() is None:
-    still_listens()
+        sys.exit(f"The {way} has no effect any more, seed {seed}, {actions} actions")
     checked += 1
-if program.process.returncode != 0:
-    sys.exit(f"ended with {program.process.returncode}, seed {seed}, {actions} actions")
+
+
+def test():
+    global program, actions
+    program = start()
+    last_check = time.monotonic()
+    while time.monotonic() < end:
+        if program.process.poll() is not None:
+            if program.process.returncode != 0:
+                sys.exit(f"ended with {program.process.returncode}, seed {seed}, "
+                         f"{actions} actions")
+            program = start()
+        places = windows()
+        if places:
+            for _ in range(10):
+                act(places)
+                actions += 1
+            bring_back()
+        if time.monotonic() - last_check > 10 and program.process.poll() is None:
+            still_listens()
+            last_check = time.monotonic()
+    if program.process.poll() is None:
+        still_listens()
+    if program.process.returncode != 0:
+        sys.exit(f"ended with {program.process.returncode}, seed {seed}, {actions} actions")
+
+
+try:
+    test()
+except (SystemExit, ValueError, OSError, AttributeError):
+    # Whatever went wrong: if Sway is gone, that is the reason. It may take a
+    # moment to die.
+    for _ in range(20):
+        stop_if_server_crashed()
+        time.sleep(0.1)
+    raise
 print(f"{actions} actions, {starts} starts, still listened {checked} times, seed {seed}")

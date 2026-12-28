@@ -6,6 +6,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/keysym.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -187,6 +188,54 @@ static void check_hostile_events(void)
     tt_quit();
 }
 
+/* The keyboard comes with this mode, a key is down already, and then its press
+ * arrives. Returns how many events the program gets. */
+static int press_after_focus(Window window, int mode, int code)
+{
+    XEvent event;
+    int count = 0;
+
+    memset(&event, 0, sizeof event);
+    event.xfocus.type = FocusIn;
+    event.xfocus.window = window;
+    event.xfocus.mode = mode;
+    XSendEvent(outside, window, False, NoEventMask, &event);
+    memset(&event, 0, sizeof event);
+    event.xkeymap.type = KeymapNotify;
+    event.xkeymap.window = window;
+    event.xkeymap.key_vector[code / 8] = (char)(1 << code % 8);
+    XSendEvent(outside, window, False, NoEventMask, &event);
+    for (int down = 1; down >= 0; down--) {
+        memset(&event, 0, sizeof event);
+        event.xkey.type = down ? KeyPress : KeyRelease;
+        event.xkey.window = window;
+        event.xkey.root = DefaultRootWindow(outside);
+        event.xkey.keycode = (unsigned)code;
+        XSendEvent(outside, window, False, NoEventMask, &event);
+    }
+    XSync(outside, False);
+    while (tt_wait(&last, 100) > 0)
+        count += last.type == TT_EVENT_KEY;
+    return count;
+}
+
+static void check_keys_that_are_down(void)
+{
+    int code = XKeysymToKeycode(outside, XK_a);
+    Window window;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    CHECK(tt_show(tt_window("Keys", 2)) == 0);
+    settle();
+    window = find_window("Keys");
+    /* It was pressed elsewhere and only repeats here. */
+    CHECK(press_after_focus(window, NotifyNormal, code) == 0);
+    /* A hotkey program looked at it first and passed it on. */
+    CHECK(press_after_focus(window, NotifyUngrab, code) == 1);
+    CHECK(press_after_focus(window, NotifyUngrab, code) == 1);
+    tt_quit();
+}
+
 /* The scale from the resource that desktops set. */
 static void check_dpi(const char *resource, int scale)
 {
@@ -216,6 +265,7 @@ int main(void)
     for (int scale = 1; scale <= 3; scale++)
         check_scale(scale);
     check_hostile_events();
+    check_keys_that_are_down();
     check_dpi("Xft.dpi:\t96\n", 1);
     check_dpi("a.b: c\nXft.dpi:\t143\nXft.x: 1\n", 1);
     check_dpi("Xft.dpi: 144", 2);

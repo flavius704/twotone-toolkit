@@ -13,7 +13,10 @@ cmake -S "$root" -B "$work" -DCMAKE_BUILD_TYPE=Debug \
     "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined" > "$work/log.txt"
 cmake --build "$work" -j 4 >> "$work/log.txt"
 TEST_INJECT=$work/tests/inject
-export TEST_INJECT
+# A number of their own, to tell them from a program that lost its server.
+ASAN_OPTIONS=exitcode=86
+UBSAN_OPTIONS=exitcode=86
+export TEST_INJECT ASAN_OPTIONS UBSAN_OPTIONS
 
 pids=""
 run() { # name, server, command...
@@ -24,8 +27,7 @@ run() { # name, server, command...
 }
 run calls-x x "$work/tests/random_program" "$seed" "$seconds"
 run calls-wayland wayland "$work/tests/random_program" "$((seed + 1))" "$seconds"
-# Sway crashes now and then. That is not our fault, but it must be said, and the
-# time has to be used up.
+# If Sway itself crashes, that must be said, and the time still has to be used up.
 user() { # server, seed
     end=$(($(date +%s) + seconds))
     crashes=0

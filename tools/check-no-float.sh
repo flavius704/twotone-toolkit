@@ -24,7 +24,7 @@ result=0
 build() { # directory, compiler flags
     cmake -S "$root" -B "$work/$1" -DCMAKE_C_COMPILER=gcc -DCMAKE_C_FLAGS="$2 -Wunsuffixed-float-constants" \
         -DTWOTONE_TESTS=OFF -DTWOTONE_TRUETYPE=OFF \
-        -DTWOTONE_EXTRA_SOURCE="$root/demo/engine.c${extra:+;$extra}" \
+        -DTWOTONE_EXTRA_SOURCE="$root/demo/engine.c;$root/demo/calculator.c${extra:+;$extra}" \
         > "$work/$1.log" 2>&1 &&
     cmake --build "$work/$1" --target twotone_objects >> "$work/$1.log" 2>&1
 }
@@ -41,6 +41,7 @@ search() {
     [ $? = 1 ] || echo "(a file could not be read)"
 }
 numbers='(^|[^0-9a-zA-Z_.])([0-9]+\.[0-9]*|\.[0-9]+|[0-9]+[eE][-+]?[0-9]+)([eE][-+]?[0-9]+)?[fFlLdD]'
+numbers="$numbers|0[xX][0-9a-fA-F.]+[pP][-+]?[0-9]"
 found=$(search -wE "$words" 2>&1; search -E "$parts|$formats|$numbers" 2>&1)
 if [ -n "$found" ]; then
     echo "$found"

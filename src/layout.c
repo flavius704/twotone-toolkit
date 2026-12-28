@@ -1,4 +1,5 @@
 #include "layout.h"
+#include "input.h"
 #include "look.h"
 #include "twotone.h"
 
@@ -300,8 +301,7 @@ void tti_shortcut_text(const tti_item *item, char *text)
         append(text, letter);
         return;
     }
-    if (key >= 'a' && key <= 'z')
-        key += 'A' - 'a';
+    key = tti_key_upper_case(key);
     if (key < 0x80) {
         letter[0] = (char)key;
     } else if (key < 0x800) {

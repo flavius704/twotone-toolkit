@@ -29,5 +29,6 @@ int tti_input_close_state(const tti_window *window);
 /* The same key can be written in several ways: 'a', or 'A' with Shift. This
  * makes them comparable. */
 void tti_key_simplify(int *key, int *modifiers);
+int tti_key_upper_case(int key);
 
 #endif

@@ -571,6 +571,11 @@ static void check_keys(void)
     key(window, 0x17E, TT_CTRL);
     CHECK(pressed() == plus);
     CHECK(tti_key_from_keysym(0x1B1) == 0x105); /* ą on X */
+    {
+        char shortcut[TTI_SHORTCUT_SIZE];
+        tti_shortcut_text(&tti_items[tti_item_find(plus)], shortcut);
+        CHECK(strcmp(shortcut, "Ctrl+Ž") == 0);
+    }
     /* What nobody uses goes to the program, as it was typed. */
     key(window, 'S', TT_SHIFT);
     CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_KEY && event.key == 'S' &&

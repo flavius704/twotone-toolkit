@@ -660,6 +660,15 @@ static int lower_case(int key)
     return key == 0x178 ? 0xFF : key;
 }
 
+int tti_key_upper_case(int key)
+{
+    if (key == 0xFF)
+        return 0x178;
+    if (lower_case(key - 32) == key)
+        return key - 32;
+    return lower_case(key - 1) == key ? key - 1 : key;
+}
+
 static int is_letter(int key)
 {
     return (key >= 'a' && key <= 'z') || (key >= 0xDF && key <= 0x17F && key != 0xF7);
