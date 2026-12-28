@@ -77,12 +77,21 @@ static wayland_window windows[TTI_WINDOWS_MOST];
 static int pointer_window = -1;
 static int pointer_x, pointer_y; /* pixels */
 static int keyboard_window = -1;
-static int keyboard_lost; /* since the last menu was opened */
+static int keyboard_lost; /* since the last press */
 static struct wl_callback *keyboard_check;
 static int touch_window = -1;
 static int32_t touch_id;
 static uint32_t press_serial; /* of the last click or key: menus and drags need it */
 static uint32_t enter_serial;
+
+/* A click can open a menu in a window without the keyboard: then nothing was
+ * lost. But a menu that only takes the place of another one has no press of its
+ * own, and must not make us forget. */
+static void note_press(uint32_t serial)
+{
+    press_serial = serial;
+    keyboard_lost = 0;
+}
 
 static struct wl_surface *cursor;
 static wayland_buffer cursor_buffer;
@@ -333,7 +342,7 @@ static void pointer_button(void *data, struct wl_pointer *which, uint32_t serial
     if (pointer_window < 0 || button != BUTTON_LEFT)
         return;
     if (pressed)
-        press_serial = serial;
+        note_press(serial);
     tti_pointer(pointer_window, pressed ? TTI_PRESS : TTI_RELEASE, pointer_x, pointer_y);
 }
 
@@ -403,7 +412,7 @@ static void touch_down(void *data, struct wl_touch *which, uint32_t serial, uint
     if (touch_window < 0)
         return;
     touch_id = id;
-    press_serial = serial;
+    note_press(serial);
     pointer_x = to_pixels(touch_window, x);
     pointer_y = to_pixels(touch_window, y);
     tti_pointer(touch_window, TTI_PRESS, pointer_x, pointer_y);
@@ -577,7 +586,7 @@ static void keyboard_key(void *data, struct wl_keyboard *which, uint32_t serial,
     if (keyboard_window < 0 || key_state == NULL)
         return;
     if (state == WL_KEYBOARD_KEY_STATE_PRESSED)
-        press_serial = serial;
+        note_press(serial);
     keysym = xkb_state_key_get_one_sym(key_state, code + 8); /* 8 is a rule of xkb */
     modifiers = modifier(XKB_MOD_NAME_SHIFT, TT_SHIFT) + modifier(XKB_MOD_NAME_CTRL, TT_CTRL) +
                 modifier(XKB_MOD_NAME_ALT, TT_ALT);
@@ -1037,7 +1046,6 @@ static void open_popup(int window, const tti_opening *opening)
     int left = surface_units(w, opening->anchor.x);
     int top = surface_units(w, opening->anchor.y);
 
-    keyboard_lost = 0; /* a click can open a menu in a window without the keyboard */
     xdg_positioner_set_size(positioner, surface_units(w, opening->width),
                             surface_units(w, opening->height));
     xdg_positioner_set_anchor_rect(positioner, left, top,

@@ -27,9 +27,10 @@ def two_sizes_by_turns(path, since):
     than Sway waits while its size changes quickly; KCalc has it as well."""
     sizes = [tuple(values[:2]) for sent, _, name, values in messages(path, since)
              if not sent and name == "configure" and len(values) == 3]
+    sizes = [size for i, size in enumerate(sizes) if i == 0 or size != sizes[i - 1]]
     turns = 0
     for i in range(2, len(sizes)):
-        turns = turns + 1 if sizes[i] == sizes[i - 2] != sizes[i - 1] else 0
+        turns = turns + 1 if sizes[i] == sizes[i - 2] else 0
         if turns >= 6:
             return True
     return False

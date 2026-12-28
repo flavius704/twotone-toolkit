@@ -2,8 +2,8 @@
 """Clicks, types and resizes at random, for a while. The program may end by
 itself with 0 and is started again; anything else is a fault.
 
-Input without effect is a fault, with one exception: while Sway asks for two
-sizes by turns, the window jumps and no click can hit. That is counted, and the
+Input without effect is a fault, with one exception for the mouse: while Sway
+asks for two sizes by turns, the window jumps and no click can hit. That is counted, and the
 traffic is kept. Whether we showed the right pictures is checked all the time.
 
 Ends with 76 if Sway itself crashed. Then check-random.sh starts both again.
@@ -138,18 +138,35 @@ def file_menu():
     return (12 + 2 * shift) * scale, (10 + 30 * shift) * scale
 
 
+def wait_for_program():
+    """Until it has drawn everything and sleeps. A person does not click on a menu
+    that is not on the screen yet. With the sanitizers that can take long."""
+    limit = time.monotonic() + 20
+    last, since = None, time.monotonic()
+    while time.monotonic() < limit and time.monotonic() - since < 0.3:
+        try:
+            with open(f"/proc/{program.process.pid}/schedstat") as file:
+                now = file.read().split()[0]
+        except OSError:
+            return
+        if now != last:
+            last, since = now, time.monotonic()
+        time.sleep(0.02)
+
+
 def quit_with_mouse():
     """File, Quit. The window has to lie where the menu fits."""
     for command in (("fullscreen", "disable"), ("floating", "enable"),
                     ("move", "position", "200", "40")):
         swaymsg('[title="^Calculator$"]', *command)
+    wait_for_program()
     at_rest()
     place = window("Calculator")
     if place is None:
         return
     x, y = place.x + file_menu()[0], place.y + file_menu()[1]
     user.do(f"move {x + 1} {y}", f"move {x} {y}", "down", "up")
-    at_rest()
+    wait_for_program()
     y += 40 * scale
     user.do(f"move {x + 1} {y}", f"move {x} {y}", "down", "up")
 
@@ -174,7 +191,7 @@ def still_listens():
     if program.process.poll() is not None:
         checked += 1
         return
-    if not wayland or not traffic.two_sizes_by_turns(log, since):
+    if way != "mouse" or not wayland or not traffic.two_sizes_by_turns(log, since):
         sys.exit(f"The {way} has no effect any more, seed {seed}, {actions} actions, see {log}")
     jumped += 1
     shutil.copy(log, f"{log}-jumped-{jumped}")
