@@ -79,7 +79,7 @@ static int pointer_x, pointer_y; /* pixels */
 static int keyboard_window = -1;
 static int keyboard_lost; /* since the last press */
 static struct wl_callback *keyboard_check;
-static int menu_unsent; /* the server cannot know of the menu yet */
+static int menu_unsent; /* the server cannot know of the newest menu yet */
 static int touch_window = -1;
 static int32_t touch_id;
 static uint32_t press_serial; /* of the last click or key: menus and drags need it */
@@ -572,8 +572,9 @@ static void keyboard_leave(void *data, struct wl_keyboard *which, uint32_t seria
     keyboard_lost = 1;
     if (window >= 0)
         tti_keyboard_left(window);
-    /* Certain, so no need to ask. And it must not wait: if the user returns while
-     * the menu is open, it is too late. */
+    /* The server did not do this for the newest menu. And it must not wait: if
+     * the user returns while the menu is open, it is too late. One exception, see
+     * tasks/M3.md: the newest menu took the place of one that the server knew. */
     if (menu_unsent)
         dismiss_menus();
     else
