@@ -1,0 +1,41 @@
+# TwoTone Application Toolkit (TT/AT)
+
+A small C library for making programs with windows, on Linux and BSD, under X
+and Wayland. It looks like early corporate software: two colours, hard shadows,
+no greys. It is made for aged and industrial computers.
+
+**State:** stage 1, in progress. The interface may still change.
+
+## Building
+
+Needed: a C99 compiler, CMake 3.16 or newer, and
+
+| Option | Default | Needs |
+|---|---|---|
+| `TWOTONE_X` | on | `libX11` |
+| `TWOTONE_WAYLAND` | on | `wayland-client`, `wayland-scanner`, `wayland-protocols`, `xkbcommon` |
+| `TWOTONE_TRUETYPE` | on | `freetype2`, `fontconfig` (used from milestone M5) |
+
+At least one of X and Wayland must be on.
+
+    cmake -B build
+    cmake --build build
+    ctest --test-dir build
+
+The checks that run before every merge: `tools/check-all.sh`
+
+## Where things are
+
+| | |
+|---|---|
+| `include/twotone.h` | the public interface |
+| `src/` | the library |
+| `demo/` | TwoTone Calculator |
+| `docs/` | the handoff, the rules for agents, the style reference, measurements |
+| `tasks/` | one short file per task |
+| `third_party/` | the source of the bundled font |
+
+## Licence
+
+MIT, see `LICENSE`. The bundled font is under the SIL Open Font License, see
+`THIRD-PARTY-NOTICES.md`.
