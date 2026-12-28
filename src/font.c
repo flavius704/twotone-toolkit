@@ -1,4 +1,5 @@
 #include "font.h"
+#include "system_font.h"
 
 #include <limits.h>
 
@@ -68,4 +69,38 @@ int tti_text_length(const char *text)
     while (tti_next_character(&text) != 0 && length < INT_MAX)
         length++;
     return length;
+}
+
+int tti_letter_width(const tti_font *font, int32_t code)
+{
+    const tti_letter *letter;
+
+    if (font->outlines == NULL)
+        return font->width;
+    letter = tti_system_letter(font, code, 1);
+    return letter->found ? letter->advance : font->height / 2; /* a box */
+}
+
+int tti_fitting_width(const tti_font *font, const char *text, int room)
+{
+    int width = 0;
+    int32_t code;
+
+    while ((code = tti_next_character(&text)) != 0) {
+        int next = width + tti_letter_width(font, code);
+        if (next > room)
+            break;
+        width = next;
+    }
+    return width;
+}
+
+int tti_text_width(const tti_font *font, const char *text)
+{
+    int width = 0;
+    int32_t code;
+
+    while (width < TTI_TEXT_WIDTH_MOST && (code = tti_next_character(&text)) != 0)
+        width += tti_letter_width(font, code);
+    return width < TTI_TEXT_WIDTH_MOST ? width : TTI_TEXT_WIDTH_MOST;
 }

@@ -22,8 +22,14 @@ twotone_test(test_picture)
 # directory, so that a difference can be looked at: tools/show-pictures.py
 twotone_test(test_look ${CMAKE_CURRENT_SOURCE_DIR}/pictures ${CMAKE_CURRENT_BINARY_DIR}/drawn)
 
-twotone_program(draw_display)
-target_include_directories(draw_display PRIVATE ${PROJECT_SOURCE_DIR}/src)
+foreach(name draw_display draw_fonts)
+    twotone_program(${name})
+    target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+endforeach()
+if(TWOTONE_TRUETYPE)
+    twotone_test(test_system_font)
+    set_tests_properties(test_system_font PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 
 add_test(NAME exported_names
     COMMAND sh ${PROJECT_SOURCE_DIR}/tools/check-exports.sh $<TARGET_FILE:twotone>)
@@ -75,6 +81,9 @@ twotone_program(random_program)
 foreach(name test_items random_program)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
+if(TWOTONE_TRUETYPE)
+    target_compile_definitions(test_items PRIVATE TWOTONE_TRUETYPE)
+endif()
 twotone_program(window_program)
 
 if(TWOTONE_WAYLAND)

@@ -1,18 +1,33 @@
-/* Bitmap fonts with letters of one width, and UTF-8. */
+/* The bundled fonts, whose letters all have one width, fonts of the system, and
+ * UTF-8. */
 #ifndef TTI_FONT_H
 #define TTI_FONT_H
 
 #include <stddef.h>
 #include <stdint.h>
 
+struct tti_outlines;
+
 typedef struct {
-    int width, height;
+    int width;  /* of every letter; 0: they differ */
+    int height; /* of a line */
     int letters;
     const uint16_t *codes; /* sorted */
     /* height rows per letter, top first; the leftmost pixel is the lowest bit
      * of the first byte. */
     const unsigned char *bits;
+    struct tti_outlines *outlines; /* of a system font, or NULL */
 } tti_font;
+
+/* A letter of a system font, drawn for one scale. */
+typedef struct {
+    int found;
+    int advance;       /* to the next letter, logical units; only at scale 1 */
+    int left, top;     /* from the corner of the line to the picture, pixels */
+    int width, height; /* pixels */
+    int stride;
+    const unsigned char *bits; /* the leftmost pixel is the highest bit */
+} tti_letter;
 
 extern const tti_font tti_font_normal; /* 8 x 16 */
 extern const tti_font tti_font_bold;   /* 8 x 16 */
@@ -27,5 +42,13 @@ int32_t tti_next_character(const char **text);
 
 /* Also counts characters that will be shown as a box. */
 int tti_text_length(const char *text);
+
+/* In logical units, and never more than TTI_TEXT_WIDTH_MOST: longer text is cut
+ * anyway. */
+enum { TTI_TEXT_WIDTH_MOST = 32767 };
+int tti_letter_width(const tti_font *font, int32_t code);
+int tti_text_width(const tti_font *font, const char *text);
+/* The width of the letters from the beginning that fit into this room. */
+int tti_fitting_width(const tti_font *font, const char *text, int room);
 
 #endif

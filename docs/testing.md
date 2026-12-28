@@ -38,6 +38,16 @@ There are two versions, in C and in fasm, and both have to pass all of this. In
 addition, `tests/compare_calculators.py` gives both the same random keys, and
 `tests/same_look.py` uses both in the same way and compares the whole screen.
 
+## System fonts
+
+`test_system_font` uses whatever fonts the system has, so it compares letters with
+each other and not with stored pictures. For the eye:
+
+    tests/draw_fonts 2 "Liberation Sans" "DejaVu Sans" > sheet.pbm
+
+fontconfig keeps 320 bytes until the program ends. With AddressSanitizer, set
+`LSAN_OPTIONS=suppressions=tests/leaks.txt`; `check-all.sh` does.
+
 ## Longer runs
 
 `tools/check-random.sh SECONDS [SEED]` runs four random testers side by side

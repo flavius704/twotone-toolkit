@@ -6,6 +6,8 @@
 #include "item.h"
 #include "layout.h"
 #include "look.h"
+#include "layout.h"
+#include "look.h"
 #include "paint.h"
 #include "twotone.h"
 #include "window.h"
@@ -49,6 +51,30 @@ static void point(int what, int item)
 
 static int state(int item) { return tti_input_state(tti_item_find(item)); }
 static int has_frame(int item) { return (state(item) & TTI_FOCUSED) != 0; }
+
+/* A button grows with its font, and shrinks again. */
+static void check_system_font(void)
+{
+    int window = tt_window("Font", 2);
+    int button = tt_button(window, "Įrašyti");
+    const tti_item *item = &tti_items[tti_item_find(button)];
+    int width, height, small;
+
+#ifndef TWOTONE_TRUETYPE
+    CHECK(tt_set_font(button, "sans", 16) == TT_ERROR_NOT_SUPPORTED);
+#else
+    CHECK(tt_set_font(button, "sans", 100) == 0);
+#endif
+    tti_layout_need(tti_item_find(window), &width, &height);
+    small = item->need_width;
+#ifdef TWOTONE_TRUETYPE
+    CHECK(item->need_height > 100 && item->need_width > 200);
+    CHECK(tt_set_font(button, "", 16) == 0);
+    tti_layout_need(tti_item_find(window), &width, &height);
+#endif
+    CHECK(item->need_height == TTI_BUTTON_HEIGHT && item->need_width <= small);
+    CHECK(tt_close(window) == 0);
+}
 
 static void check_application_names(void)
 {
@@ -146,7 +172,10 @@ static void check_wrong_calls(void)
     CHECK(tt_set_key(button, 'x', 8) == TT_ERROR_VALUE);
     CHECK(tt_set_key(button, TT_KEY_INSERT + 1, 0) == TT_ERROR_VALUE);
     CHECK(tt_set_font(button, "", 17) == TT_ERROR_NOT_SUPPORTED);
-    CHECK(tt_set_font(button, "Other", 16) == TT_ERROR_NOT_SUPPORTED);
+    CHECK(tt_set_font(button, "sans", 7) == TT_ERROR_VALUE);
+    CHECK(tt_set_font(button, "sans", 201) == TT_ERROR_VALUE);
+    CHECK(tt_set_font(button, NULL, 16) == TT_ERROR_VALUE);
+    check_system_font();
     CHECK(tt_set_font(button, "", 0) == TT_ERROR_VALUE);
     CHECK(tt_set_font(button, NULL, 16) == TT_ERROR_VALUE);
     for (int i = 0; i < TTI_KEYS_MOST; i++)

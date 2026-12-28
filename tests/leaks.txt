@@ -1,0 +1,3 @@
+# For LSAN_OPTIONS=suppressions=... fontconfig keeps 320 bytes, once in a program.
+# Only FcFini() would free them, and other parts of the program may need them.
+leak:libfontconfig

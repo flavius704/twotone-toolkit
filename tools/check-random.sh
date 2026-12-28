@@ -18,7 +18,8 @@ KEEP_LOGS=$work/kept
 # A number of their own, to tell them from a program that lost its server.
 ASAN_OPTIONS=exitcode=86
 UBSAN_OPTIONS=exitcode=86
-export TEST_INJECT KEEP_LOGS ASAN_OPTIONS UBSAN_OPTIONS
+LSAN_OPTIONS=suppressions=$root/tests/leaks.txt
+export LSAN_OPTIONS TEST_INJECT KEEP_LOGS ASAN_OPTIONS UBSAN_OPTIONS
 
 pids=""
 stop_all() {

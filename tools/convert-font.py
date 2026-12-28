@@ -98,7 +98,7 @@ def main():
         print("};\n")
     for name, width, height, _ in fonts:
         print(f"const tti_font tti_font_{name} = "
-              f"{{{width}, {height}, LETTERS, codes, {name}_bits}};")
+              f"{{{width}, {height}, LETTERS, codes, {name}_bits, NULL}};")
 
 
 main()

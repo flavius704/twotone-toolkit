@@ -14,24 +14,27 @@ static int limited(int64_t size) { return size > SIZE_MOST ? SIZE_MOST : (int)si
 
 static int text_width(const tti_font *font, const char *text)
 {
-    return limited((int64_t)tti_text_length(text) * font->width);
+    return limited(tti_text_width(font, text));
 }
 
 static void need_label(tti_item *item)
 {
+    const char *text = item->text;
     int lines = 1;
-    int longest = 0;
-    int length = 0;
+    int width = 0;
+    int widest = 0;
+    int32_t code;
 
-    for (const char *at = item->text; *at != '\0'; at++) {
-        if (*at == '\n') {
+    while ((code = tti_next_character(&text)) != 0) {
+        if (code == '\n') {
             lines++;
-            length = 0;
-        } else if ((*at & 0xC0) != 0x80) { /* not inside a character */
-            longest = greater(longest, ++length);
+            width = 0;
+        } else {
+            width = limited((int64_t)width + tti_letter_width(item->font, code));
+            widest = greater(widest, width);
         }
     }
-    item->need_width = limited((int64_t)longest * item->font->width);
+    item->need_width = widest;
     if (item->need_width > TTI_LABEL_WIDTH_MOST)
         item->need_width = TTI_LABEL_WIDTH_MOST;
     item->need_height = limited((int64_t)lines * item->font->height + 2 * TTI_LABEL_PADDING);
@@ -111,7 +114,8 @@ static void need(int index)
         item->need_width =
             greater(TTI_BUTTON_WIDTH_LEAST,
                     limited(text_width(item->font, item->text) + 2 * TTI_BUTTON_PADDING));
-        item->need_height = TTI_BUTTON_HEIGHT;
+        item->need_height =
+            greater(TTI_BUTTON_HEIGHT, item->font->height + 2 * TTI_BUTTON_PADDING_ABOVE);
         break;
     case TTI_DISPLAY:
         item->need_width =

@@ -14,9 +14,10 @@ Needed: a C99 compiler, CMake 3.16 or newer, and
 |---|---|---|
 | `TWOTONE_X` | on | `libX11` |
 | `TWOTONE_WAYLAND` | on | `wayland-client`, `wayland-scanner`, `wayland-protocols`, `xkbcommon` |
-| `TWOTONE_TRUETYPE` | on | `freetype2`, `fontconfig` (used from milestone M5) |
+| `TWOTONE_TRUETYPE` | on | the headers of `freetype2` and `fontconfig` |
 
-At least one of X and Wayland must be on.
+At least one of X and Wayland must be on. FreeType and fontconfig are loaded when a
+program asks for a system font for the first time; all others do not need them.
 
     cmake -B build
     cmake --build build

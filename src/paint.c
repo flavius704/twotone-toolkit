@@ -14,32 +14,25 @@ static tti_rect moved(tti_rect rect, int by)
     return rect;
 }
 
-static int text_width(const tti_font *font, const char *text)
-{
-    /* Far more than any window: longer text is cut anyway. */
-    int length = tti_text_length(text);
-
-    return (length > TTI_PICTURE_SIDE_MOST ? TTI_PICTURE_SIDE_MOST : length) * font->width;
-}
-
 /* Whole letters in the middle of rect. If they do not all fit, three dots say
  * so: "100" cut to "10" would be another button. */
 static void centred_text(tti_picture *picture, tti_rect rect, const tti_font *font,
                          const char *text, int colour)
 {
-    int width = text_width(font, text);
+    int width = tti_text_width(font, text);
     int y = rect.y + (rect.height - font->height) / 2;
-    int fitting = rect.width / font->width;
+    int dots = tti_letter_width(font, 0x2026);
     tti_rect before = picture->clip;
 
     picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
     if (width <= rect.width) {
         tti_text(picture, font, rect.x + (rect.width - width) / 2, y, text, colour);
-    } else if (fitting > 0) {
+    } else if (dots <= rect.width) {
+        int fitting = tti_fitting_width(font, text, rect.width - dots);
         /* What is left over goes to both sides. */
-        int left = rect.x + (rect.width - fitting * font->width) / 2;
-        tti_rect letters = {left, rect.y, (fitting - 1) * font->width, rect.height};
-        tti_text(picture, font, left + letters.width, y, "\xE2\x80\xA6", colour);
+        int left = rect.x + (rect.width - fitting - dots) / 2;
+        tti_rect letters = {left, rect.y, fitting, rect.height};
+        tti_text(picture, font, left + fitting, y, "\xE2\x80\xA6", colour);
         picture->clip = tti_rect_common(picture->clip, tti_picture_pixels(picture, letters));
         tti_text(picture, font, left, y, text, colour);
     }
@@ -72,7 +65,7 @@ void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
     room = tti_rect_sane(tti_rect_grown(rect, -TTI_BORDER));
     if (stop) /* keep off the white line */
         room = tti_rect_sane(tti_rect_grown(room, -2 * TTI_STOP_LINE));
-    if (text_width(font, text) > room.width || font->height > room.height)
+    if (tti_text_width(font, text) > room.width || font->height > room.height)
         font = &tti_font_bold;
     if (state & TTI_FOCUSED)
         focus_frame(picture, rect);
@@ -139,11 +132,11 @@ void tti_paint_display(tti_picture *picture, tti_rect rect, const char *text)
     if (inside.height < tti_font_bold.height)
         return; /* all black: rather no number than one without its point */
     tti_fill(picture, inside, TTI_PAPER);
-    if (text_width(font, text) > room || inside.height < font->height)
+    if (tti_text_width(font, text) > room || inside.height < font->height)
         font = &tti_font_bold;
     y = rect.y + (rect.height - font->height) / 2;
     picture->clip = tti_rect_common(before, tti_picture_pixels(picture, inside));
-    if (text_width(font, text) > room) {
+    if (tti_text_width(font, text) > room) {
         /* A number without its first digits is a wrong number. If it is too
          * long even in small letters, a black block at the left says so. Only
          * whole letters are left beside it: half an 8 looks like a 3. */
@@ -154,7 +147,7 @@ void tti_paint_display(tti_picture *picture, tti_rect rect, const char *text)
         tti_fill(picture, block, TTI_INK);
         tti_text(picture, font, block.x + (block.width - font->width) / 2, y, "<", TTI_PAPER);
     }
-    tti_text(picture, font, right - text_width(font, text), y, text, TTI_INK);
+    tti_text(picture, font, right - tti_text_width(font, text), y, text, TTI_INK);
     picture->clip = before;
 }
 
@@ -167,7 +160,7 @@ void tti_paint_title_bar(tti_picture *picture, tti_rect rect, const char *title,
 {
     int colour = close_state & TTI_PRESSED ? TTI_PAPER : TTI_INK;
     int edges = 2 * (TTI_TITLE_PADDING + TTI_BORDER);
-    int width = text_width(&tti_font_bold, title) + edges;
+    int width = tti_text_width(&tti_font_bold, title) + edges;
     tti_rect before = picture->clip;
     tti_rect box;
     tti_rect plate;
@@ -242,7 +235,7 @@ void tti_paint_menu_entry(tti_picture *picture, tti_rect rect, const char *text,
 {
     int inside = (state & TTI_PRESSED) && !(state & TTI_DISABLED) ? TTI_INK : TTI_PAPER;
     int colour = inside == TTI_INK ? TTI_PAPER : TTI_INK;
-    int shortcut_width = text_width(&tti_font_normal, shortcut);
+    int shortcut_width = tti_text_width(&tti_font_normal, shortcut);
     tti_rect room;
 
     rect = tti_rect_sane(rect);
@@ -253,13 +246,13 @@ void tti_paint_menu_entry(tti_picture *picture, tti_rect rect, const char *text,
                                     rect.width - 2 * TTI_MENU_PADDING, rect.height});
     /* If there is no room for both, the text is more important. */
     if (shortcut_width > 0 &&
-        text_width(&tti_font_bold, text) + TTI_MENU_PADDING + shortcut_width <= room.width)
+        tti_text_width(&tti_font_bold, text) + TTI_MENU_PADDING + shortcut_width <= room.width)
         tti_text(picture, &tti_font_normal, room.x + room.width - shortcut_width,
                  rect.y + (rect.height - tti_font_normal.height) / 2, shortcut, colour);
     /* Exactly as wide as the letters that fit: the entries of a menu start
      * below each other, also when one of them is shortened. */
-    if (text_width(&tti_font_bold, text) < room.width)
-        room.width = text_width(&tti_font_bold, text);
+    if (tti_text_width(&tti_font_bold, text) < room.width)
+        room.width = tti_text_width(&tti_font_bold, text);
     else
         room.width -= room.width % tti_font_bold.width;
     centred_text(picture, room, &tti_font_bold, text, colour);

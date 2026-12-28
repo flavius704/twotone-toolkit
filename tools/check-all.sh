@@ -7,6 +7,10 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 work=${1:-$root/build-checks}
 mkdir -p "$work"
 
+# What fontconfig keeps is not our fault, see there.
+LSAN_OPTIONS=suppressions=$root/tests/leaks.txt
+export LSAN_OPTIONS
+
 say() { printf '\n== %s\n' "$*"; }
 
 # The builds do not depend on each other, so they run side by side. Each one
@@ -60,6 +64,7 @@ for name in $builds; do
         exit 1
     fi
     printf '%-18s %s\n' "$name" "$(grep 'tests passed' "$work/$name.log" | tail -1)"
+    if grep 'Skipped' "$work/$name.log"; then echo "Not everything was tested"; exit 1; fi
 done
 
 # Without fasm CMake leaves it out, and all its tests with it.

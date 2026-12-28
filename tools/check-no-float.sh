@@ -23,7 +23,7 @@ result=0
 
 build() { # directory, compiler flags
     cmake -S "$root" -B "$work/$1" -DCMAKE_C_COMPILER=gcc -DCMAKE_C_FLAGS="$2 -Wunsuffixed-float-constants" \
-        -DTWOTONE_TESTS=OFF -DTWOTONE_TRUETYPE=OFF \
+        -DTWOTONE_TESTS=OFF \
         -DTWOTONE_EXTRA_SOURCE="$root/demo/engine.c;$root/demo/calculator.c${extra:+;$extra}" \
         > "$work/$1.log" 2>&1 &&
     cmake --build "$work/$1" --target twotone_objects >> "$work/$1.log" 2>&1

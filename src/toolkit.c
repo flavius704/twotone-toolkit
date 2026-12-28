@@ -4,6 +4,7 @@
 #include "item.h"
 #include "layout.h"
 #include "look.h"
+#include "system_font.h"
 #include "twotone.h"
 #include "window.h"
 
@@ -228,9 +229,24 @@ int tt_set_key(int handle, int key, int modifiers)
     return 0;
 }
 
+static int find_font(const char *name, int size, const tti_font **font)
+{
+    if (name[0] != '\0') {
+        if (size < TTI_SYSTEM_FONT_LEAST || size > TTI_SYSTEM_FONT_MOST)
+            return TT_ERROR_VALUE;
+        return tti_system_font(name, size, font);
+    }
+    if (size != tti_font_bold.height && size != tti_font_large.height)
+        return TT_ERROR_NOT_SUPPORTED;
+    *font = size == tti_font_large.height ? &tti_font_large : &tti_font_bold;
+    return 0;
+}
+
 int tt_set_font(int handle, const char *name, int size)
 {
     int item = find(handle);
+    const tti_font *font;
+    int error;
 
     if (item < 0)
         return item;
@@ -239,9 +255,10 @@ int tt_set_font(int handle, const char *name, int size)
         return TT_ERROR_HANDLE;
     if (!tti_text_acceptable(name, TTI_TITLE_MOST) || size < 1)
         return TT_ERROR_VALUE;
-    if (name[0] != '\0' || (size != tti_font_bold.height && size != tti_font_large.height))
-        return TT_ERROR_NOT_SUPPORTED;
-    tti_items[item].font = size == tti_font_large.height ? &tti_font_large : &tti_font_bold;
+    error = find_font(name, size, &font);
+    if (error != 0)
+        return error;
+    tti_items[item].font = font;
     tti_window_arrange(tti_items[item].window);
     return 0;
 }

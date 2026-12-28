@@ -86,11 +86,11 @@ The licence of all four:
 
 # Used but not included
 
-We only link to these. No part of them is in this repository or in a normal
+We only use these. No part of them is in this repository or in a normal
 build of the library.
 
 | Library | When |
 |---|---|
 | libX11 | `TWOTONE_X` |
 | libwayland-client, xkbcommon | `TWOTONE_WAYLAND` |
-| FreeType, fontconfig | `TWOTONE_TRUETYPE`, from milestone M5 |
+| FreeType, fontconfig | `TWOTONE_TRUETYPE`; loaded when a program uses a system font |

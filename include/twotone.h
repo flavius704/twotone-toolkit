@@ -135,7 +135,12 @@ TT_PUBLIC int tt_set_key(int item, int key, int modifiers);
  * It is not an emergency stop: that is a switch on the machine, which cuts the
  * power and works without any software. Do not call a button that. */
 TT_PUBLIC int tt_set_stop(int item, int stop);
-/* For buttons only. "" is the bundled font, in size 16 or 32. */
+/* For buttons only. The size is the height of a line. "" is the bundled font, in
+ * size 16 or 32. Any other name is a font of the system, such as "sans" or
+ * "Liberation Sans:bold", in size 8 to 200. If the system does not have it, the
+ * nearest one is taken: `fc-match NAME` shows which. A letter that the font does
+ * not have is shown as a box. TT_ERROR_NOT_SUPPORTED means that this system or
+ * this build of the library has no system fonts. */
 TT_PUBLIC int tt_set_font(int item, const char *name, int size);
 
 /* Shows a box with these texts above the window, until the user closes it. The

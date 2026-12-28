@@ -36,6 +36,7 @@ set(sources
     src/font.c
     src/font_table.c
     src/picture.c
+    src/system_font.c
     src/paint.c)
 set(definitions _POSIX_C_SOURCE=200809L)
 set(private_packages "")
@@ -85,18 +86,24 @@ if(TWOTONE_WAYLAND)
     check_function_exists(shm_open TWOTONE_HAS_SHM_OPEN)
     if(NOT TWOTONE_HAS_SHM_OPEN)
         list(APPEND libraries rt)
-        set(private_libraries -lrt)
+        list(APPEND private_libraries -lrt)
     endif()
 endif()
 if(TWOTONE_TRUETYPE)
-    # Checked now, so the switch means something; linked from milestone M5 on.
-    pkg_check_modules(TRUETYPE REQUIRED IMPORTED_TARGET freetype2 fontconfig)
+    # Only the headers: the libraries are loaded when a program needs them.
+    pkg_check_modules(TRUETYPE REQUIRED freetype2 fontconfig)
+    list(APPEND definitions TWOTONE_TRUETYPE)
+    list(APPEND libraries ${CMAKE_DL_LIBS})
+    foreach(library ${CMAKE_DL_LIBS})
+        list(APPEND private_libraries -l${library})
+    endforeach()
 endif()
 
 # Compiled once, position-independent, for both libraries and the tests.
 add_library(twotone_objects OBJECT ${sources} ${TWOTONE_EXTRA_SOURCE})
 set_target_properties(twotone_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(twotone_objects PUBLIC include PRIVATE src ${CMAKE_BINARY_DIR}/protocols)
+target_include_directories(twotone_objects PUBLIC include PRIVATE src ${CMAKE_BINARY_DIR}/protocols
+    ${TRUETYPE_INCLUDE_DIRS})
 target_compile_definitions(twotone_objects PRIVATE ${definitions})
 target_compile_options(twotone_objects PRIVATE -Wall -Wextra -Wpedantic -Werror)
 target_link_libraries(twotone_objects PUBLIC ${libraries})
@@ -115,6 +122,7 @@ target_link_options(twotone PRIVATE LINKER:--as-needed)
 target_link_libraries(twotone_static PUBLIC ${libraries})
 
 list(JOIN private_packages " " private_packages)
+list(JOIN private_libraries " " private_libraries)
 # Relative to the file itself, so that "cmake --install --prefix" works.
 file(RELATIVE_PATH prefix_from_pc "/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "/")
 configure_file(tools/twotone.pc.in twotone.pc @ONLY)

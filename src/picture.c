@@ -1,5 +1,6 @@
 #include "picture.h"
 #include "look.h"
+#include "system_font.h"
 #include "twotone.h"
 
 #include <limits.h>
@@ -143,9 +144,9 @@ static void set_bits(unsigned char *byte, int mask, int colour)
         *byte = (unsigned char)(*byte & ~mask);
 }
 
-void tti_fill(tti_picture *picture, tti_rect rect, int colour)
+static void fill_pixels(tti_picture *picture, tti_rect pixels, int colour)
 {
-    tti_rect area = tti_rect_common(tti_picture_pixels(picture, rect), picture->clip);
+    tti_rect area = tti_rect_common(pixels, picture->clip);
     int right = area.x + area.width - 1;
     int first = area.x / 8;
     int last = right / 8;
@@ -164,6 +165,11 @@ void tti_fill(tti_picture *picture, tti_rect rect, int colour)
             set_bits(row + last, last_mask, colour);
         }
     }
+}
+
+void tti_fill(tti_picture *picture, tti_rect rect, int colour)
+{
+    fill_pixels(picture, tti_picture_pixels(picture, rect), colour);
 }
 
 void tti_frame(tti_picture *picture, tti_rect rect, int thickness, int colour)
@@ -288,6 +294,59 @@ static void draw_letter(tti_picture *picture, const tti_font *font, int x, int y
     }
 }
 
+/* A letter of a system font is drawn for this very scale, in whole pixels. */
+static void draw_system_letter(tti_picture *picture, const tti_letter *letter, int x, int y,
+                               int colour)
+{
+    int left = sum(pixels(picture, x), letter->left);
+    int top = sum(pixels(picture, y), letter->top);
+
+    for (int row = 0; row < letter->height; row++) {
+        const unsigned char *bits = letter->bits + (size_t)row * (size_t)letter->stride;
+        int column = 0;
+        while (column < letter->width) {
+            int start = column;
+            while (column < letter->width && (bits[column / 8] << (column % 8) & 0x80))
+                column++;
+            if (column > start)
+                fill_pixels(picture,
+                            (tti_rect){sum(left, start), sum(top, row), column - start, 1},
+                            colour);
+            else
+                column++;
+        }
+    }
+}
+
+/* A letter we do not have must be seen to be missing. */
+static void draw_missing(tti_picture *picture, const tti_font *font, int x, int y, int colour)
+{
+    int width = font->outlines == NULL ? font->width : font->height / 2;
+    int line = greater(1, width / 8);
+    tti_rect box = {sum(x, line), sum(y, font->height / 8), width - 2 * line,
+                    font->height - font->height / 4};
+
+    tti_frame(picture, box, line, colour);
+}
+
+static void draw_character(tti_picture *picture, const tti_font *font, int x, int y,
+                           int32_t code, int colour)
+{
+    if (font->outlines != NULL) {
+        const tti_letter *letter = tti_system_letter(font, code, picture->scale);
+        if (letter->found)
+            draw_system_letter(picture, letter, x, y, colour);
+        else
+            draw_missing(picture, font, x, y, colour);
+    } else {
+        const unsigned char *letter = tti_font_letter(font, code);
+        if (letter != NULL)
+            draw_letter(picture, font, x, y, letter, colour);
+        else
+            draw_missing(picture, font, x, y, colour);
+    }
+}
+
 void tti_text(tti_picture *picture, const tti_font *font, int x, int y, const char *text,
               int colour)
 {
@@ -296,15 +355,7 @@ void tti_text(tti_picture *picture, const tti_font *font, int x, int y, const ch
 
     /* Text may be very long. What is right of the clip is not looked at. */
     while (x < end && (code = tti_next_character(&text)) != 0) {
-        const unsigned char *letter = tti_font_letter(font, code);
-        if (letter != NULL) {
-            draw_letter(picture, font, x, y, letter, colour);
-        } else {
-            /* A letter we do not have must be seen to be missing. */
-            tti_rect box = {sum(x, font->width / 8), sum(y, font->height / 8),
-                            font->width - font->width / 4, font->height - font->height / 4};
-            tti_frame(picture, box, font->width / 8, colour);
-        }
-        x = sum(x, font->width);
+        draw_character(picture, font, x, y, code, colour);
+        x = sum(x, tti_letter_width(font, code));
     }
 }

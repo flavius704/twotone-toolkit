@@ -2,6 +2,7 @@
 #include "twotone.h"
 #include "event.h"
 #include "item.h"
+#include "system_font.h"
 #include "window.h"
 
 #include <stddef.h>
@@ -61,6 +62,7 @@ void tt_quit(void)
         if (tti_windows[i].kind != 0)
             tti_window_close(i);
     tti_items_forget_all();
+    tti_system_fonts_forget();
     tti_server->disconnect();
     tti_server = NULL;
     tti_events_stop();
