@@ -130,7 +130,7 @@ static int open_face(const char *name, FT_Face *face)
     FcChar8 *file = NULL;
     FcResult result;
     int index = 0;
-    int error = TT_ERROR_VALUE;
+    int error = TT_ERROR_NOT_SUPPORTED;
 
     if (wanted == NULL)
         return TT_ERROR_VALUE; /* or no memory; fontconfig does not say */
@@ -141,13 +141,13 @@ static int open_face(const char *name, FT_Face *face)
     }
     if (found != NULL && use.PatternGetString(found, FC_FILE, 0, &file) == FcResultMatch) {
         use.PatternGetInteger(found, FC_INDEX, 0, &index);
-        if (use.New_Face(freetype, (const char *)file, index, face) == 0)
-            error = 0;
+        error = use.New_Face(freetype, (const char *)file, index, face) == 0 ? 0
+                                                                             : TT_ERROR_SYSTEM;
     }
     if (error == 0 && (!FT_IS_SCALABLE(*face) ||
                        use.Select_Charmap(*face, FT_ENCODING_UNICODE) != 0)) {
         use.Done_Face(*face);
-        error = TT_ERROR_VALUE;
+        error = TT_ERROR_SYSTEM;
     }
     if (found != NULL)
         use.PatternDestroy(found);

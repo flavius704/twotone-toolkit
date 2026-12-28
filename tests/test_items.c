@@ -63,12 +63,13 @@ static void check_system_font(void)
 #ifndef TWOTONE_TRUETYPE
     CHECK(tt_set_font(button, "sans", 16) == TT_ERROR_NOT_SUPPORTED);
 #else
-    CHECK(tt_set_font(button, "sans", 100) == 0);
+    int error = tt_set_font(button, "sans", 100);
+    CHECK(error == 0 || error == TT_ERROR_NOT_SUPPORTED); /* a system without fonts */
 #endif
     tti_layout_need(tti_item_find(window), &width, &height);
     small = item->need_width;
 #ifdef TWOTONE_TRUETYPE
-    CHECK(item->need_height > 100 && item->need_width > 200);
+    CHECK(error != 0 || (item->need_height > 100 && item->need_width > 200));
     CHECK(tt_set_font(button, "", 16) == 0);
     tti_layout_need(tti_item_find(window), &width, &height);
 #endif

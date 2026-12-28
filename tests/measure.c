@@ -61,7 +61,7 @@ static pid_t start(const char *program, long long *took)
     while (window == 0 || !shows_something(window)) {
         XEvent event;
         if (window != 0 && XPending(display) == 0) {
-            usleep(200);
+            nanosleep(&(struct timespec){0, 200000}, NULL);
             continue;
         }
         XNextEvent(display, &event);
