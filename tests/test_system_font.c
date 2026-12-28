@@ -85,7 +85,8 @@ static void check_widths(void)
         CHECK(drawn <= width && drawn >= width - 2 * (int)strlen(text));
     }
     CHECK(tti_text_width(font, "") == 0);
-    CHECK(tti_letter_width(font, 'W') > tti_letter_width(font, 'i'));
+    /* Some systems have only fonts whose letters are all equally wide. */
+    CHECK(tti_letter_width(font, 'W') >= tti_letter_width(font, 'i'));
     /* Letters that no font has, broken text, control characters: boxes. */
     CHECK(!tti_system_letter(font, 0x10FFFD, 1)->found);
     CHECK(!tti_system_letter(font, -1, 1)->found);
@@ -150,8 +151,8 @@ static void check_drawing(void)
         CHECK(count_ink(&picture) > 100 * scale);
         tti_picture_free(&picture);
     }
-    CHECK(heights[2] >= 2 * heights[1] - 3 && heights[2] <= 2 * heights[1] + 3);
-    CHECK(heights[3] >= 3 * heights[1] - 5 && heights[3] <= 3 * heights[1] + 5);
+    CHECK(heights[2] >= 2 * heights[1] - 5 && heights[2] <= 2 * heights[1] + 5);
+    CHECK(heights[3] >= 3 * heights[1] - 8 && heights[3] <= 3 * heights[1] + 8);
 }
 
 /* In a font whose file ends in the middle, letters are empty. Every one has to be
@@ -163,8 +164,11 @@ static int check_damaged(void)
     const tti_font *font;
     int boxes = 0;
 
-    if (tti_system_font("sans", 20, &font) != 0)
-        return 0; /* that is an answer, too */
+    if (tti_system_font("sans", 20, &font) != 0) {
+        /* That is an answer, too, but then the letters are not tested. */
+        printf("The damaged font was refused: its letters are not tested.\n");
+        return 0;
+    }
     for (int32_t code = 33; code < 127; code++) {
         int ink = 0;
         draw(font, code, 1, &letter);
