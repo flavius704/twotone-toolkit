@@ -21,20 +21,35 @@ build_and_test() { # name, cmake options...
         touch "$work/$name.passed"
 }
 
+# These do not depend on the builds below and run beside them.
+sh "$root/tools/check-no-float.sh" > "$work/no-float.log" 2>&1 &
+no_float=$!
+sh "$root/tools/check-no-float.sh" "$root/tests/planted_double.c" > "$work/planted.log" 2>&1 &
+planted=$!
+(cd "$root" && python3 tools/convert-font.py third_party/terminus-font |
+    cmp - src/font_table.c) > "$work/font.log" 2>&1 &
+font=$!
+
 say "Builds and tests"
+pids=""
 builds="sanitizers"
 for compiler in gcc clang; do
     build_and_test "$compiler-both" -DCMAKE_C_COMPILER=$compiler &
+    pids="$pids $!"
     build_and_test "$compiler-x" -DCMAKE_C_COMPILER=$compiler -DTWOTONE_WAYLAND=OFF &
+    pids="$pids $!"
     build_and_test "$compiler-wayland" -DCMAKE_C_COMPILER=$compiler -DTWOTONE_X=OFF &
+    pids="$pids $!"
     build_and_test "$compiler-x-plain" -DCMAKE_C_COMPILER=$compiler \
         -DTWOTONE_WAYLAND=OFF -DTWOTONE_TRUETYPE=OFF &
+    pids="$pids $!"
     builds="$builds $compiler-both $compiler-x $compiler-wayland $compiler-x-plain"
 done
 build_and_test sanitizers -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Debug \
     "-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all" \
     "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined" &
-wait
+pids="$pids $!"
+for pid in $pids; do wait "$pid" || true; done
 for name in $builds; do
     if [ ! -e "$work/$name.passed" ]; then
         cat "$work/$name.log"
@@ -66,10 +81,12 @@ if grep -nE 'wayland-|xkbcommon' "$root"/src/carrier_x.c; then exit 1; fi
 if grep -n 'X11/' "$root"/src/carrier_wayland.c; then exit 1; fi
 echo "yes"
 
+say "The font table is what the converter makes"
+wait $font || { cat "$work/font.log"; exit 1; }
+echo "yes"
+
 say "No floating point"
-sh "$root/tools/check-no-float.sh" "$root/tests/planted_double.c" > "$work/planted.log" 2>&1 &
-planted=$!
-sh "$root/tools/check-no-float.sh"
+if wait $no_float; then cat "$work/no-float.log"; else cat "$work/no-float.log"; exit 1; fi
 
 say "A planted double must be noticed twice"
 if wait $planted; then
