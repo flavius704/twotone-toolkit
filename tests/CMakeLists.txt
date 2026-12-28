@@ -7,6 +7,13 @@ function(twotone_test name)
     add_test(NAME ${name} COMMAND ${name} ${ARGN})
 endfunction()
 
+function(twotone_program name)
+    add_executable(${name} ${name}.c)
+    target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L)
+    target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_link_libraries(${name} PRIVATE twotone_static)
+endfunction()
+
 twotone_test(test_start)
 twotone_test(test_font)
 twotone_test(test_picture)
@@ -14,6 +21,9 @@ twotone_test(test_picture)
 # Compares with the stored pictures. What it drew is left in the build
 # directory, so that a difference can be looked at: tools/show-pictures.py
 twotone_test(test_look ${CMAKE_CURRENT_SOURCE_DIR}/pictures ${CMAKE_CURRENT_BINARY_DIR}/drawn)
+
+twotone_program(draw_display)
+target_include_directories(draw_display PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
 add_test(NAME exported_names
     COMMAND sh ${PROJECT_SOURCE_DIR}/tools/check-exports.sh $<TARGET_FILE:twotone>)
@@ -23,12 +33,10 @@ add_test(NAME exported_names
 set(with_server sh ${CMAKE_CURRENT_SOURCE_DIR}/with-server.sh)
 find_program(PYTHON3 python3)
 
-function(twotone_program name)
-    add_executable(${name} ${name}.c)
-    target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L)
-    target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    target_link_libraries(${name} PRIVATE twotone_static)
-endfunction()
+if(TWOTONE_DEMO AND PYTHON3)
+    add_test(NAME calculator COMMAND ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/check_calculator.py
+        $<TARGET_FILE:calculator> ${PROJECT_SOURCE_DIR}/demo/keys.txt)
+endif()
 
 # server_test(NAME SERVER COMMAND...)
 function(server_test name server)
@@ -40,6 +48,11 @@ endfunction()
 twotone_program(test_wait)
 twotone_program(test_loop)
 twotone_program(test_lost)
+twotone_program(test_items)
+twotone_program(random_program)
+foreach(name test_items random_program)
+    target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+endforeach()
 twotone_program(window_program)
 
 if(TWOTONE_WAYLAND)
@@ -58,17 +71,27 @@ if(TWOTONE_X)
     twotone_program(test_x)
     target_link_libraries(test_x PRIVATE PkgConfig::X11)
     server_test(test_x x $<TARGET_FILE:test_x>)
+    twotone_program(measure) # for tools/measure.sh
+    target_compile_definitions(measure PRIVATE _DEFAULT_SOURCE)
+    target_link_libraries(measure PRIVATE PkgConfig::X11)
 endif()
 foreach(server ${servers})
-    foreach(name test_wait test_loop test_lost)
+    foreach(name test_wait test_loop test_lost test_items)
         server_test(${name} ${server} $<TARGET_FILE:${name}>)
     endforeach()
+    # A short taste. For a milestone it runs for an hour: tools/check-random.sh
+    server_test(random ${server} $<TARGET_FILE:random_program> 1 5)
 endforeach()
 if(TWOTONE_WAYLAND AND PYTHON3)
     list(TRANSFORM servers REPLACE "^x$" "xwayland" OUTPUT_VARIABLE drivable)
     foreach(server ${drivable})
         server_test(drive_window ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_window.py
             $<TARGET_FILE:window_program>)
+        if(TWOTONE_DEMO)
+            server_test(drive_calculator ${server} ${PYTHON3}
+                ${CMAKE_CURRENT_SOURCE_DIR}/drive_calculator.py $<TARGET_FILE:calculator>
+                $<TARGET_FILE:draw_display>)
+        endif()
     endforeach()
     if(TWOTONE_X)
         server_test(drive_choice xwayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_choice.py

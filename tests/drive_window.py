@@ -100,7 +100,30 @@ def check_own_title(scale):
     assert program.end() == 0
 
 
+def check_other_output_scale():
+    """The scale of the output changes while a scale is forced: the pixels stay
+    the same, but everything else changes."""
+    program = Program(sys.argv[1], "Own", TT_SCALE="2", TT_OWN_TITLE="1")
+    width, height = (240 + 2 * FRAME) * 2, (120 + TITLE + 3 * FRAME) * 2
+    for density in (2, 1, 2):
+        swaymsg("output", "HEADLESS-1", "scale", str(density))
+        size = (width // density, height // density)
+        wait_until(lambda: window("Own") and window("Own")[3:5] == size,
+                   f"{size} at output scale {density}")
+    at_rest()
+    # inject counts in pixels, Sway in its own units.
+    x, y = (2 * at for at in window("Own")[1:3])
+    wait_until(lambda: Screen().black(x, y), "the frame")
+    user.click(x + 30, y + 30)
+    program.expect("closed")
+    assert program.end() == 0
+    swaymsg("output", "HEADLESS-1", "scale", "1")
+
+
 for factor in (1, 2, 3):
     check_plain(factor)
+if wayland:
+    check_other_output_scale()
+for factor in (1, 2, 3):
     if wayland:
         check_own_title(factor)

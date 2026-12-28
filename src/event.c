@@ -99,6 +99,17 @@ void tti_events_forget(int window_handle)
     queue_length = kept;
 }
 
+/* The number may soon belong to another file. */
+static void forget_descriptor(int fd)
+{
+    int kept = 0;
+
+    for (int i = 0; i < queue_length; i++)
+        if (queue[i].type != TT_EVENT_DESCRIPTOR || queue[i].fd != fd)
+            queue[kept++] = queue[i];
+    queue_length = kept;
+}
+
 static void add_simple(int type, int fd)
 {
     tt_event event = {0};
@@ -123,14 +134,12 @@ static void empty_wake_pipe(void)
 static int time_left(const struct timespec *start, int timeout_ms)
 {
     struct timespec now;
-    long seconds;
-    long passed;
+    int64_t passed;
 
     clock_gettime(CLOCK_MONOTONIC, &now);
     if (now.tv_sec - start->tv_sec > timeout_ms / 1000 + 1)
         return 0;
-    seconds = (long)(now.tv_sec - start->tv_sec);
-    passed = seconds * 1000 + (now.tv_nsec - start->tv_nsec) / 1000000;
+    passed = (int64_t)(now.tv_sec - start->tv_sec) * 1000 + (now.tv_nsec - start->tv_nsec) / 1000000;
     return passed >= timeout_ms ? 0 : (int)(timeout_ms - passed);
 }
 
@@ -156,10 +165,10 @@ static int sleep_until_readable(int timeout_ms)
     for (int i = FIRST_WATCHED; i < count; i++) {
         if (waiting[i].revents == 0)
             continue;
-        add_simple(TT_EVENT_DESCRIPTOR, waiting[i].fd);
         /* A closed descriptor would be reported for ever. */
         if (waiting[i].revents & POLLNVAL)
             tt_unwatch(waiting[i].fd);
+        add_simple(TT_EVENT_DESCRIPTOR, waiting[i].fd);
     }
     return ready > 0;
 }
@@ -239,6 +248,7 @@ int tt_unwatch(int fd)
     for (int i = 0; i < watched_count; i++) {
         if (watched[i] == fd) {
             watched[i] = watched[--watched_count];
+            forget_descriptor(fd);
             return 0;
         }
     }

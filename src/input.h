@@ -1,4 +1,4 @@
-/* What the user does with pointer and keyboard. */
+/* What the user does with pointer and keyboard, and the menus. */
 #ifndef TTI_INPUT_H
 #define TTI_INPUT_H
 
@@ -6,9 +6,20 @@
 
 /* The user wants to close this window. */
 void tti_input_close(int window);
+/* The window is going away: nothing in it is held or open any more. */
+void tti_input_forget(int window);
+
+/* TTI_PRESSED and so on, for painting an item. */
+int tti_input_state(int item);
+/* Draws an item again. */
+void tti_input_changed(int item);
 
 /* Our own title bar, where the server draws none. */
 tti_rect tti_input_title_bar(const tti_window *window);
 int tti_input_close_state(const tti_window *window);
+
+/* The same key can be written in several ways: 'a', or 'A' with Shift. This
+ * makes them comparable. */
+void tti_key_simplify(int *key, int *modifiers);
 
 #endif

@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -43,6 +44,7 @@ typedef struct {
     int kind;
     int width, height;               /* surface units */
     int offered_width, offered_height; /* by the configure event that is under way */
+    int free_width, free_height;     /* the last size that was not fixed, surface units */
     int least_width, least_height;   /* logical units */
     int fixed;                       /* maximised or tiled: the server decides the size */
     int configured;
@@ -112,6 +114,35 @@ static int surface_units(const wayland_window *w, int units)
 
 /* ---- Memory that is shared with the server ---- */
 
+/* The server wants blue, green, red and alpha, in this order in memory,
+ * whatever the byte order of the machine is. */
+static uint32_t pixel(int colour, int alpha)
+{
+    unsigned char bytes[4];
+    uint32_t value;
+
+    memset(bytes, colour, 3);
+    bytes[3] = (unsigned char)alpha;
+    memcpy(&value, bytes, sizeof value);
+    return value;
+}
+
+/* Fills the file with zeros. ftruncate() alone would only promise the memory:
+ * if there is none left, the program would crash when it draws. */
+static int reserve(int fd, size_t size)
+{
+    static const char zeros[16384];
+
+    while (size > 0) {
+        ssize_t written = write(fd, zeros, size < sizeof zeros ? size : sizeof zeros);
+        if (written > 0)
+            size -= (size_t)written;
+        else if (written == 0 || errno != EINTR)
+            return -1;
+    }
+    return 0;
+}
+
 /* shm_open() exists on Linux and on all the BSDs. The name is removed at once,
  * so nothing is left behind when the program crashes. */
 static int shared_memory(size_t size)
@@ -131,7 +162,7 @@ static int shared_memory(size_t size)
             return -1;
         }
         shm_unlink(name);
-        if (ftruncate(fd, (off_t)size) != 0) {
+        if (reserve(fd, size) != 0) {
             close(fd);
             return -1;
         }
@@ -225,7 +256,7 @@ static void show_arrow(const wayland_window *w)
                 int column = x / scale;
                 char dot = row < ARROW_HEIGHT && column < ARROW_WIDTH ? arrow[row][column] : ' ';
                 cursor_buffer.pixels[y * width + x] =
-                    dot == '#' ? 0xFF000000u : dot == '.' ? 0xFFFFFFFFu : 0;
+                    dot == '#' ? pixel(0, 255) : dot == '.' ? pixel(255, 255) : pixel(0, 0);
             }
         }
     }
@@ -435,11 +466,14 @@ static void keyboard_keymap(void *data, struct wl_keyboard *which, uint32_t form
 {
     struct xkb_keymap *new_map = NULL;
     struct xkb_state *new_state;
+    struct stat file;
     char *text;
 
     (void)data;
     (void)which;
-    if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0) {
+    /* Reading past the end of the file would crash. */
+    if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0 && fstat(fd, &file) == 0 &&
+        file.st_size >= 0 && (uint64_t)file.st_size >= size) {
         text = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
         if (text != MAP_FAILED) {
             new_map = xkb_keymap_new_from_buffer(xkb, text, strnlen(text, size),
@@ -597,17 +631,41 @@ static const struct wl_seat_listener seat_listener = {seat_capabilities, seat_na
 static void report_size(int window)
 {
     wayland_window *w = &windows[window];
+    int width = w->width * w->density;
+    int height = w->height * w->density;
 
-    if (w->configured)
-        tti_window_resized(window, w->width * w->density, w->height * w->density, scale_of(w));
+    if (!w->configured)
+        return;
+    tti_window_resized(window, width, height, scale_of(w));
+    /* Send all of it, even if the pixels stay the same: the server has to hear
+     * of the new size or density. */
+    tti_window_exposed(window, (tti_rect){0, 0, width, height});
+}
+
+static void send_limits(const wayland_window *w)
+{
+    int width = surface_units(w, w->least_width);
+    int height = surface_units(w, w->least_height);
+
+    if (w->toplevel == NULL)
+        return;
+    xdg_toplevel_set_min_size(w->toplevel, width, height);
+    if (w->kind == TTI_DIALOG)
+        xdg_toplevel_set_max_size(w->toplevel, width, height);
+}
+
+/* The same size in logical units, after the density changed. Only a forced
+ * scale makes a difference: otherwise surface units mean the same everywhere. */
+static int converted(const wayland_window *w, int units, int old_density)
+{
+    return surface_units(w, units * old_density / scale_of(w));
 }
 
 /* A window is as fine as the finest output that shows it. */
 static void update_density(int window)
 {
     wayland_window *w = &windows[window];
-    int logical_width = w->width * w->density / scale_of(w);
-    int logical_height = w->height * w->density / scale_of(w);
+    int before = w->density;
     int density = 1;
 
     if (w->outputs == 0)
@@ -618,10 +676,15 @@ static void update_density(int window)
     if (density == w->density)
         return;
     w->density = density;
-    if (tti_forced_scale() != 0 && !w->fixed) {
-        w->width = surface_units(w, logical_width);
-        w->height = surface_units(w, logical_height);
+    if (tti_forced_scale() != 0) {
+        w->free_width = converted(w, w->free_width, before);
+        w->free_height = converted(w, w->free_height, before);
+        if (!w->fixed) {
+            w->width = w->free_width;
+            w->height = w->free_height;
+        }
     }
+    send_limits(w);
     report_size(window);
 }
 
@@ -764,10 +827,9 @@ static void popup_configure(void *data, struct xdg_popup *popup, int32_t x, int3
     wayland_window *w = data;
 
     (void)popup;
-    (void)x;
-    (void)y;
     w->offered_width = width;
     w->offered_height = height;
+    tti_window_placed((int)(w - windows), x * w->density, y * w->density);
 }
 
 static void popup_done(void *data, struct xdg_popup *popup)
@@ -792,24 +854,41 @@ static void decoration_configure(void *data, struct zxdg_toplevel_decoration_v1 
 static const struct zxdg_toplevel_decoration_v1_listener decoration_listener = {
     decoration_configure};
 
+/* 0 means that we may decide. A size that no picture can have is not better. */
+static int is_usable(const wayland_window *w, int width, int height)
+{
+    int most = TTI_PICTURE_SIDE_MOST / w->density;
+
+    return width > 0 && height > 0 && width <= most && height <= most &&
+           width * w->density <= INT32_MAX / 4 / (height * w->density);
+}
+
 /* The end of a series of configure events: now the new size counts. */
 static void surface_configure(void *data, struct xdg_surface *xdg_surface, uint32_t serial)
 {
     wayland_window *w = data;
     int window = (int)(w - windows);
-    int most = TTI_PICTURE_SIDE_MOST / w->density;
     int width = w->offered_width;
     int height = w->offered_height;
     int first = !w->configured;
 
     xdg_surface_ack_configure(xdg_surface, serial);
-    /* 0 means that we may decide. */
+    if (first) {
+        w->free_width = surface_units(w, w->least_width);
+        w->free_height = surface_units(w, w->least_height);
+    }
     if (width <= 0)
-        width = first ? surface_units(w, w->least_width) : w->width;
+        width = w->free_width;
     if (height <= 0)
-        height = first ? surface_units(w, w->least_height) : w->height;
-    width = lesser(most, width);
-    height = lesser(most, height);
+        height = w->free_height;
+    if (!is_usable(w, width, height)) {
+        width = first ? w->free_width : w->width;
+        height = first ? w->free_height : w->height;
+    }
+    if (!w->fixed) {
+        w->free_width = width;
+        w->free_height = height;
+    }
     if (!first && width == w->width && height == w->height) {
         /* Nothing to draw, but the answer only counts with a commit. */
         wl_surface_commit(w->surface);
@@ -819,7 +898,6 @@ static void surface_configure(void *data, struct xdg_surface *xdg_surface, uint3
     w->height = height;
     w->configured = 1;
     report_size(window);
-    tti_window_exposed(window, (tti_rect){0, 0, width * w->density, height * w->density});
 }
 
 static const struct xdg_surface_listener xdg_surface_listener = {surface_configure};
@@ -835,18 +913,29 @@ static void wayland_set_least(int window, int width, int height)
 
     w->least_width = width;
     w->least_height = height;
-    if (w->toplevel == NULL)
+    send_limits(w);
+    if (!w->configured)
         return;
-    width = surface_units(w, width);
-    height = surface_units(w, height);
-    xdg_toplevel_set_min_size(w->toplevel, width, height);
-    if (w->kind == TTI_DIALOG)
-        xdg_toplevel_set_max_size(w->toplevel, width, height);
-    if (w->configured && !w->fixed && (w->width < width || w->height < height)) {
-        w->width = greater(w->width, width);
-        w->height = greater(w->height, height);
+    w->free_width = greater(w->free_width, surface_units(w, width));
+    w->free_height = greater(w->free_height, surface_units(w, height));
+    if (!w->fixed && (w->width < w->free_width || w->height < w->free_height)) {
+        w->width = w->free_width;
+        w->height = w->free_height;
         report_size(window);
     }
+}
+
+/* Surfaces of closed windows. libwayland loses the memory of a surface that is
+ * destroyed while an event that names it waits to be handled. So this happens
+ * when no event waits. */
+static struct wl_surface *closed_surfaces[TTI_WINDOWS_MOST];
+static int closed_surface_count;
+
+static void destroy_closed_surfaces(void)
+{
+    for (int i = 0; i < closed_surface_count; i++)
+        wl_surface_destroy(closed_surfaces[i]);
+    closed_surface_count = 0;
 }
 
 static void wayland_close(int window)
@@ -861,8 +950,10 @@ static void wayland_close(int window)
         xdg_toplevel_destroy(w->toplevel);
     if (w->xdg_surface != NULL)
         xdg_surface_destroy(w->xdg_surface);
+    if (closed_surface_count == TTI_WINDOWS_MOST)
+        destroy_closed_surfaces();
     if (w->surface != NULL)
-        wl_surface_destroy(w->surface);
+        closed_surfaces[closed_surface_count++] = w->surface;
     buffer_free(&w->buffers[0]);
     buffer_free(&w->buffers[1]);
     memset(w, 0, sizeof *w);
@@ -959,11 +1050,14 @@ static int wayland_open(int window, const tti_opening *opening)
 
 static void expand(wayland_buffer *buffer, const tti_picture *picture, tti_rect area)
 {
+    uint32_t ink = pixel(0, 255);
+    uint32_t paper = pixel(255, 255);
+
     for (int y = area.y; y < area.y + area.height; y++) {
         const unsigned char *bits = picture->bits + (size_t)y * (size_t)picture->stride;
         uint32_t *pixels = buffer->pixels + (size_t)y * (size_t)buffer->width;
         for (int x = area.x; x < area.x + area.width; x++)
-            pixels[x] = bits[x / 8] >> (x % 8) & 1 ? 0xFF000000u : 0xFFFFFFFFu;
+            pixels[x] = bits[x / 8] >> (x % 8) & 1 ? ink : paper;
     }
 }
 
@@ -1049,6 +1143,8 @@ static const struct wl_registry_listener registry_listener = {registry_global,
 
 static void wayland_disconnect(void)
 {
+    wl_display_dispatch_pending(display); /* all windows are closed by now */
+    destroy_closed_surfaces();
     drop_devices(0);
     buffer_free(&cursor_buffer);
     if (cursor != NULL)
@@ -1154,6 +1250,7 @@ static int wayland_receive(void)
     }
     if (wl_display_dispatch_pending(display) < 0)
         return TT_ERROR_SERVER_LOST;
+    destroy_closed_surfaces();
     /* Handling events may have left answers to send. */
     return flush() < 0 ? TT_ERROR_SERVER_LOST : 0;
 }

@@ -1,0 +1,133 @@
+/* Measures a program on X, seen from outside: how long until its window shows
+ * something, its memory, and how often it wakes up while nothing happens. Reads
+ * /proc, so it only runs on Linux.
+ * Usage: measure SECONDS_IDLE PROGRAM */
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+enum { STARTS = 11 };
+
+static Display *display;
+
+static long long now_us(void)
+{
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return now.tv_sec * 1000000LL + now.tv_nsec / 1000;
+}
+
+/* Is there a black and a white pixel in the first rows? */
+static int shows_something(Window window)
+{
+    XWindowAttributes size;
+    XImage *image;
+    int black = 0;
+    int white = 0;
+
+    if (!XGetWindowAttributes(display, window, &size) || size.map_state != IsViewable)
+        return 0;
+    image = XGetImage(display, window, 0, 0, (unsigned)size.width, 40, AllPlanes, ZPixmap);
+    if (image == NULL)
+        return 0;
+    for (int y = 0; y < 40; y++) {
+        for (int x = 0; x < size.width; x++) {
+            black |= XGetPixel(image, x, y) == BlackPixel(display, 0);
+            white |= XGetPixel(image, x, y) == WhitePixel(display, 0);
+        }
+    }
+    XDestroyImage(image);
+    return black && white;
+}
+
+static pid_t start(const char *program, long long *took)
+{
+    long long begin = now_us();
+    Window window = 0;
+    pid_t child = fork();
+
+    if (child == 0) {
+        close(ConnectionNumber(display));
+        execl(program, program, (char *)NULL);
+        _exit(127);
+    }
+    while (window == 0 || !shows_something(window)) {
+        XEvent event;
+        if (window != 0 && XPending(display) == 0) {
+            usleep(200);
+            continue;
+        }
+        XNextEvent(display, &event);
+        if (event.type == MapNotify)
+            window = event.xmap.window;
+    }
+    *took = now_us() - begin;
+    return child;
+}
+
+/* The sum of the numbers in the lines that start with this word. */
+static long read_number(pid_t process, const char *file, const char *word)
+{
+    char line[200];
+    long sum = 0;
+    FILE *opened;
+
+    snprintf(line, sizeof line, "/proc/%ld/%s", (long)process, file);
+    opened = fopen(line, "r");
+    if (opened == NULL)
+        exit(1);
+    while (fgets(line, sizeof line, opened) != NULL)
+        if (strncmp(line, word, strlen(word)) == 0)
+            sum += atol(strchr(line, ':') + 1);
+    fclose(opened);
+    return sum;
+}
+
+static int compare(const void *a, const void *b)
+{
+    long long difference = *(const long long *)a - *(const long long *)b;
+
+    return difference < 0 ? -1 : difference > 0;
+}
+
+int main(int count, char **arguments)
+{
+    long long took[STARTS];
+    long before;
+    pid_t child = 0;
+
+    if (count != 3)
+        return 2;
+    display = XOpenDisplay(NULL);
+    if (display == NULL)
+        return 1;
+    XSelectInput(display, DefaultRootWindow(display), SubstructureNotifyMask);
+    for (int i = 0; i < STARTS; i++) {
+        if (child != 0) {
+            kill(child, SIGTERM);
+            waitpid(child, NULL, 0);
+        }
+        XSync(display, True);
+        child = start(arguments[2], &took[i]);
+    }
+    qsort(took, STARTS, sizeof *took, compare);
+    printf("start to visible window: %.1f ms (middle of %d), at most %.1f ms\n",
+           (double)took[STARTS / 2] / 1000, STARTS, (double)took[STARTS - 1] / 1000);
+    sleep(1);
+    printf("private memory: %ld KB\n", read_number(child, "smaps_rollup", "Private_"));
+    before = read_number(child, "status", "voluntary_ctxt_switches");
+    sleep((unsigned)atoi(arguments[1]));
+    printf("wake-ups in %s seconds: %ld\n", arguments[1],
+           read_number(child, "status", "voluntary_ctxt_switches") - before);
+    kill(child, SIGTERM);
+    waitpid(child, NULL, 0);
+    XCloseDisplay(display);
+    return 0;
+}

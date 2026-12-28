@@ -96,6 +96,44 @@ TT_PUBLIC int tt_show(int window);
 /* Closes the window and forgets all its items and waiting events. */
 TT_PUBLIC int tt_close(int window);
 
+/* Items stand below each other in a window. In a grid they fill it row by row;
+ * all its cells have the same size. A grid can lie in a grid. Nothing has a
+ * fixed position: the longest text decides how large the cells are, and a
+ * larger window gives its grids more room.
+ *
+ * Each of these returns the handle of the new item. The text is UTF-8, at most
+ * 10000 bytes, and is copied. A parent is a window or a grid. */
+TT_PUBLIC int tt_grid(int parent, int columns); /* 1 to 64 columns */
+TT_PUBLIC int tt_button(int parent, const char *text);
+/* A number in large letters, at the right. Only the program changes it. */
+TT_PUBLIC int tt_display(int parent, const char *text);
+/* The menu bar of a window appears with its first menu. */
+TT_PUBLIC int tt_menu(int window, const char *title);
+TT_PUBLIC int tt_menu_item(int menu, const char *text);
+
+/* The item covers several cells of its grid. */
+TT_PUBLIC int tt_span(int item, int columns, int rows);
+/* Of a window, this is the title. */
+TT_PUBLIC int tt_set_text(int item, const char *text);
+
+/* These are for buttons and menu items. */
+
+TT_PUBLIC int tt_set_enabled(int item, int enabled);
+/* This key presses the item. An item can have up to 4 keys; a menu shows the
+ * first. Upper and lower case are the same key. Shift only counts for letters
+ * together with TT_CTRL or TT_ALT, and for keys that are not characters. Key 0
+ * takes all keys away. */
+TT_PUBLIC int tt_set_key(int item, int key, int modifiers);
+/* For buttons only: stop and emergency stop. */
+TT_PUBLIC int tt_set_emergency(int item, int emergency);
+/* For buttons only. "" is the bundled font, in size 16 or 32. */
+TT_PUBLIC int tt_set_font(int item, const char *name, int size);
+
+/* Shows a box with these texts above the window, until the user closes it. The
+ * program hears nothing of that. The window has to be shown already. */
+TT_PUBLIC int tt_about(int window, const char *product, const char *version,
+                       const char *notice);
+
 /* Draws what changed, then waits for an event.
  * Returns 1 with an event, 0 when the time is over, or an error.
  * -1 waits for ever, 0 does not wait. */

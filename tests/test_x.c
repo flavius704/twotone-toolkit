@@ -142,6 +142,51 @@ static void check_scale(int scale)
     tt_quit();
 }
 
+static void send_size(Window window, int width, int height)
+{
+    XEvent event;
+
+    memset(&event, 0, sizeof event);
+    event.xconfigure.type = ConfigureNotify;
+    event.xconfigure.event = event.xconfigure.window = window;
+    event.xconfigure.width = width;
+    event.xconfigure.height = height;
+    XSendEvent(outside, window, False, StructureNotifyMask, &event);
+}
+
+/* Any program can send these. */
+static void check_hostile_events(void)
+{
+    static const int sizes[][2] = {{0, 0}, {0, 100}, {-1, 100}, {65535, 100}, {40000, 40000}};
+    Window window;
+    int handle;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    handle = tt_window("Hostile", 2);
+    CHECK(tt_show(handle) == 0);
+    settle();
+    window = find_window("Hostile");
+    for (int i = 0; i < 5; i++) {
+        send_size(window, sizes[i][0], sizes[i][1]);
+        XSync(outside, False);
+        CHECK(tt_wait(&last, 50) == 0);
+        /* It still draws. */
+        XClearArea(outside, window, 0, 0, 0, 0, True);
+        settle();
+        check_colour(window, 50, 50, WhitePixel(outside, 0));
+    }
+    /* Destroyed from outside: as if the user had closed it. */
+    XDestroyWindow(outside, window);
+    memset(&last, 0, sizeof last);
+    settle();
+    CHECK(last.type == TT_EVENT_CLOSE && last.window == handle);
+    CHECK(tt_close(handle) == 0);
+    CHECK(tt_show(tt_window("After", 2)) == 0);
+    settle();
+    CHECK(find_window("After") != 0);
+    tt_quit();
+}
+
 /* The scale from the resource that desktops set. */
 static void check_dpi(const char *resource, int scale)
 {
@@ -170,6 +215,7 @@ int main(void)
         return 1;
     for (int scale = 1; scale <= 3; scale++)
         check_scale(scale);
+    check_hostile_events();
     check_dpi("Xft.dpi:\t96\n", 1);
     check_dpi("a.b: c\nXft.dpi:\t143\nXft.x: 1\n", 1);
     check_dpi("Xft.dpi: 144", 2);

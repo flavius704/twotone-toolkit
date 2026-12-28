@@ -123,7 +123,14 @@ static void press_with_modifiers(const char *name, char *modifiers)
     int shift = 0;
     uint32_t code = find_key(name, &shift);
     int unused;
+    /* The numbers of the number pad need Num Lock, not Shift. */
+    int number = shift && strncmp(name, "KP_", 3) == 0;
 
+    if (number) {
+        shift = 0;
+        press(find_key("Num_Lock", &unused), 1);
+        press(find_key("Num_Lock", &unused), 0);
+    }
     for (int i = 0; i < 3; i++) {
         held[i] = strstr(modifiers, words[i]) != NULL || (i == 2 && shift);
         if (held[i])
@@ -134,6 +141,10 @@ static void press_with_modifiers(const char *name, char *modifiers)
     for (int i = 2; i >= 0; i--)
         if (held[i])
             press(find_key(keys[i], &unused), 0);
+    if (number) {
+        press(find_key("Num_Lock", &unused), 1);
+        press(find_key("Num_Lock", &unused), 0);
+    }
 }
 
 static void obey(char *line)

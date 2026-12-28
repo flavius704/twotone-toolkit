@@ -1,0 +1,168 @@
+/* Calls everything in a random order: right and wrong handles, numbers and
+ * texts, and invents clicks, keys and sizes. monkey.py adds real ones from
+ * outside. Nothing may crash, hang, or return something unheard of.
+ * Usage: random_program SEED SECONDS */
+#include "input.h"
+#include "item.h"
+#include "twotone.h"
+#include "window.h"
+
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+enum { HANDLES = 200 };
+
+static int handles[HANDLES]; /* some of them stale by now */
+static char long_text[TTI_TEXT_MOST + 2];
+
+static int below(int most) { return rand() % most; }
+
+static int any_number(void)
+{
+    static const int odd[] = {INT_MIN, INT_MAX, -1, 0, 1, 64, 65, 65536, -65536, 0x110001};
+
+    return below(3) == 0 ? odd[below(10)] : below(20) - 5;
+}
+
+static int any_handle(void)
+{
+    return below(20) == 0 ? any_number() ^ below(3) * 65536 : handles[below(HANDLES)];
+}
+
+static const char *any_text(void)
+{
+    static const char *const texts[] = {
+        "", "1", "OK", "+/-", "Žvirblis", "A rather long label for a button", "\xFF\xC4",
+        "\xF0\x9F\x98\x80", "a\nb\n\nc", "-123456789012.5", "\xE2\x86\x90", "\xE2\x86"};
+
+    if (below(500) == 0)
+        return below(2) ? NULL : long_text;
+    return below(100) == 0 ? long_text + 1 : texts[below(12)];
+}
+
+static void check(int result)
+{
+    if (result < TT_ERROR_FULL || result == TT_ERROR_NOT_STARTED || result == TT_ERROR_SYSTEM) {
+        fprintf(stderr, "unexpected: %s (%d)\n", tt_error_text(result), result);
+        exit(3);
+    }
+}
+
+static void keep(int handle)
+{
+    check(handle);
+    if (handle > 0)
+        handles[below(HANDLES)] = handle;
+}
+
+static void call_something(void)
+{
+    int descriptors[4];
+
+    switch (below(24)) {
+    case 0: keep(tt_window(any_text(), below(20) ? 2 : any_number())); break;
+    case 1: if (below(8) == 0) check(tt_close(any_handle())); break;
+    case 2: check(tt_show(any_handle())); break;
+    case 3: keep(tt_grid(any_handle(), below(5) ? 1 + below(6) : any_number())); break;
+    case 4:
+    case 5:
+    case 6: keep(tt_button(any_handle(), any_text())); break;
+    case 7: keep(tt_display(any_handle(), any_text())); break;
+    case 8: keep(tt_menu(any_handle(), any_text())); break;
+    case 9:
+    case 10: keep(tt_menu_item(any_handle(), any_text())); break;
+    case 11: check(tt_span(any_handle(), any_number(), any_number())); break;
+    case 12:
+    case 13: check(tt_set_text(any_handle(), any_text())); break;
+    case 14:
+    case 15: check(tt_set_enabled(any_handle(), below(4))); break;
+    case 16: check(tt_set_emergency(any_handle(), below(3) - 1)); break;
+    case 17: check(tt_set_key(any_handle(), below(4) ? 32 + below(100) : any_number(),
+                              below(4) ? below(8) : any_number())); break;
+    case 18: check(tt_set_font(any_handle(), any_text(), below(2) ? 32 : any_number())); break;
+    case 19: if (below(5) == 0) keep(tt_about(any_handle(), any_text(), any_text(), any_text()));
+             break;
+    case 20: check(tt_wake()); break;
+    case 21: check(tt_unwatch(any_number())); break;
+    case 22: check(tt_descriptors(descriptors, below(5))); break;
+    default: break;
+    }
+}
+
+/* As a carrier would report it, for a window that is open. */
+static void invent_input(void)
+{
+    static const int keys[] = {TT_KEY_TAB, TT_KEY_ENTER, TT_KEY_ESCAPE, TT_KEY_LEFT, TT_KEY_UP,
+                               TT_KEY_DOWN, TT_KEY_RIGHT, ' ', TT_KEY_F1 + 9, TTI_KEY_ALT};
+    int window = below(TTI_WINDOWS_MOST);
+    const tti_window *w = &tti_windows[window];
+
+    for (int i = 0; i < TTI_WINDOWS_MOST && !w->open; i++) {
+        window = (window + 1) % TTI_WINDOWS_MOST;
+        w = &tti_windows[window];
+    }
+    if (!w->open)
+        return;
+    switch (below(6)) {
+    case 0:
+    case 1:
+        tti_pointer(window, 1 + below(4), below(w->wanted_width + 20) - 10,
+                    below(w->wanted_height + 20) - 10);
+        break;
+    case 2: tti_pointer(window, 1 + below(4), any_number(), any_number()); break;
+    case 3:
+    case 4:
+        tti_key(window, below(2), below(5), below(3) ? keys[below(10)] : 32 + below(100),
+                below(3) ? 0 : below(8));
+        break;
+    default:
+        if (below(20) == 0)
+            tti_keyboard_left(window);
+        break;
+    }
+}
+
+int main(int count, char **arguments)
+{
+    time_t end;
+    tt_event event;
+    long calls = 0;
+    long events = 0;
+    int result;
+
+    if (count != 3)
+        return 2;
+    srand((unsigned)atoi(arguments[1]));
+    memset(long_text, 'W', sizeof long_text - 1);
+    end = time(NULL) + atoi(arguments[2]);
+    result = tt_init(TT_API_1);
+    if (result != 0)
+        return 1;
+    while (time(NULL) < end) {
+        for (int i = below(30); i > 0; i--, calls++)
+            call_something();
+        if (below(3) == 0)
+            invent_input();
+        while ((result = tt_wait(&event, below(4) == 0 ? 2 : 0)) > 0) {
+            events++;
+            if (event.type == TT_EVENT_CLOSE)
+                check(tt_close(event.window));
+        }
+        check(result);
+        /* Many windows cost much time and find little. */
+        if (below(300) == 0)
+            for (int i = 0; i < HANDLES; i++)
+                tt_close(handles[i]);
+        if (below(3000) == 0) {
+            tt_quit();
+            if (tt_init(TT_API_1) != 0)
+                return 1;
+        }
+    }
+    tt_quit();
+    printf("%ld calls, %ld events\n", calls, events);
+    return 0;
+}

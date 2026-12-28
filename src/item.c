@@ -32,6 +32,17 @@ char *tti_text_copy(const char *text)
     return copy;
 }
 
+void tti_text_repair(char *text)
+{
+    for (char *at = text; *at != '\0';) {
+        const char *next = at;
+        int32_t code = tti_next_character(&next);
+        if (code < 32 || code == 127)
+            *at = '?';
+        at += next - at;
+    }
+}
+
 static int free_place(void)
 {
     tti_item *larger;
@@ -58,7 +69,7 @@ static int free_place(void)
     return first_new;
 }
 
-int tti_item_add(int kind, int window, const char *text)
+int tti_item_add(int kind, int window, int parent, const char *text)
 {
     int place = free_place();
     int generation;
@@ -75,7 +86,27 @@ int tti_item_add(int kind, int window, const char *text)
     tti_items[place].kind = kind;
     tti_items[place].window = window;
     tti_items[place].text = copy;
+    tti_items[place].font = &tti_font_bold;
+    tti_items[place].span_columns = tti_items[place].span_rows = 1;
+    tti_items[place].parent = parent;
+    tti_items[place].first = tti_items[place].last = tti_items[place].next = -1;
+    if (parent >= 0) {
+        if (tti_items[parent].last >= 0)
+            tti_items[tti_items[parent].last].next = place;
+        else
+            tti_items[parent].first = place;
+        tti_items[parent].last = place;
+    }
     return place;
+}
+
+int tti_item_after(int item)
+{
+    if (tti_items[item].first >= 0)
+        return tti_items[item].first;
+    while (item >= 0 && tti_items[item].next < 0)
+        item = tti_items[item].parent;
+    return item < 0 ? -1 : tti_items[item].next;
 }
 
 static void forget(tti_item *item)

@@ -74,6 +74,7 @@ int tti_key_from_keysym(uint32_t keysym);
 void tti_window_resized(int window, int width, int height, int scale);
 void tti_window_exposed(int window, tti_rect pixels); /* the server lost this part */
 void tti_window_ready(int window);
+void tti_window_placed(int window, int x, int y); /* a menu, in its owner */
 /* The server draws no title bar for this window. */
 void tti_window_own_title(int window, int on);
 void tti_window_close_wanted(int window);

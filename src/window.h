@@ -21,9 +21,17 @@ typedef struct {
     tti_rect unsent;  /* drawn but not sent, pixels */
     int seen;         /* the server has asked for a picture */
     int blocked;      /* the server is not ready for the next one */
+
+    int arrange;          /* items changed: work out the layout again */
+    int focus;            /* the item that Tab goes on from, or -1 */
+    int focus_shown;      /* only when the keyboard is used */
+    int placed_x, placed_y; /* of a menu: where it is in its owner, logical units */
 } tti_window;
 
 extern tti_window tti_windows[TTI_WINDOWS_MOST];
+
+/* The place in tti_windows for the handle of a normal window, or an error. */
+int tti_window_find(int handle);
 
 /* Returns a place in tti_windows, or TT_ERROR_FULL. */
 int tti_window_add(int kind, int owner);
@@ -33,7 +41,8 @@ void tti_window_close(int window);
 
 void tti_window_changed(int window, tti_rect rect);
 void tti_window_changed_all(int window);
-/* Something changed that decides about sizes. */
+/* Something changed that decides about sizes. The layout is worked out in the
+ * next update, once, however many items were added. */
 void tti_window_arrange(int window);
 
 /* The part inside our own title bar and frame, if there are any. */

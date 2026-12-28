@@ -13,6 +13,9 @@ enum {
 
 void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
                       const char *text, int state);
+/* Lines end with a line feed. Each is at most TTI_ABOUT_LETTERS long. */
+void tti_paint_label(tti_picture *picture, tti_rect rect, const tti_font *font,
+                     const char *text);
 void tti_paint_display(tti_picture *picture, tti_rect rect, const char *text);
 
 /* The bar with its line below. rect.height is the bar without the line. */

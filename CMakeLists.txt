@@ -30,6 +30,8 @@ set(sources
     src/event.c
     src/input.c
     src/item.c
+    src/layout.c
+    src/toolkit.c
     src/window.c
     src/font.c
     src/font_table.c
@@ -78,6 +80,13 @@ if(TWOTONE_WAYLAND)
     list(APPEND definitions TWOTONE_WAYLAND)
     list(APPEND libraries PkgConfig::WAYLAND)
     list(APPEND private_packages wayland-client xkbcommon)
+    # glibc before 2.34 keeps shm_open() in a library of its own.
+    include(CheckFunctionExists)
+    check_function_exists(shm_open TWOTONE_HAS_SHM_OPEN)
+    if(NOT TWOTONE_HAS_SHM_OPEN)
+        list(APPEND libraries rt)
+        set(private_libraries -lrt)
+    endif()
 endif()
 if(TWOTONE_TRUETYPE)
     # Checked now, so the switch means something; linked from milestone M5 on.
@@ -116,6 +125,11 @@ install(FILES README.md LICENSE THIRD-PARTY-NOTICES.md DESTINATION ${CMAKE_INSTA
 # The same path as in the repository, because the notices link to it.
 install(FILES third_party/terminus-font/OFL.TXT
     DESTINATION ${CMAKE_INSTALL_DOCDIR}/third_party/terminus-font)
+
+option(TWOTONE_DEMO "Build TwoTone Calculator" ON)
+if(TWOTONE_DEMO)
+    add_subdirectory(demo)
+endif()
 
 if(TWOTONE_TESTS)
     enable_testing()

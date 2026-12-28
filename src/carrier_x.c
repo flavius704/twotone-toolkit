@@ -213,14 +213,19 @@ static void describe(int window, const tti_opening *opening)
 }
 
 /* Below its title, but on the screen. */
-static void place_menu(const tti_opening *opening, int width, int height, int *x, int *y)
+static void place_menu(int window, const tti_opening *opening, int width, int height, int *x,
+                       int *y)
 {
+    int owner_x = 0;
+    int owner_y = 0;
     int screen = DefaultScreen(display);
     tti_rect anchor = opening->anchor;
     Window child;
 
-    XTranslateCoordinates(display, windows[opening->owner].id, RootWindow(display, screen),
-                          anchor.x * scale, (anchor.y + anchor.height) * scale, x, y, &child);
+    XTranslateCoordinates(display, windows[opening->owner].id, RootWindow(display, screen), 0, 0,
+                          &owner_x, &owner_y, &child);
+    *x = owner_x + anchor.x * scale;
+    *y = owner_y + (anchor.y + anchor.height) * scale;
     if (*x + width > DisplayWidth(display, screen))
         *x = DisplayWidth(display, screen) - width;
     if (*y + height > DisplayHeight(display, screen))
@@ -229,6 +234,7 @@ static void place_menu(const tti_opening *opening, int width, int height, int *x
         *x = 0;
     if (*y < 0)
         *y = 0;
+    tti_window_placed(window, *x - owner_x, *y - owner_y);
 }
 
 /* While a menu is open, it gets all clicks and keys, also those outside of our
@@ -275,7 +281,7 @@ static int x_open(int window, const tti_opening *opening)
                             ButtonPressMask | ButtonReleaseMask | PointerMotionMask |
                             LeaveWindowMask | FocusChangeMask;
     if (opening->kind == TTI_MENU)
-        place_menu(opening, w->width, w->height, &x, &y);
+        place_menu(window, opening, w->width, w->height, &x, &y);
     w->id = XCreateWindow(display, DefaultRootWindow(display), x, y, (unsigned)w->width,
                           (unsigned)w->height, 0, CopyFromParent, InputOutput, CopyFromParent,
                           CWBackPixmap | CWBitGravity | CWOverrideRedirect | CWSaveUnder |
@@ -367,6 +373,14 @@ static void handle_message(int window, XClientMessageEvent *event)
     }
 }
 
+static int menu_is_open(void)
+{
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        if (windows[i].id != 0 && windows[i].kind == TTI_MENU)
+            return 1;
+    return 0;
+}
+
 static void handle(XEvent *event)
 {
     int window;
@@ -384,9 +398,20 @@ static void handle(XEvent *event)
                                               event->xexpose.width, event->xexpose.height});
         break;
     case ConfigureNotify:
+        /* Any program can send this event, with any size. */
+        if (event->xconfigure.width < 1 || event->xconfigure.width > TTI_PICTURE_SIDE_MOST ||
+            event->xconfigure.height < 1 || event->xconfigure.height > TTI_PICTURE_SIDE_MOST)
+            break;
         windows[window].width = event->xconfigure.width;
         windows[window].height = event->xconfigure.height;
         tti_window_resized(window, event->xconfigure.width, event->xconfigure.height, scale);
+        break;
+    case DestroyNotify:
+        /* Not by us, or we would not know the window any more. */
+        if (windows[window].kind == TTI_MENU)
+            tti_window_dismissed(window);
+        else
+            tti_window_close_wanted(window);
         break;
     case ClientMessage: handle_message(window, &event->xclient); break;
     case KeyPress:
@@ -401,8 +426,9 @@ static void handle(XEvent *event)
         tti_pointer(window, TTI_MOVE, event->xmotion.x, event->xmotion.y);
         break;
     case LeaveNotify:
-        /* Leaving by a grab is not leaving. */
-        if (event->xcrossing.mode == NotifyNormal)
+        /* Our own menus grab the pointer, and that is not leaving. When others
+         * do, for instance to move the window with Alt and the pointer, it is. */
+        if (event->xcrossing.mode == NotifyNormal || !menu_is_open())
             tti_pointer(window, TTI_LEAVE, event->xcrossing.x, event->xcrossing.y);
         break;
     case FocusOut:

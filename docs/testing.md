@@ -26,7 +26,20 @@ Sway offers server-side title bars, so TT/AT would never draw its own there.
 With `TT_OWN_TITLE=1` it behaves on Wayland as if the server offered none, as on
 GNOME. This variable is only for tests.
 
+## The Calculator
+
+`demo/keys.txt` is the table that every version of the Calculator has to pass.
+`tests/check_calculator.py PROGRAM demo/keys.txt [COUNT] [SEED]` checks it, and
+then compares COUNT random key sequences with a second calculator in Python that
+uses exact fractions. `tests/drive_calculator.py` uses the window with the mouse
+alone and with the keyboard alone, and looks at the pixels of the display.
+
 ## Longer runs
+
+`tools/check-random.sh SECONDS [SEED]` runs four random testers side by side
+under the sanitizers: random calls on X and Wayland (`random_program`), and
+random clicks, keys and sizes for the Calculator on both (`monkey.py`). At each
+milestone: 3600. `tools/measure.sh` prints the numbers for `measurements.md`.
 
 `test_wait SECONDS` and `test_loop SECONDS` are idle for that long and count how
 often they were woken. At each milestone: 60.

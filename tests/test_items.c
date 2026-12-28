@@ -1,0 +1,437 @@
+/* Items without a user: wrong calls, the layout, the focus and the keys. What
+ * the pointer and the keyboard do is told to the library directly here;
+ * drive_calculator.py does the same with real ones. */
+#include "check.h"
+#include "input.h"
+#include "item.h"
+#include "layout.h"
+#include "look.h"
+#include "paint.h"
+#include "twotone.h"
+#include "window.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+static tt_event event;
+
+static void settle(void)
+{
+    while (tt_wait(&event, 60) > 0)
+        ;
+}
+
+/* The item that was pressed since the last call, or 0. */
+static int pressed(void)
+{
+    int item = 0;
+
+    while (tt_wait(&event, 0) > 0)
+        if (event.type == TT_EVENT_PRESS)
+            item = event.item;
+    return item;
+}
+
+static int place_of(int window) { return tti_window_find(window); }
+
+static void key(int window, int symbol, int modifiers)
+{
+    tti_key(place_of(window), 1, 50, symbol, modifiers);
+    tti_key(place_of(window), 0, 50, symbol, modifiers);
+}
+
+static void point(int what, int item)
+{
+    const tti_item *it = &tti_items[tti_item_find(item)];
+
+    tti_pointer(it->window, what, it->rect.x + 3, it->rect.y + 3);
+}
+
+static int state(int item) { return tti_input_state(tti_item_find(item)); }
+static int has_frame(int item) { return (state(item) & TTI_FOCUSED) != 0; }
+
+static void check_wrong_calls(void)
+{
+    char *long_text = malloc(TTI_TEXT_MOST + 2);
+    int window;
+    int other;
+    int grid;
+    int button;
+    int display;
+    int menu;
+    int entry;
+
+    CHECK(tt_button(1, "x") == TT_ERROR_NOT_STARTED);
+    CHECK(tt_grid(1, 1) == TT_ERROR_NOT_STARTED);
+    CHECK(tt_about(1, "", "", "") == TT_ERROR_NOT_STARTED);
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Wrong", 2);
+    other = tt_window("Other", 2);
+    CHECK(tt_about(window, "", "", "") == TT_ERROR_VALUE); /* not shown yet */
+    CHECK(tt_grid(window, 0) == TT_ERROR_VALUE);
+    CHECK(tt_grid(window, 65) == TT_ERROR_VALUE);
+    CHECK(tt_grid(window, -1) == TT_ERROR_VALUE);
+    grid = tt_grid(window, 4);
+    button = tt_button(grid, "Button");
+    display = tt_display(window, "1");
+    menu = tt_menu(window, "File");
+    entry = tt_menu_item(menu, "Quit");
+    CHECK(grid > 0 && button > 0 && display > 0 && menu > 0 && entry > 0);
+
+    /* Every function with every wrong kind of parent or item. */
+    for (int i = 0; i < 7; i++) {
+        int wrong[] = {0, -1, 0x7FFFFFFF, -0x7FFFFFFF - 1, TT_ERROR_FULL, button + 65536, 12345};
+        CHECK(tt_grid(wrong[i], 1) == TT_ERROR_HANDLE);
+        CHECK(tt_button(wrong[i], "x") == TT_ERROR_HANDLE);
+        CHECK(tt_display(wrong[i], "x") == TT_ERROR_HANDLE);
+        CHECK(tt_menu(wrong[i], "x") == TT_ERROR_HANDLE);
+        CHECK(tt_menu_item(wrong[i], "x") == TT_ERROR_HANDLE);
+        CHECK(tt_span(wrong[i], 1, 1) == TT_ERROR_HANDLE);
+        CHECK(tt_set_text(wrong[i], "x") == TT_ERROR_HANDLE);
+        CHECK(tt_set_enabled(wrong[i], 1) == TT_ERROR_HANDLE);
+        CHECK(tt_set_key(wrong[i], 'x', 0) == TT_ERROR_HANDLE);
+        CHECK(tt_set_emergency(wrong[i], 1) == TT_ERROR_HANDLE);
+        CHECK(tt_set_font(wrong[i], "", 16) == TT_ERROR_HANDLE);
+        CHECK(tt_about(wrong[i], "", "", "") == TT_ERROR_HANDLE);
+    }
+    CHECK(tt_button(button, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_button(menu, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_menu(grid, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_menu_item(window, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_menu_item(entry, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_span(display, 1, 1) == TT_ERROR_HANDLE); /* not in a grid */
+    CHECK(tt_span(window, 1, 1) == TT_ERROR_HANDLE);
+    CHECK(tt_set_text(grid, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_set_enabled(display, 1) == TT_ERROR_HANDLE);
+    CHECK(tt_set_emergency(entry, 1) == TT_ERROR_HANDLE);
+    CHECK(tt_set_font(display, "", 16) == TT_ERROR_HANDLE);
+    CHECK(tt_show(button) == TT_ERROR_HANDLE);
+    CHECK(tt_close(button) == TT_ERROR_HANDLE);
+
+    CHECK(tt_span(button, 0, 1) == TT_ERROR_VALUE);
+    CHECK(tt_span(button, 5, 1) == TT_ERROR_VALUE);
+    CHECK(tt_span(button, 1, 0) == TT_ERROR_VALUE);
+    CHECK(tt_span(button, 1, 65) == TT_ERROR_VALUE);
+    CHECK(tt_button(grid, NULL) == TT_ERROR_VALUE);
+    CHECK(tt_set_text(button, NULL) == TT_ERROR_VALUE);
+    if (long_text != NULL) {
+        memset(long_text, 'm', TTI_TEXT_MOST + 1);
+        long_text[TTI_TEXT_MOST + 1] = '\0';
+        CHECK(tt_button(grid, long_text) == TT_ERROR_VALUE);
+        CHECK(tt_set_text(button, long_text) == TT_ERROR_VALUE);
+        CHECK(tt_set_text(window, long_text + TTI_TEXT_MOST - TTI_TITLE_MOST) == TT_ERROR_VALUE);
+        CHECK(tt_set_text(button, long_text + 1) == 0);
+        CHECK(tt_set_text(button, "Button") == 0);
+    }
+    CHECK(tt_set_key(button, -1, 0) == TT_ERROR_VALUE);
+    CHECK(tt_set_key(button, 0, TT_CTRL) == TT_ERROR_VALUE);
+    CHECK(tt_set_key(button, 'x', 8) == TT_ERROR_VALUE);
+    CHECK(tt_set_key(button, TT_KEY_INSERT + 1, 0) == TT_ERROR_VALUE);
+    CHECK(tt_set_font(button, "", 17) == TT_ERROR_NOT_SUPPORTED);
+    CHECK(tt_set_font(button, "Other", 16) == TT_ERROR_NOT_SUPPORTED);
+    CHECK(tt_set_font(button, "", 0) == TT_ERROR_VALUE);
+    CHECK(tt_set_font(button, NULL, 16) == TT_ERROR_VALUE);
+    for (int i = 0; i < TTI_KEYS_MOST; i++)
+        CHECK(tt_set_key(button, 'a' + i, 0) == 0);
+    CHECK(tt_set_key(button, 'A', 0) == 0); /* it has that one */
+    CHECK(tt_set_key(button, 'z', 0) == TT_ERROR_FULL);
+    CHECK(tt_set_key(button, 0, 0) == 0);
+    CHECK(tt_set_key(button, 'z', 0) == 0);
+
+    /* Grids in grids, up to a limit. */
+    for (int i = 1; i < TTI_DEPTH_MOST; i++) {
+        grid = tt_grid(grid, 1);
+        CHECK(grid > 0);
+    }
+    CHECK(tt_grid(grid, 1) == TT_ERROR_FULL);
+
+    /* A closed window takes its items with it, and only those. */
+    CHECK(tt_close(window) == 0);
+    CHECK(tt_set_text(button, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_menu_item(menu, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_set_text(other, "Still there") == 0);
+    CHECK(tt_button(other, "x") > 0);
+    CHECK(tt_set_text(button, "x") == TT_ERROR_HANDLE); /* its place is used again */
+    tt_quit();
+    free(long_text);
+}
+
+static void check_children(int parent)
+{
+    tti_rect around = tti_items[parent].rect;
+
+    for (int i = tti_items[parent].first; i >= 0; i = tti_items[i].next) {
+        const tti_item *a = &tti_items[i];
+        CHECK(a->rect.x >= around.x && a->rect.y >= around.y);
+        CHECK(a->rect.x + a->rect.width <= around.x + around.width);
+        CHECK(a->rect.y + a->rect.height <= around.y + around.height);
+        CHECK(a->rect.width >= a->need_width && a->rect.height >= a->need_height);
+        for (int j = a->next; j >= 0; j = tti_items[j].next) {
+            const tti_item *b = &tti_items[j];
+            tti_rect common = tti_rect_common(tti_rect_grown(a->rect, TTI_GAP), b->rect);
+            CHECK(common.width <= 0 || common.height <= 0);
+            /* The same number of cells: the same size, but for a rest. */
+            if (a->span_columns == b->span_columns)
+                CHECK(abs(a->rect.width - b->rect.width) <= 1);
+            if (a->span_rows == b->span_rows)
+                CHECK(abs(a->rect.height - b->rect.height) <= 1);
+        }
+        if (a->kind == TTI_GRID)
+            check_children(i);
+    }
+}
+
+static void fill(int grid, int columns, int depth)
+{
+    static const char *const words[] = {"", "1", "Stop", "A longer label", "Žvirblis"};
+    int count = 1 + rand() % 8;
+
+    for (int i = 0; i < count; i++) {
+        int what = rand() % 10;
+        int item;
+        if (what == 0 && depth < 3) {
+            int inner = 1 + rand() % 4;
+            item = tt_grid(grid, inner);
+            fill(item, inner, depth + 1);
+        } else {
+            item = what == 1 ? tt_display(grid, "1") : tt_button(grid, words[rand() % 5]);
+        }
+        CHECK(tt_span(item, 1 + rand() % columns, 1 + rand() % 3) == 0);
+    }
+}
+
+/* Grids with anything in them, in windows of the least size and larger. */
+static void check_layout(void)
+{
+    int checked = 0;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    for (int round = 0; round < 300; round++) {
+        int columns = 1 + rand() % 6;
+        int window = tt_window("Layout", 2);
+        int grid = tt_grid(window, columns);
+        int place = place_of(window);
+        int item = tti_item_find(grid);
+        int width;
+        int height;
+        fill(grid, columns, 0);
+        tti_layout_need(tti_items[item].parent, &width, &height);
+        /* Beyond 10000 units, sizes are cut off. */
+        for (int more = 0; width < 10000 && height < 10000 && more < 100; more += 33) {
+            checked++;
+            tti_layout_place(tti_items[item].parent, (tti_rect){0, 0, width + more, height + more});
+            CHECK(tti_items[item].rect.width == width + more - 2 * TTI_MARGIN);
+            CHECK(tti_items[item].rect.height == height + more - 2 * TTI_MARGIN);
+            check_children(item);
+        }
+        /* Too small: ugly, but nothing worse. */
+        tti_layout_place(tti_items[item].parent, (tti_rect){0, 0, rand() % 50, rand() % 50});
+        CHECK(place == place_of(window));
+        CHECK(tt_close(window) == 0);
+    }
+    CHECK(checked > 600);
+    tt_quit();
+}
+
+static void check_focus(void)
+{
+    int window;
+    int grid;
+    int b[6];
+
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Focus", 2);
+    grid = tt_grid(window, 3); /* 0 1 2 / 3 4 5 */
+    for (int i = 0; i < 6; i++)
+        b[i] = tt_button(grid, "Button");
+    CHECK(tt_set_enabled(b[1], 0) == 0);
+    CHECK(tt_show(window) == 0);
+    settle();
+
+    for (int i = 0; i < 6; i++)
+        CHECK(!has_frame(b[i])); /* nobody has used the keyboard */
+    key(window, ' ', 0);
+    CHECK(pressed() == 0);
+    key(window, TT_KEY_TAB, 0);
+    CHECK(has_frame(b[0]));
+    key(window, TT_KEY_TAB, 0);
+    CHECK(has_frame(b[2]) && !has_frame(b[0])); /* 1 is disabled */
+    key(window, TT_KEY_TAB, TT_SHIFT);
+    CHECK(has_frame(b[0]));
+    key(window, TT_KEY_TAB, TT_SHIFT);
+    CHECK(has_frame(b[5])); /* round and round */
+    key(window, TT_KEY_TAB, 0);
+    CHECK(has_frame(b[0]));
+    key(window, TT_KEY_RIGHT, 0);
+    CHECK(has_frame(b[2]));
+    key(window, TT_KEY_RIGHT, 0);
+    CHECK(has_frame(b[2])); /* arrows stop at the edge */
+    key(window, TT_KEY_DOWN, 0);
+    CHECK(has_frame(b[5]));
+    key(window, TT_KEY_LEFT, 0);
+    CHECK(has_frame(b[4]));
+    key(window, TT_KEY_UP, 0); /* straight up is disabled, so beside it */
+    CHECK(has_frame(b[0]) || has_frame(b[2]));
+    key(window, TT_KEY_TAB, 0);
+
+    /* It becomes disabled while it has the focus: it keeps the frame, does not
+     * react, and the next Tab goes on from there. */
+    while (!has_frame(b[3]))
+        key(window, TT_KEY_TAB, 0);
+    CHECK(tt_set_enabled(b[3], 0) == 0);
+    CHECK(has_frame(b[3]));
+    key(window, ' ', 0);
+    CHECK(pressed() == 0);
+    key(window, TT_KEY_TAB, 0);
+    CHECK(has_frame(b[4]) && !has_frame(b[3]));
+    key(window, TT_KEY_TAB, TT_SHIFT);
+    CHECK(has_frame(b[2])); /* 3 is skipped now */
+
+    /* Space and Enter press at once, and it looks pressed until they are let go. */
+    tti_key(place_of(window), 1, 65, ' ', 0);
+    CHECK(pressed() == b[2]);
+    CHECK((state(b[2]) & TTI_PRESSED) != 0);
+    tti_key(place_of(window), 0, 65, ' ', 0);
+    CHECK((state(b[2]) & TTI_PRESSED) == 0);
+    CHECK(pressed() == 0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(pressed() == b[2]);
+    /* An item that has Enter as its key goes first. */
+    CHECK(tt_set_key(b[5], TT_KEY_ENTER, 0) == 0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(pressed() == b[5]);
+
+    /* A click hides the frame, and Tab goes on from there. */
+    point(TTI_PRESS, b[4]);
+    CHECK((state(b[4]) & TTI_PRESSED) != 0 && pressed() == 0);
+    CHECK(!has_frame(b[2]) && !has_frame(b[4]));
+    point(TTI_RELEASE, b[4]);
+    CHECK(pressed() == b[4]);
+    key(window, TT_KEY_TAB, 0);
+    CHECK(has_frame(b[5]));
+
+    /* Nothing can be pressed: Tab has nowhere to go. */
+    for (int i = 0; i < 6; i++)
+        tt_set_enabled(b[i], 0);
+    key(window, TT_KEY_TAB, 0);
+    key(window, TT_KEY_DOWN, 0);
+    CHECK(has_frame(b[5]));
+    tt_quit();
+}
+
+static void check_pointer(void)
+{
+    int window;
+    int a;
+    int b;
+    int place;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Pointer", 2);
+    a = tt_button(window, "A");
+    b = tt_button(window, "B");
+    CHECK(tt_show(window) == 0);
+    settle();
+    place = place_of(window);
+
+    /* Out, back in, and let go: pressed. Let go outside: not. */
+    point(TTI_PRESS, a);
+    point(TTI_MOVE, b);
+    CHECK((state(a) & TTI_PRESSED) == 0 && (state(b) & TTI_PRESSED) == 0);
+    point(TTI_MOVE, a);
+    CHECK((state(a) & TTI_PRESSED) != 0);
+    point(TTI_RELEASE, a);
+    CHECK(pressed() == a);
+    point(TTI_PRESS, a);
+    point(TTI_RELEASE, b);
+    CHECK(pressed() == 0);
+    point(TTI_PRESS, a);
+    tti_pointer(place, TTI_LEAVE, 0, 0);
+    CHECK((state(a) & TTI_PRESSED) == 0);
+    point(TTI_RELEASE, a);
+    CHECK(pressed() == 0);
+    tti_pointer(place, TTI_PRESS, -5, -100000);
+    tti_pointer(place, TTI_RELEASE, 100000, 5);
+
+    /* Disabled while it is held down. */
+    point(TTI_PRESS, a);
+    tt_set_enabled(a, 0);
+    point(TTI_RELEASE, a);
+    CHECK(pressed() == 0);
+    point(TTI_PRESS, a);
+    CHECK((state(a) & TTI_PRESSED) == 0);
+    point(TTI_RELEASE, a);
+    CHECK(pressed() == 0);
+
+    /* The window is closed while something is held, by pointer and by key. */
+    point(TTI_PRESS, b);
+    tti_key(place, 1, 40, TT_KEY_TAB, 0);
+    tti_key(place, 1, 41, ' ', 0);
+    CHECK(tt_close(window) == 0);
+    CHECK(pressed() == 0); /* its events are forgotten */
+    window = tt_window("Pointer", 2);
+    a = tt_button(window, "A");
+    CHECK(state(a) == 0);
+    tt_quit();
+}
+
+static void check_keys(void)
+{
+    int window;
+    int save;
+    int save_as;
+    int plus;
+    int f5;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Keys", 2);
+    save = tt_menu_item(tt_menu(window, "File"), "Save");
+    save_as = tt_button(window, "Save as");
+    plus = tt_button(window, "+");
+    f5 = tt_button(window, "F5");
+    CHECK(tt_set_key(save, 'S', TT_CTRL) == 0);
+    CHECK(tt_set_key(save_as, 's', TT_CTRL | TT_SHIFT) == 0);
+    CHECK(tt_set_key(plus, '+', 0) == 0);
+    CHECK(tt_set_key(f5, TT_KEY_F1 + 4, TT_SHIFT) == 0);
+    CHECK(tt_show(window) == 0);
+    settle();
+    key(window, 's', TT_CTRL);
+    CHECK(pressed() == save); /* although the menu is closed */
+    key(window, 'S', TT_CTRL); /* Caps Lock */
+    CHECK(pressed() == save);
+    key(window, 'S', TT_CTRL | TT_SHIFT);
+    CHECK(pressed() == save_as);
+    key(window, 's', 0);
+    CHECK(pressed() == 0);
+    key(window, '+', TT_SHIFT);
+    CHECK(pressed() == plus);
+    key(window, '+', 0);
+    CHECK(pressed() == plus);
+    key(window, TT_KEY_F1 + 4, 0);
+    CHECK(pressed() == 0);
+    key(window, TT_KEY_F1 + 4, TT_SHIFT);
+    CHECK(pressed() == f5);
+    CHECK(tt_set_enabled(save, 0) == 0);
+    key(window, 's', TT_CTRL);
+    CHECK(pressed() == 0);
+    CHECK(tt_set_key(plus, 0, 0) == 0);
+    key(window, '+', 0);
+    CHECK(pressed() == 0);
+    /* What nobody uses goes to the program, as it was typed. */
+    key(window, 'S', TT_SHIFT);
+    CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_KEY && event.key == 'S' &&
+          event.modifiers == TT_SHIFT && event.window == window);
+    tt_quit();
+}
+
+int main(void)
+{
+    setenv("TT_SCALE", "1", 1);
+    srand(1);
+    check_wrong_calls();
+    check_layout();
+    check_focus();
+    check_pointer();
+    check_keys();
+    return CHECK_RESULT();
+}

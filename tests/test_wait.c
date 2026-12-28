@@ -79,6 +79,26 @@ static void check_windows(void)
         CHECK(tt_close(handles[i]) == 0);
 }
 
+/* Both have data at the same time. After the first is reported, neither is
+ * wanted any more, and the numbers may belong to other files soon. */
+static void check_two_descriptors(void)
+{
+    tt_event event;
+    int one[2];
+    int two[2];
+
+    CHECK(pipe(one) == 0 && pipe(two) == 0);
+    CHECK(tt_watch(one[0]) == 0 && tt_watch(two[0]) == 0);
+    CHECK(write(one[1], "x", 1) == 1 && write(two[1], "x", 1) == 1);
+    CHECK(tt_wait(&event, -1) == 1 && event.type == TT_EVENT_DESCRIPTOR);
+    CHECK(tt_unwatch(one[0]) == 0 && tt_unwatch(two[0]) == 0);
+    CHECK(tt_wait(&event, 0) == 0);
+    for (int i = 0; i < 2; i++) {
+        close(one[i]);
+        close(two[i]);
+    }
+}
+
 static void check_waiting(void)
 {
     tt_event event;
@@ -124,6 +144,7 @@ static void check_waiting(void)
     close(ends[1]);
     CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_DESCRIPTOR);
     CHECK(tt_wait(&event, 0) == 0);
+    check_two_descriptors();
 }
 
 int main(int count, char **arguments)

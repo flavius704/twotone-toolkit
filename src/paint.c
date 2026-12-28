@@ -36,10 +36,12 @@ static void centred_text(tti_picture *picture, tti_rect rect, const tti_font *fo
     if (width <= rect.width) {
         tti_text(picture, font, rect.x + (rect.width - width) / 2, y, text, colour);
     } else if (fitting > 0) {
-        tti_rect letters = {rect.x, rect.y, (fitting - 1) * font->width, rect.height};
-        tti_text(picture, font, rect.x + letters.width, y, "\xE2\x80\xA6", colour);
+        /* What is left over goes to both sides. */
+        int left = rect.x + (rect.width - fitting * font->width) / 2;
+        tti_rect letters = {left, rect.y, (fitting - 1) * font->width, rect.height};
+        tti_text(picture, font, left + letters.width, y, "\xE2\x80\xA6", colour);
         picture->clip = tti_rect_common(picture->clip, tti_picture_pixels(picture, letters));
-        tti_text(picture, font, rect.x, y, text, colour);
+        tti_text(picture, font, left, y, text, colour);
     }
     picture->clip = before;
 }
@@ -94,6 +96,28 @@ void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
     }
     centred_text(picture, room, font, text,
                  inside == TTI_INK ? TTI_PAPER : TTI_INK);
+}
+
+void tti_paint_label(tti_picture *picture, tti_rect rect, const tti_font *font, const char *text)
+{
+    char line[TTI_ABOUT_LETTERS * 4 + 1]; /* a character has at most 4 bytes */
+
+    rect = tti_rect_sane(rect);
+    rect.y += TTI_LABEL_PADDING;
+    rect.height = font->height;
+    while (*text != '\0') {
+        size_t length = 0;
+        while (text[length] != '\0' && text[length] != '\n' && length < sizeof line - 1) {
+            line[length] = text[length];
+            length++;
+        }
+        line[length] = '\0';
+        centred_text(picture, rect, font, line, TTI_INK);
+        rect.y += font->height;
+        text += length;
+        if (*text == '\n')
+            text++;
+    }
 }
 
 void tti_paint_display(tti_picture *picture, tti_rect rect, const char *text)
@@ -161,7 +185,9 @@ void tti_paint_title_bar(tti_picture *picture, tti_rect rect, const char *title,
         plate.x += TTI_BORDER;
         plate.width -= 2 * TTI_BORDER;
         tti_fill(picture, plate, TTI_PAPER);
-        centred_text(picture, tti_rect_grown(plate, -TTI_BORDER), &tti_font_bold, title, TTI_INK);
+        plate.x += TTI_TITLE_PADDING;
+        plate.width -= 2 * TTI_TITLE_PADDING;
+        centred_text(picture, plate, &tti_font_bold, title, TTI_INK);
     }
     picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
 
@@ -228,7 +254,11 @@ void tti_paint_menu_entry(tti_picture *picture, tti_rect rect, const char *text,
         text_width(&tti_font_bold, text) + TTI_MENU_PADDING + shortcut_width <= room.width)
         tti_text(picture, &tti_font_normal, room.x + room.width - shortcut_width,
                  rect.y + (rect.height - tti_font_normal.height) / 2, shortcut, colour);
+    /* Exactly as wide as the letters that fit: the entries of a menu start
+     * below each other, also when one of them is shortened. */
     if (text_width(&tti_font_bold, text) < room.width)
         room.width = text_width(&tti_font_bold, text);
+    else
+        room.width -= room.width % tti_font_bold.width;
     centred_text(picture, room, &tti_font_bold, text, colour);
 }

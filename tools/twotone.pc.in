@@ -7,4 +7,5 @@ Description: Programs with windows, in two colours
 Version: @PROJECT_VERSION@
 Requires.private: @private_packages@
 Libs: -L${libdir} -ltwotone
+Libs.private: @private_libraries@
 Cflags: -I${includedir}

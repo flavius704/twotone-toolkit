@@ -3,21 +3,52 @@
 #ifndef TTI_ITEM_H
 #define TTI_ITEM_H
 
-enum { TTI_WINDOW = 1 };
+#include "font.h"
+#include "picture.h"
+
+enum {
+    TTI_WINDOW = 1,
+    TTI_GRID,
+    TTI_BUTTON,
+    TTI_DISPLAY,
+    TTI_LABEL, /* only in the About box, so far */
+    TTI_MENU_TITLE,
+    TTI_MENU_ENTRY
+};
+
+enum { TTI_KEYS_MOST = 4, TTI_COLUMNS_MOST = 64, TTI_DEPTH_MOST = 8 };
 
 typedef struct {
     int kind;       /* 0: this place is free */
     int generation;
     int window;     /* place in tti_windows */
     char *text;     /* never NULL while the place is in use */
+
+    /* Places in the table, or -1. Children keep the order they were made in. */
+    int parent, first, last, next;
+
+    int columns, rows;           /* of a grid; it counts the rows itself */
+    int span_columns, span_rows; /* in a grid */
+    int column, row;
+    int need_width, need_height;
+    tti_rect rect; /* in its window; of a menu entry, in the open menu */
+
+    const tti_font *font;
+    int disabled, emergency;
+    struct {
+        int key, modifiers;
+    } keys[TTI_KEYS_MOST]; /* unused ones are 0 */
 } tti_item;
 
 /* The table moves when it grows: do not keep a pointer while adding items. */
 extern tti_item *tti_items;
 extern int tti_item_count;
 
-/* Returns a place in the table, or an error. */
-int tti_item_add(int kind, int window, const char *text);
+/* Returns a place in the table, or an error. parent is -1 for a window. */
+int tti_item_add(int kind, int window, int parent, const char *text);
+/* The next item of the same window, parents before their children; -1 at the
+ * end. Start with the item of the window. */
+int tti_item_after(int item);
 /* Forgets every item of a window. */
 void tti_items_forget(int window);
 void tti_items_forget_all(void);
@@ -29,5 +60,7 @@ int tti_item_find(int handle);
 enum { TTI_TEXT_MOST = 10000, TTI_TITLE_MOST = 1000 }; /* bytes */
 int tti_text_acceptable(const char *text, int most);
 char *tti_text_copy(const char *text);
+/* Servers want valid UTF-8 in titles: anything else becomes '?'. */
+void tti_text_repair(char *text);
 
 #endif
