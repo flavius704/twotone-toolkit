@@ -38,10 +38,11 @@ clean() {
 }
 finish() {
     trap '' INT TERM HUP
-    [ -z "$watcher" ] || kill "$watcher" 2> /dev/null || true
     # Still running only if we were stopped. It has to end its own programs.
     [ -z "$command" ] || end "$command"
     [ -z "$server" ] || end "$server"
+    # Not earlier: we may still be killed while we wait for the others.
+    [ -z "$watcher" ] || kill "$watcher" 2> /dev/null || true
     clean
 }
 # If whoever started us is killed, nobody tells us, but we get another parent. If
@@ -50,7 +51,8 @@ finish() {
 watch() {
     set +e # most of these may be gone already
     while [ "$(ps -o ppid= -p $$ | tr -d ' ')" = "$PPID" ]; do sleep 1; done
-    kill $$ && exit
+    kill $$ # if we live, we end the others, and then this
+    while kill -0 $$; do sleep 1; done
     server=$(cat "$work/server")
     command=$(cat "$work/command")
     [ "$kind" = x ] && DISPLAY=:$(cat "$work/ready")

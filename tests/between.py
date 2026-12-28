@@ -19,6 +19,8 @@ class Between:
         self.listener.listen(1)
         self.extra = b""
         self.lock = threading.Lock()
+        self.last = None
+        self.holding = False
         threading.Thread(target=self.run, daemon=True).start()
 
     def add(self, thing, number, *arguments):
@@ -29,11 +31,32 @@ class Between:
             self.extra += struct.pack("=II", int(thing.split("#")[1]),
                                       (HEAD + len(data)) << 16 | number) + data
 
+    def hold_after(self, thing, number):
+        """Once the program has got this event, what Sway sends waits. Events from
+        add() still pass."""
+        self.last = int(thing.split("#")[1]), number
+
+    def release(self):
+        self.last = None
+        self.holding = False
+
+    def whole_messages(self, data):
+        """How many bytes at the beginning may go to the program now."""
+        end = 0
+        while len(data) - end >= HEAD and not self.holding:
+            thing, rest = struct.unpack_from("=II", data, end)
+            if len(data) - end < rest >> 16:
+                break
+            end += rest >> 16
+            if (thing, rest & 0xFFFF) == self.last:
+                self.holding = True
+        return end
+
     def run(self):
         program, _ = self.listener.accept()
         server = socket.socket(socket.AF_UNIX)
         server.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"]))
-        rest = b"" # of the server's last message, which has not arrived yet
+        rest = b"" # from the server, not passed on yet
         waiting = [] # descriptors that came with it
         while True:
             readable, _, _ = select.select([program, server], [], [], 0.01)
@@ -46,18 +69,12 @@ class Between:
                 if source is program:
                     self.send(server, data, files)
                 else:
-                    data = rest + data
-                    end = 0
-                    while len(data) - end >= HEAD:
-                        size = struct.unpack_from("=I", data, end + 4)[0] >> 16
-                        if len(data) - end < size:
-                            break
-                        end += size
-                    rest = data[end:]
+                    rest += data
                     waiting += files
-                    if end > 0: # descriptors cannot travel without a byte
-                        self.send(program, data[:end], waiting)
-                        waiting = []
+            end = self.whole_messages(rest)
+            if end > 0: # descriptors cannot travel without a byte
+                self.send(program, rest[:end], waiting)
+                rest, waiting = rest[end:], []
             with self.lock:
                 extra, self.extra = self.extra, b""
             self.send(program, extra, [])

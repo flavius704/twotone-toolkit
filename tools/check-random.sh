@@ -51,6 +51,7 @@ user() { # server, seed
         # If the script itself is killed, this subshell would go on.
         while kill -0 $$; do sleep 1; done > /dev/null 2>&1 && kill $child &
         watcher=$!
+        pids="user:$child watcher:$watcher" # stop_all waits for both
         wait $child || code=$?
         kill $watcher 2> /dev/null || true
         [ $code = 0 ] && break

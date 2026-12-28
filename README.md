@@ -18,6 +18,10 @@ Needed: a C99 compiler, CMake 3.16 or newer, and
 
 At least one of X and Wayland must be on.
 
+    cmake -B build
+    cmake --build build
+    ctest --test-dir build
+
 With [fasm](https://flatassembler.net/) in the `PATH` (`fasm.x64` or `fasm`, tried with
 1.73.32), the Calculator is also built from assembler, as `demo/calculator-fasm`. That
 is only for x86-64. Where fasm does not run, assemble on Linux and link there:
@@ -28,10 +32,6 @@ is only for x86-64. Where fasm does not run, assemble on Linux and link there:
 Its own code is 2126 bytes, and its texts and the table of buttons are 828 bytes. The
 finished file is larger, 14 to 16 KB. The rest is what every program for a shared
 library needs, and empty space that keeps code and data on separate pages.
-
-    cmake -B build
-    cmake --build build
-    ctest --test-dir build
 
 To install it for yourself, with the Calculator, its icon and its entry in the menu:
 

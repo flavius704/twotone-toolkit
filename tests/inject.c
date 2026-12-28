@@ -62,7 +62,7 @@ static const struct wl_registry_listener listener = {on_global, on_remove};
 static void send_keymap(void)
 {
     struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-    struct xkb_rule_names names = {.layout = "us"};
+    struct xkb_rule_names names = {.layout = "us", .variant = "altgr-intl"};
     char name[] = "/tmp/twotone-keymap-XXXXXX";
     char *text;
     size_t size;
@@ -84,19 +84,20 @@ static void send_keymap(void)
     free(text);
 }
 
-/* The key that gives this symbol, and whether it needs Shift. */
-static uint32_t find_key(const char *name, int *shift)
+/* The key that gives this symbol. Its level is 1 with Shift, 2 with AltGr, 3 with
+ * both. */
+static uint32_t find_key(const char *name, int *found_level)
 {
     xkb_keysym_t wanted = xkb_keysym_from_name(name, XKB_KEYSYM_NO_FLAGS);
 
-    for (int level = 0; level < 2; level++) {
+    for (int level = 0; level < 4; level++) {
         for (xkb_keycode_t code = xkb_keymap_min_keycode(keymap);
              code <= xkb_keymap_max_keycode(keymap); code++) {
             const xkb_keysym_t *symbols;
             if (xkb_keymap_key_get_syms_by_level(keymap, code, 0, (xkb_level_index_t)level,
                                                  &symbols) == 1 &&
                 symbols[0] == wanted) {
-                *shift = level;
+                *found_level = level;
                 return code - 8;
             }
         }
@@ -117,28 +118,29 @@ static void press(uint32_t code, int down)
 
 static void press_with_modifiers(const char *name, char *modifiers)
 {
-    static const char *const words[] = {"ctrl", "alt", "shift"};
-    static const char *const keys[] = {"Control_L", "Alt_L", "Shift_L"};
-    int held[3];
-    int shift = 0;
-    uint32_t code = find_key(name, &shift);
+    static const char *const words[] = {"ctrl", "alt", "shift", "level3"};
+    static const char *const keys[] = {"Control_L", "Alt_L", "Shift_L", "ISO_Level3_Shift"};
+    int held[4];
+    int level = 0;
+    uint32_t code = find_key(name, &level);
     int unused;
     /* The numbers of the number pad need Num Lock, not Shift. */
-    int number = shift && strncmp(name, "KP_", 3) == 0;
+    int number = level == 1 && strncmp(name, "KP_", 3) == 0;
 
     if (number) {
-        shift = 0;
+        level = 0;
         press(find_key("Num_Lock", &unused), 1);
         press(find_key("Num_Lock", &unused), 0);
     }
-    for (int i = 0; i < 3; i++) {
-        held[i] = strstr(modifiers, words[i]) != NULL || (i == 2 && shift);
+    for (int i = 0; i < 4; i++) {
+        held[i] = strstr(modifiers, words[i]) != NULL || (i == 2 && (level & 1)) ||
+                  (i == 3 && (level & 2));
         if (held[i])
             press(find_key(keys[i], &unused), 1);
     }
     press(code, 1);
     press(code, 0);
-    for (int i = 2; i >= 0; i--)
+    for (int i = 3; i >= 0; i--)
         if (held[i])
             press(find_key(keys[i], &unused), 0);
     if (number) {

@@ -204,6 +204,17 @@ def keyboard_alone():
     user.do("key Delete", "key 9", "key asciitilde", "key minus", "key 1", "key KP_Enter")
     c.shows("-10")
 
+    # Every key of every button.
+    for keys, before, after, result in (
+            ("0 1 2 3 4 5 6 7 8 9", "", "", None), ("c Escape Delete", "7", "", "0"),
+            ("BackSpace", "7 6", "", "7"), ("asciitilde n", "7", "", "-7"),
+            ("slash colon division", "6", "3 equal", "2"), ("plus", "6", "3 equal", "9"),
+            ("asterisk x multiply", "6", "3 equal", "18"), ("minus", "6", "3 equal", "3"),
+            ("period comma", "7", "5", "7.5"), ("equal Return", "7 plus 1", "", "8")):
+        for key in keys.split():
+            user.do("key Escape", *(f"key {each}" for each in f"{before} {key} {after}".split()))
+            c.shows(result or key)
+
     # Without the keys of the buttons: walk to 5 and press it.
     user.do("key Escape", "key Tab", "key Down", "key Down", "key Right", "key space")
     c.shows("5")

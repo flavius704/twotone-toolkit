@@ -13,13 +13,15 @@ from sway import Program, User, at_rest, wait_until, windows
 import traffic
 
 FILE, HELP = (9, 8), (65, 8) # spots in the titles of the menus
-ENTER, LEAVE = 1, 2 # events of wl_keyboard
+ENTER, LEAVE, KEY = 1, 2, 3 # events of wl_keyboard
 user = User()
 work = tempfile.TemporaryDirectory()
 
 
 class Calculator:
-    def __init__(self, name):
+    """With the File menu open, and stopped. Or without a menu, and running."""
+
+    def __init__(self, name, menu=True):
         self.log = os.path.join(work.name, name)
         self.between = Between(self.log + ".socket")
         self.program = Program("sh", "-c", 'WAYLAND_DEBUG=1 exec "$@" 2> "$0"', self.log,
@@ -27,6 +29,8 @@ class Calculator:
         wait_until(windows, "a window")
         at_rest()
         self.move(FILE)
+        if not menu:
+            return
         user.do("key F10")
         self.file_menu = wait_until(lambda: self.menus() and self.menus()[0], "the File menu")
         time.sleep(0.2)
@@ -64,10 +68,10 @@ class Calculator:
     def stop(self):
         os.kill(self.program.process.pid, signal.SIGSTOP)
 
-    def go_on(self):
+    def go_on(self, menus=2):
         time.sleep(0.2) # so that everything waits for it at once
         os.kill(self.program.process.pid, signal.SIGCONT)
-        wait_until(lambda: len(self.menus()) == 2, "the Help menu")
+        wait_until(lambda: len(self.menus()) == menus, "the menu")
         time.sleep(0.4)
 
     def leave(self):
@@ -112,4 +116,33 @@ calculator.move(HELP)
 calculator.go_on()
 if not calculator.closed():
     sys.exit("Help stays open, although the keyboard is gone")
+calculator.quit()
+
+# The keyboard has gone, and then the user clicks on File. A click is a new start:
+# the server gives the keyboard back when it likes, and the menu has to stay open.
+calculator = Calculator("click", menu=False)
+calculator.stop()
+calculator.leave()
+time.sleep(0.1)
+user.do("down", "up")
+calculator.go_on(menus=1)
+if calculator.closed():
+    sys.exit("The menu was closed, although the user has just clicked on it")
+calculator.quit()
+
+# The user leaves when the server knows the menu, but has not answered to it yet.
+# So the menu is not drawn. It has to close as soon as it is.
+calculator = Calculator("before-the-answer", menu=False)
+calculator.between.hold_after(calculator.keyboard(), KEY)
+user.do("key F10")
+wait_until(lambda: len(calculator.menus()) == 1, "the File menu")
+time.sleep(0.1)
+calculator.leave()
+time.sleep(0.1)
+if calculator.closed():
+    sys.exit("The menu was closed before it was drawn, so this tests nothing")
+calculator.between.release()
+time.sleep(0.5)
+if not calculator.closed():
+    sys.exit("The menu stays open, although the keyboard is gone")
 calculator.quit()
