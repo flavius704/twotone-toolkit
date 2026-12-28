@@ -25,6 +25,8 @@ enum { TTI_PICTURE_SIDE_MOST = 32767 }; /* X cannot do more */
 tti_rect tti_rect_common(tti_rect a, tti_rect b);
 tti_rect tti_rect_around(tti_rect a, tti_rect b);
 tti_rect tti_rect_grown(tti_rect rect, int by);
+/* Near enough to a picture that plain arithmetic with it cannot overflow. */
+tti_rect tti_rect_sane(tti_rect rect);
 int tti_rect_contains(tti_rect rect, int x, int y);
 
 /* A resized picture is empty paper. Returns 0 or TT_ERROR_...; after an error
@@ -46,8 +48,7 @@ void tti_checker(tti_picture *picture, tti_rect rect, int square);
 /* A dotted line along the inside of rect. round moves the corner dots in. */
 void tti_dotted_frame(tti_picture *picture, tti_rect rect, int round);
 
-/* Returns the x after the last letter. */
-int tti_text(tti_picture *picture, const tti_font *font, int x, int y, const char *text,
-             int colour);
+void tti_text(tti_picture *picture, const tti_font *font, int x, int y, const char *text,
+              int colour);
 
 #endif

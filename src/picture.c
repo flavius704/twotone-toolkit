@@ -19,14 +19,31 @@ static int sum(int a, int b)
     return a + b;
 }
 
+/* a - b without overflow, for a > b. */
+static int difference(int a, int b)
+{
+    return b < 0 && a > INT_MAX + b ? INT_MAX : a - b;
+}
+
 static tti_rect rect_between(int left, int top, int right, int bottom)
 {
     tti_rect rect = {left, top, 0, 0};
 
     if (right > left && bottom > top) {
-        rect.width = right - left;
-        rect.height = bottom - top;
+        rect.width = difference(right, left);
+        rect.height = difference(bottom, top);
     }
+    return rect;
+}
+
+tti_rect tti_rect_sane(tti_rect rect)
+{
+    int far = TTI_PICTURE_SIDE_MOST;
+
+    rect.x = greater(-far, lesser(far, rect.x));
+    rect.y = greater(-far, lesser(far, rect.y));
+    rect.width = greater(0, lesser(far, rect.width));
+    rect.height = greater(0, lesser(far, rect.height));
     return rect;
 }
 
@@ -236,7 +253,10 @@ void tti_dotted_frame(tti_picture *picture, tti_rect rect, int round)
     int bottom = sum(sum(rect.y, rect.height), -TTI_DOT);
     int across = sum(rect.width, -2 * near_corner);
     int down = sum(rect.height, -2 * near_corner);
+    tti_rect before = picture->clip;
 
+    /* Nothing may stick out of a rectangle that is smaller than its corners. */
+    picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
     for (int i = 0; i < 4; i++) {
         int x = i % 2 == 0 ? sum(rect.x, in) : sum(right, -in);
         int y = i < 2 ? sum(rect.y, in) : sum(bottom, -in);
@@ -246,6 +266,7 @@ void tti_dotted_frame(tti_picture *picture, tti_rect rect, int round)
     dotted_line(picture, sum(rect.x, near_corner), bottom, across, 0);
     dotted_line(picture, rect.x, sum(rect.y, near_corner), down, 1);
     dotted_line(picture, right, sum(rect.y, near_corner), down, 1);
+    picture->clip = before;
 }
 
 static void draw_letter(tti_picture *picture, const tti_font *font, int x, int y,
@@ -267,12 +288,14 @@ static void draw_letter(tti_picture *picture, const tti_font *font, int x, int y
     }
 }
 
-int tti_text(tti_picture *picture, const tti_font *font, int x, int y, const char *text,
-             int colour)
+void tti_text(tti_picture *picture, const tti_font *font, int x, int y, const char *text,
+              int colour)
 {
+    int end = (picture->clip.x + picture->clip.width + picture->scale - 1) / picture->scale;
     int32_t code;
 
-    while ((code = tti_next_character(&text)) != 0) {
+    /* Text may be very long. What is right of the clip is not looked at. */
+    while (x < end && (code = tti_next_character(&text)) != 0) {
         const unsigned char *letter = tti_font_letter(font, code);
         if (letter != NULL) {
             draw_letter(picture, font, x, y, letter, colour);
@@ -284,5 +307,4 @@ int tti_text(tti_picture *picture, const tti_font *font, int x, int y, const cha
         }
         x = sum(x, font->width);
     }
-    return x;
 }
