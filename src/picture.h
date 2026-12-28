@@ -50,5 +50,8 @@ void tti_dotted_frame(tti_picture *picture, tti_rect rect, int round);
 
 void tti_text(tti_picture *picture, const tti_font *font, int x, int y, const char *text,
               int colour);
+/* Only the first bytes of the text. */
+void tti_text_part(tti_picture *picture, const tti_font *font, int x, int y, const char *text,
+                   int bytes, int colour);
 
 #endif

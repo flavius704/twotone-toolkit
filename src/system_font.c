@@ -16,8 +16,7 @@
  * first time. Linking them would cost every program 100 KB and more. They stay
  * loaded until the program ends: other parts of it may use them, too. */
 static struct {
-    FcConfig *(*InitLoadConfigAndFonts)(void);
-    void (*ConfigDestroy)(FcConfig *);
+    FcBool (*Init)(void);
     FcPattern *(*NameParse)(const FcChar8 *);
     FcBool (*PatternAddBool)(FcPattern *, const char *, FcBool);
     FcBool (*ConfigSubstitute)(FcConfig *, FcPattern *, FcMatchKind);
@@ -38,7 +37,6 @@ static struct {
 } use;
 
 static int loaded; /* 1: yes; -1: tried in vain */
-static FcConfig *config;
 static FT_Library freetype;
 
 /* Letters that were drawn once are kept. A place is free if its code is 0. */
@@ -51,12 +49,20 @@ typedef struct {
     unsigned char *bits; /* of the letter, or NULL */
 } place;
 
+typedef struct {
+    int32_t code;
+    int width;
+} width_place;
+
+enum { SCALE_MOST = 3 };
+
 struct tti_outlines {
     FT_Face face;
     int scale; /* the size that is set at the moment is for this one */
     char *name;
     place *places;
     int used;
+    width_place widths[PLACES]; /* a newer one takes the place of an older one */
 };
 
 enum { FONTS_MOST = 64 };
@@ -85,8 +91,7 @@ static int load_libraries(void)
     void *ft = open_library("libfreetype.so.6", "libfreetype.so");
 
     return fc != NULL && ft != NULL &&
-           find_function(fc, "FcInitLoadConfigAndFonts", &use.InitLoadConfigAndFonts) &&
-           find_function(fc, "FcConfigDestroy", &use.ConfigDestroy) &&
+           find_function(fc, "FcInit", &use.Init) &&
            find_function(fc, "FcNameParse", &use.NameParse) &&
            find_function(fc, "FcPatternAddBool", &use.PatternAddBool) &&
            find_function(fc, "FcConfigSubstitute", &use.ConfigSubstitute) &&
@@ -115,10 +120,10 @@ static int start(void)
         freetype = NULL;
         return TT_ERROR_MEMORY;
     }
-    /* One of our own: the program may use fontconfig in its own way. */
-    if (config == NULL)
-        config = use.InitLoadConfigAndFonts();
-    return config == NULL ? TT_ERROR_SYSTEM : 0;
+    /* The settings are shared with whatever else uses fontconfig in this program:
+     * a second copy would take 280 KB and twice the time. So they are never given
+     * back, but they are also loaded only once. */
+    return use.Init() ? 0 : TT_ERROR_SYSTEM;
 }
 
 /* The font file that fits the name best. There is always one, unless the system
@@ -135,9 +140,10 @@ static int open_face(const char *name, FT_Face *face)
     if (wanted == NULL)
         return TT_ERROR_VALUE; /* or no memory; fontconfig does not say */
     use.PatternAddBool(wanted, FC_SCALABLE, FcTrue);
-    if (use.ConfigSubstitute(config, wanted, FcMatchPattern)) {
+    use.PatternAddBool(wanted, "color", FcFalse); /* older ones have no name for it */
+    if (use.ConfigSubstitute(NULL, wanted, FcMatchPattern)) {
         use.DefaultSubstitute(wanted);
-        found = use.FontMatch(config, wanted, &result);
+        found = use.FontMatch(NULL, wanted, &result);
     }
     if (found != NULL && use.PatternGetString(found, FC_FILE, 0, &file) == FcResultMatch) {
         use.PatternGetInteger(found, FC_INDEX, 0, &index);
@@ -233,6 +239,15 @@ int tti_system_font(const char *name, int height, const tti_font **font)
     return 0;
 }
 
+/* A font that says its line is tiny gets gigantic letters, which take seconds. */
+static int is_reasonable(const tti_font *font, int scale)
+{
+    const FT_Size_Metrics *metrics = &font->outlines->face->size->metrics;
+    int most = 4 * font->height * scale;
+
+    return metrics->x_ppem <= most && metrics->y_ppem <= most;
+}
+
 /* The line, from the highest to the lowest point of the letters, gets the wanted
  * height. So a program can change the font without changing the layout. */
 static int set_scale(const tti_font *font, int scale)
@@ -245,8 +260,33 @@ static int set_scale(const tti_font *font, int scale)
     request.height = (FT_Long)font->height * scale * 64;
     if (use.Request_Size(font->outlines->face, &request) != 0)
         return 0;
-    font->outlines->scale = scale;
-    return 1;
+    font->outlines->scale = is_reasonable(font, scale) ? scale : 0;
+    return font->outlines->scale != 0;
+}
+
+/* Characters that show nothing, and are not missing. */
+static int is_blank(int32_t code)
+{
+    static const struct {
+        int32_t first, last;
+    } blank[] = {{0x20, 0x20}, {0xA0, 0xA0}, {0xAD, 0xAD}, {0x34F, 0x34F}, {0x115F, 0x1160},
+                 {0x1680, 0x1680}, {0x180B, 0x180F}, {0x2000, 0x200F}, {0x2028, 0x202F},
+                 {0x205F, 0x206F}, {0x2800, 0x2800}, {0x3000, 0x3000}, {0x3164, 0x3164},
+                 {0xFE00, 0xFE0F}, {0xFEFF, 0xFEFF}, {0xE0000, 0xE0FFF}};
+
+    for (size_t i = 0; i < sizeof blank / sizeof *blank; i++)
+        if (code >= blank[i].first && code <= blank[i].last)
+            return 1;
+    return 0;
+}
+
+static int has_ink(const tti_letter *letter)
+{
+    for (int row = 0; row < letter->height; row++)
+        for (int column = 0; column < letter->width; column++)
+            if (letter->bits[row * letter->stride + column / 8] << (column % 8) & 0x80)
+                return 1;
+    return 0;
 }
 
 /* FreeType counts in 64ths of a pixel. */
@@ -283,7 +323,9 @@ static int copy_letter(const tti_font *font, int scale, place *at)
     at->letter.height = (int)bitmap->rows;
     at->letter.left = slot->bitmap_left;
     at->letter.top = (line - above - below) / 2 + above - slot->bitmap_top;
-    return 1;
+    at->letter.advance = whole(slot->advance.x);
+    /* In a damaged font, letters can be empty. That must be seen, too. */
+    return is_blank(at->code) || has_ink(&at->letter);
 }
 
 /* FT_LOAD_TARGET_MONO fits the outlines to whole pixels, so that they stay clean
@@ -301,13 +343,15 @@ static int draw_letter(const tti_font *font, int scale, place *at)
 
 const tti_letter *tti_system_letter(const tti_font *font, int32_t code, int scale)
 {
-    static const tti_letter nothing;
+    static tti_letter nothing;
     struct tti_outlines *outlines = font->outlines;
     unsigned at;
 
     /* Control characters are a mistake in a text, and should look like one. */
-    if (code < 32 || code == 127)
+    if (code < 32 || code == 127) {
+        nothing.advance = font->height / 2 * scale;
         return &nothing;
+    }
     at = (unsigned)code * 4 + (unsigned)scale;
     while (outlines->places[at % PLACES].code != 0) {
         const place *known = &outlines->places[at % PLACES];
@@ -324,11 +368,30 @@ const tti_letter *tti_system_letter(const tti_font *font, int32_t code, int scal
     outlines->places[at % PLACES].scale = scale;
     outlines->places[at % PLACES].letter.found =
         draw_letter(font, scale, &outlines->places[at % PLACES]);
-    /* At every scale the letters stand where they stand at 1x. Otherwise a text
-     * would fit into its button at one scale and not at another. */
-    if (scale == 1 && outlines->places[at % PLACES].letter.found)
-        outlines->places[at % PLACES].letter.advance = whole(outlines->face->glyph->advance.x);
+    if (!outlines->places[at % PLACES].letter.found)
+        outlines->places[at % PLACES].letter.advance = font->height / 2 * scale; /* a box */
     return &outlines->places[at % PLACES].letter;
+}
+
+/* How far one letter is from the next differs a little between the scales, because
+ * it is always a number of whole pixels. The layout is the same at every scale, so
+ * it takes the widest. These are remembered: asking for a letter at three scales
+ * is slow. */
+int tti_system_letter_width(const tti_font *font, int32_t code)
+{
+    struct tti_outlines *outlines = font->outlines;
+    width_place *at = &outlines->widths[(uint32_t)code % PLACES];
+    int widest = 0;
+
+    if (at->code == code && code != 0)
+        return at->width;
+    for (int scale = 1; scale <= SCALE_MOST; scale++) {
+        int width = (tti_system_letter(font, code, scale)->advance + scale - 1) / scale;
+        widest = width > widest ? width : widest;
+    }
+    at->code = code;
+    at->width = widest;
+    return widest;
 }
 
 void tti_system_fonts_forget(void)
@@ -336,15 +399,19 @@ void tti_system_fonts_forget(void)
     for (int i = 0; i < FONTS_MOST; i++)
         if (fonts[i].outlines != NULL)
             forget_font(&fonts[i]);
-    if (config != NULL)
-        use.ConfigDestroy(config);
     if (freetype != NULL)
         use.Done_FreeType(freetype);
-    config = NULL;
     freetype = NULL;
 }
 
 #else
+
+int tti_system_letter_width(const tti_font *font, int32_t code)
+{
+    (void)font;
+    (void)code;
+    return 0;
+}
 
 int tti_system_font(const char *name, int height, const tti_font **font)
 {

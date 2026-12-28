@@ -1,6 +1,8 @@
 #include "paint.h"
 #include "look.h"
 
+#include <string.h>
+
 static const int corner[] = TTI_CORNER;
 static const int inner_corner[] = TTI_INNER_CORNER;
 static const int core_corner[] = TTI_CORE_CORNER;
@@ -19,23 +21,25 @@ static tti_rect moved(tti_rect rect, int by)
 static void centred_text(tti_picture *picture, tti_rect rect, const tti_font *font,
                          const char *text, int colour)
 {
-    int width = tti_text_width(font, text);
+    int bytes = (int)strlen(text);
+    int is_cut = tti_text_width(font, text) > rect.width;
     int y = rect.y + (rect.height - font->height) / 2;
-    int dots = tti_letter_width(font, 0x2026);
+    int dots = is_cut ? tti_letter_width(font, 0x2026) : 0;
     tti_rect before = picture->clip;
+    int width;
+    int left;
 
+    if (dots > rect.width)
+        return;
+    if (is_cut)
+        bytes = tti_fitting_bytes(font, text, rect.width - dots);
+    width = tti_drawn_width(font, text, bytes, picture->scale);
+    /* What is left over goes to both sides. */
+    left = rect.x + (rect.width - width - dots) / 2;
     picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
-    if (width <= rect.width) {
-        tti_text(picture, font, rect.x + (rect.width - width) / 2, y, text, colour);
-    } else if (dots <= rect.width) {
-        int fitting = tti_fitting_width(font, text, rect.width - dots);
-        /* What is left over goes to both sides. */
-        int left = rect.x + (rect.width - fitting - dots) / 2;
-        tti_rect letters = {left, rect.y, fitting, rect.height};
-        tti_text(picture, font, left + fitting, y, "\xE2\x80\xA6", colour);
-        picture->clip = tti_rect_common(picture->clip, tti_picture_pixels(picture, letters));
-        tti_text(picture, font, left, y, text, colour);
-    }
+    tti_text_part(picture, font, left, y, text, bytes, colour);
+    if (is_cut)
+        tti_text(picture, font, left + width, y, "\xE2\x80\xA6", colour);
     picture->clip = before;
 }
 

@@ -13,6 +13,9 @@ int tti_system_font(const char *name, int height, const tti_font **font);
 /* A letter of a system font. It stays valid until the next call. */
 const tti_letter *tti_system_letter(const tti_font *font, int32_t code, int scale);
 
+/* For the layout, in logical units: never less than at any scale. */
+int tti_system_letter_width(const tti_font *font, int32_t code);
+
 void tti_system_fonts_forget(void);
 
 #endif

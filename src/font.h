@@ -22,7 +22,7 @@ typedef struct {
 /* A letter of a system font, drawn for one scale. */
 typedef struct {
     int found;
-    int advance;       /* to the next letter, logical units; only at scale 1 */
+    int advance;       /* to the next letter, pixels */
     int left, top;     /* from the corner of the line to the picture, pixels */
     int width, height; /* pixels */
     int stride;
@@ -48,7 +48,10 @@ int tti_text_length(const char *text);
 enum { TTI_TEXT_WIDTH_MOST = 32767 };
 int tti_letter_width(const tti_font *font, int32_t code);
 int tti_text_width(const tti_font *font, const char *text);
-/* The width of the letters from the beginning that fit into this room. */
-int tti_fitting_width(const tti_font *font, const char *text, int room);
+/* How many bytes from the beginning fit into this room. */
+int tti_fitting_bytes(const tti_font *font, const char *text, int room);
+/* The width of the first bytes as they are drawn at this scale. That can be a
+ * little less than what the layout keeps free for a system font. */
+int tti_drawn_width(const tti_font *font, const char *text, int bytes, int scale);
 
 #endif

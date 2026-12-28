@@ -6,8 +6,6 @@
 #include "item.h"
 #include "layout.h"
 #include "look.h"
-#include "layout.h"
-#include "look.h"
 #include "paint.h"
 #include "twotone.h"
 #include "window.h"
@@ -52,6 +50,32 @@ static void point(int what, int item)
 static int state(int item) { return tti_input_state(tti_item_find(item)); }
 static int has_frame(int item) { return (state(item) & TTI_FOCUSED) != 0; }
 
+#ifdef TWOTONE_TRUETYPE
+/* As many fonts as there is room for. None may go while a button uses it. */
+static void check_many_fonts(void)
+{
+    enum { FONTS = 64 };
+    int window = tt_window("Fonts", 2);
+    int grid = tt_grid(window, 8);
+    int buttons[FONTS + 1];
+    char name[20];
+
+    for (int i = 0; i <= FONTS; i++) {
+        buttons[i] = tt_button(grid, "Ąg");
+        snprintf(name, sizeof name, "No Font %d", i);
+        CHECK(tt_set_font(buttons[i], name, 10 + i) == (i < FONTS ? 0 : TT_ERROR_FULL));
+    }
+    CHECK(tt_show(window) == 0);
+    settle(); /* draws them all */
+    for (int i = 0; i < FONTS; i++)
+        CHECK(tti_items[tti_item_find(buttons[i])].font->height == 10 + i);
+    CHECK(tt_set_font(buttons[0], "", 16) == 0);
+    CHECK(tt_set_font(buttons[FONTS], name, 20) == 0); /* now there is room */
+    settle();
+    CHECK(tt_close(window) == 0);
+}
+#endif
+
 /* A button grows with its font, and shrinks again. */
 static void check_system_font(void)
 {
@@ -75,6 +99,10 @@ static void check_system_font(void)
 #endif
     CHECK(item->need_height == TTI_BUTTON_HEIGHT && item->need_width <= small);
     CHECK(tt_close(window) == 0);
+#ifdef TWOTONE_TRUETYPE
+    if (error == 0)
+        check_many_fonts();
+#endif
 }
 
 static void check_application_names(void)

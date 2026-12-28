@@ -298,7 +298,7 @@ static void draw_letter(tti_picture *picture, const tti_font *font, int x, int y
 static void draw_system_letter(tti_picture *picture, const tti_letter *letter, int x, int y,
                                int colour)
 {
-    int left = sum(pixels(picture, x), letter->left);
+    int left = sum(x, letter->left);
     int top = sum(pixels(picture, y), letter->top);
 
     for (int row = 0; row < letter->height; row++) {
@@ -329,33 +329,58 @@ static void draw_missing(tti_picture *picture, const tti_font *font, int x, int 
     tti_frame(picture, box, line, colour);
 }
 
-static void draw_character(tti_picture *picture, const tti_font *font, int x, int y,
-                           int32_t code, int colour)
+/* Letters of a system font follow each other in pixels, not in logical units. */
+static void draw_system_text(tti_picture *picture, const tti_font *font, int x, int y,
+                             const char *text, const char *end, int colour)
 {
-    if (font->outlines != NULL) {
+    int right = picture->clip.x + picture->clip.width;
+    int32_t code;
+
+    x = pixels(picture, x);
+    while (x < right && text != end && (code = tti_next_character(&text)) != 0) {
         const tti_letter *letter = tti_system_letter(font, code, picture->scale);
         if (letter->found)
             draw_system_letter(picture, letter, x, y, colour);
         else
-            draw_missing(picture, font, x, y, colour);
-    } else {
+            draw_missing(picture, font, x / picture->scale, y, colour);
+        x = sum(x, letter->advance);
+    }
+}
+
+static void draw_bundled_text(tti_picture *picture, const tti_font *font, int x, int y,
+                              const char *text, const char *end, int colour)
+{
+    int right = (picture->clip.x + picture->clip.width + picture->scale - 1) / picture->scale;
+    int32_t code;
+
+    while (x < right && text != end && (code = tti_next_character(&text)) != 0) {
         const unsigned char *letter = tti_font_letter(font, code);
         if (letter != NULL)
             draw_letter(picture, font, x, y, letter, colour);
         else
             draw_missing(picture, font, x, y, colour);
+        x = sum(x, font->width);
     }
+}
+
+/* Text may be very long. What is right of the clip is not looked at. */
+static void text_until(tti_picture *picture, const tti_font *font, int x, int y,
+                       const char *text, const char *end, int colour)
+{
+    if (font->outlines != NULL)
+        draw_system_text(picture, font, x, y, text, end, colour);
+    else
+        draw_bundled_text(picture, font, x, y, text, end, colour);
 }
 
 void tti_text(tti_picture *picture, const tti_font *font, int x, int y, const char *text,
               int colour)
 {
-    int end = (picture->clip.x + picture->clip.width + picture->scale - 1) / picture->scale;
-    int32_t code;
+    text_until(picture, font, x, y, text, NULL, colour);
+}
 
-    /* Text may be very long. What is right of the clip is not looked at. */
-    while (x < end && (code = tti_next_character(&text)) != 0) {
-        draw_character(picture, font, x, y, code, colour);
-        x = sum(x, tti_letter_width(font, code));
-    }
+void tti_text_part(tti_picture *picture, const tti_font *font, int x, int y, const char *text,
+                   int bytes, int colour)
+{
+    text_until(picture, font, x, y, text, text + bytes, colour);
 }
