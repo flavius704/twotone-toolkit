@@ -79,6 +79,7 @@ static int pointer_x, pointer_y; /* pixels */
 static int keyboard_window = -1;
 static int keyboard_lost; /* since the last press */
 static struct wl_callback *keyboard_check;
+static int menu_unsent; /* the server cannot know of the menu yet */
 static int touch_window = -1;
 static int32_t touch_id;
 static uint32_t press_serial; /* of the last click or key: menus and drags need it */
@@ -508,15 +509,21 @@ static void keyboard_keymap(void *data, struct wl_keyboard *which, uint32_t form
     keymap = new_map;
 }
 
+static void dismiss_menus(void)
+{
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        if (windows[i].popup != NULL)
+            tti_window_dismissed(i);
+}
+
 static void keyboard_checked(void *data, struct wl_callback *callback, uint32_t number)
 {
     (void)data;
     (void)number;
     wl_callback_destroy(callback);
     keyboard_check = NULL;
-    for (int i = 0; i < TTI_WINDOWS_MOST && keyboard_lost; i++)
-        if (windows[i].popup != NULL)
-            tti_window_dismissed(i);
+    if (keyboard_lost)
+        dismiss_menus();
 }
 
 static const struct wl_callback_listener keyboard_check_listener = {keyboard_checked};
@@ -565,7 +572,12 @@ static void keyboard_leave(void *data, struct wl_keyboard *which, uint32_t seria
     keyboard_lost = 1;
     if (window >= 0)
         tti_keyboard_left(window);
-    check_keyboard();
+    /* Certain, so no need to ask. And it must not wait: if the user returns while
+     * the menu is open, it is too late. */
+    if (menu_unsent)
+        dismiss_menus();
+    else
+        check_keyboard();
 }
 
 static int modifier(const char *name, int value)
@@ -1064,6 +1076,7 @@ static void open_popup(int window, const tti_opening *opening)
     /* From now on the server closes the menu when the user clicks elsewhere. */
     if (seat != NULL)
         xdg_popup_grab(w->popup, seat, press_serial);
+    menu_unsent = 1;
 }
 
 static int wayland_open(int window, const tti_opening *opening)
@@ -1278,6 +1291,7 @@ static int flush(void)
         if (poll(&writable, 1, -1) < 0 && errno != EINTR)
             return -1;
     }
+    menu_unsent = 0;
     return 0;
 }
 

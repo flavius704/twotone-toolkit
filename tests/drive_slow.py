@@ -37,8 +37,9 @@ def go_on(program):
     time.sleep(0.4)
 
 
-def menus_opened(since):
-    return sum(name == "get_popup" for _, _, name, _ in traffic.messages(log, since))
+def menus(since, what):
+    return sum(name == what and (name == "get_popup" or thing.startswith("xdg_popup#"))
+               for _, thing, name, _ in traffic.messages(log, since))
 
 
 # F10 is pressed, and the user goes to another window before the menu opens. The
@@ -58,13 +59,17 @@ for way_back in ("while it is stopped", "before the menu closes", "later", "over
     focus(other)
     if way_back == "while it is stopped":
         focus(calculator)
-    if way_back == "over Help": # its menu takes the place of the first one
+    if way_back == "over Help": # its menu would take the place of the first one
         user.do("move 270 110", "move 271 110")
     go_on(calculator)
     if way_back in ("before the menu closes", "over Help"):
         focus(calculator)
-    if menus_opened(since) != (2 if way_back == "over Help" else 1):
-        sys.exit(f"{way_back}: {menus_opened(since)} menus, so this tests nothing")
+    if menus(since, "get_popup") == 0:
+        sys.exit(f"{way_back}: no menu, so this tests nothing")
+    # The user may return at any time, and then it is too late. So the menu has to
+    # be gone before the server has answered to it.
+    if way_back != "while it is stopped" and menus(since, "configure") != 0:
+        sys.exit(f"{way_back}: the menu was closed too late")
     user.do("key Escape")
     time.sleep(0.2)
     if way_back == "later":
