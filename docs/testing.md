@@ -41,5 +41,8 @@ under the sanitizers: random calls on X and Wayland (`random_program`), and
 random clicks, keys and sizes for the Calculator on both (`monkey.py`). At each
 milestone: 3600. `tools/measure.sh` prints the numbers for `measurements.md`.
 
+`tests/between.py` stands between a program and Sway and adds keyboard events that
+other servers send and Sway does not. `drive_between.py` uses it.
+
 `test_wait SECONDS` and `test_loop SECONDS` are idle for that long and count how
 often they were woken. At each milestone: 60.

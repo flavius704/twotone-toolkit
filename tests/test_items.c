@@ -50,6 +50,22 @@ static void point(int what, int item)
 static int state(int item) { return tti_input_state(tti_item_find(item)); }
 static int has_frame(int item) { return (state(item) & TTI_FOCUSED) != 0; }
 
+static void check_application_names(void)
+{
+    static const char *const wrong[] = {"", ".x", "-x", "a b", "a/b", "../x", "\xC4\x85", "a\n"};
+    char text[102];
+
+    for (int i = 0; i < 8; i++)
+        CHECK(tt_set_application(wrong[i]) == TT_ERROR_VALUE);
+    CHECK(tt_set_application(NULL) == TT_ERROR_VALUE);
+    memset(text, 'a', sizeof text);
+    text[101] = '\0';
+    CHECK(tt_set_application(text) == TT_ERROR_VALUE);
+    text[100] = '\0';
+    CHECK(tt_set_application(text) == 0);
+    CHECK(tt_set_application("org.example.Some_program-2") == 0);
+}
+
 static void check_wrong_calls(void)
 {
     char *long_text = malloc(TTI_TEXT_MOST + 2);
@@ -64,7 +80,9 @@ static void check_wrong_calls(void)
     CHECK(tt_button(1, "x") == TT_ERROR_NOT_STARTED);
     CHECK(tt_grid(1, 1) == TT_ERROR_NOT_STARTED);
     CHECK(tt_about(1, "", "", "") == TT_ERROR_NOT_STARTED);
+    CHECK(tt_set_application("x") == TT_ERROR_NOT_STARTED);
     CHECK(tt_init(TT_API_1) == 0);
+    check_application_names();
     window = tt_window("Wrong", 2);
     other = tt_window("Other", 2);
     CHECK(tt_about(window, "", "", "") == TT_ERROR_VALUE); /* not shown yet */

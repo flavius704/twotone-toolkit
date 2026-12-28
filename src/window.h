@@ -33,6 +33,10 @@ extern tti_window tti_windows[TTI_WINDOWS_MOST];
 /* The place in tti_windows for the handle of a normal window, or an error. */
 int tti_window_find(int handle);
 
+/* What tt_set_application() was told, or "". */
+enum { TTI_APPLICATION_MOST = 100 };
+extern char tti_application[TTI_APPLICATION_MOST + 1];
+
 /* Returns a place in tti_windows, or TT_ERROR_FULL. */
 int tti_window_add(int kind, int owner);
 int tti_window_open(int window, tti_rect anchor);

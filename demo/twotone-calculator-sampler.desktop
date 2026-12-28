@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TwoTone Calculator (Sampler)
+GenericName=Calculator
+Comment=A pocket calculator that shows what the TwoTone Application Toolkit can do
+Exec=twotone-calculator-sampler
+Icon=twotone-calculator-sampler
+StartupWMClass=twotone-calculator-sampler
+Terminal=false
+Categories=Utility;Calculator;

@@ -90,6 +90,13 @@ TT_PUBLIC int tt_init(int api_version); /* TT_API_1 */
 TT_PUBLIC void tt_quit(void);
 TT_PUBLIC const char *tt_error_text(int error);
 
+/* Tells the desktop which program this is. Every program should do it before its
+ * first tt_show(). The desktop looks for ID.desktop, and finds the name and the
+ * icon there. 1 to 100 letters, digits, '-', '_' and '.', and not '-' or '.'
+ * first. It counts for windows that are shown afterwards. Without it, the title
+ * of the window is used, and the desktop will hardly find an icon. */
+TT_PUBLIC int tt_set_application(const char *id);
+
 /* A new window is not visible until tt_show(). The title is UTF-8. */
 TT_PUBLIC int tt_window(const char *title, int colours);
 TT_PUBLIC int tt_show(int window);

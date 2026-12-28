@@ -45,7 +45,7 @@ user() { # server, seed
     while [ "$(date +%s)" -lt "$end" ]; do
         code=0
         sh "$root/tests/with-server.sh" "$1" python3 "$root/tests/monkey.py" \
-            $((end - $(date +%s))) $(($2 + crashes)) "$work/demo/calculator" &
+            $((end - $(date +%s))) $(($2 + crashes)) "$work/demo/twotone-calculator-sampler" &
         pids="user:$!"
         wait $! || code=$?
         [ $code = 0 ] && break

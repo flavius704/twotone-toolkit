@@ -5,6 +5,7 @@
 #include "window.h"
 
 #include <stddef.h>
+#include <string.h>
 
 const tti_carrier *tti_server;
 
@@ -25,10 +26,37 @@ int tt_init(int api_version)
     return error;
 }
 
+/* It becomes the name of a file, so only what is harmless in one. */
+static int application_acceptable(const char *id)
+{
+    if (id == NULL || id[0] == '\0' || id[0] == '.' || id[0] == '-')
+        return 0;
+    for (int i = 0; id[i] != '\0'; i++) {
+        char c = id[i];
+        if (i == TTI_APPLICATION_MOST)
+            return 0;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '.' || c == '-' || c == '_'))
+            return 0;
+    }
+    return 1;
+}
+
+int tt_set_application(const char *id)
+{
+    if (tti_server == NULL)
+        return TT_ERROR_NOT_STARTED;
+    if (!application_acceptable(id))
+        return TT_ERROR_VALUE;
+    strcpy(tti_application, id); /* the length was checked */
+    return 0;
+}
+
 void tt_quit(void)
 {
     if (tti_server == NULL)
         return;
+    tti_application[0] = '\0';
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
         if (tti_windows[i].kind != 0)
             tti_window_close(i);

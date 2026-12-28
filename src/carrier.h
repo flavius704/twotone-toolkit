@@ -19,6 +19,7 @@ typedef struct {
     int kind;
     int owner; /* of a dialog or menu, otherwise -1 */
     const char *title;
+    const char *application; /* names the program for the desktop */
     int width, height; /* logical units, like everything here */
     /* Only for a menu: the title it hangs from, in its owner. */
     tti_rect anchor;

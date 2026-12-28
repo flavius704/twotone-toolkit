@@ -70,7 +70,7 @@ static void call_something(void)
 {
     int descriptors[4];
 
-    switch (below(24)) {
+    switch (below(25)) {
     case 0: keep(tt_window(any_text(), below(20) ? 2 : any_number())); break;
     case 1: if (below(8) == 0) check(tt_close(any_handle())); break;
     case 2: check(tt_show(any_handle())); break;
@@ -96,6 +96,7 @@ static void call_something(void)
     case 20: check(tt_wake()); break;
     case 21: check(tt_unwatch(any_number())); break;
     case 22: check(tt_descriptors(descriptors, below(5))); break;
+    case 23: check(tt_set_application(any_text())); break;
     default: break;
     }
 }

@@ -1,4 +1,4 @@
-/* TwoTone Calculator: the example for programs with TT/AT in C.
+/* TwoTone Calculator (Sampler): the example for programs with TT/AT in C.
  *
  *   calculator                   opens the window
  *   calculator --test KEYS...    prints the display after these keys, one line
@@ -14,27 +14,27 @@ static const struct {
     const char *text;
     char key;         /* for the engine */
     int width;        /* in cells of the grid */
-    int keyboard[3];  /* what presses it on the keyboard */
+    int keyboard[4];  /* what presses it on the keyboard */
 } buttons[] = {
-    {"C", 'C', 1, {'c', TT_KEY_ESCAPE, TT_KEY_DELETE}},
-    {"\xE2\x86\x90", '<', 1, {TT_KEY_BACKSPACE, 0, 0}}, /* an arrow to the left */
-    {"+/-", '~', 1, {'~', 'n', 0}},
-    {"/", '/', 1, {'/', ':', 0}},
-    {"7", '7', 1, {'7', 0, 0}},
-    {"8", '8', 1, {'8', 0, 0}},
-    {"9", '9', 1, {'9', 0, 0}},
-    {"*", '*', 1, {'*', 'x', 0}},
-    {"4", '4', 1, {'4', 0, 0}},
-    {"5", '5', 1, {'5', 0, 0}},
-    {"6", '6', 1, {'6', 0, 0}},
-    {"-", '-', 1, {'-', 0, 0}},
-    {"1", '1', 1, {'1', 0, 0}},
-    {"2", '2', 1, {'2', 0, 0}},
-    {"3", '3', 1, {'3', 0, 0}},
-    {"+", '+', 1, {'+', 0, 0}},
-    {"0", '0', 2, {'0', 0, 0}},
-    {".", '.', 1, {'.', ',', 0}},
-    {"=", '=', 1, {'=', TT_KEY_ENTER, 0}},
+    {"C", 'C', 1, {'c', TT_KEY_ESCAPE, TT_KEY_DELETE, 0}},
+    {"\xE2\x86\x90", '<', 1, {TT_KEY_BACKSPACE, 0, 0, 0}}, /* an arrow to the left */
+    {"+/-", '~', 1, {'~', 'n', 0, 0}},
+    {"\xC3\xB7", '/', 1, {'/', ':', 0xF7, 0}}, /* the sign for division */
+    {"7", '7', 1, {'7', 0, 0, 0}},
+    {"8", '8', 1, {'8', 0, 0, 0}},
+    {"9", '9', 1, {'9', 0, 0, 0}},
+    {"\xC3\x97", '*', 1, {'*', 'x', 0xD7, 0}}, /* the sign for multiplication */
+    {"4", '4', 1, {'4', 0, 0, 0}},
+    {"5", '5', 1, {'5', 0, 0, 0}},
+    {"6", '6', 1, {'6', 0, 0, 0}},
+    {"-", '-', 1, {'-', 0, 0, 0}},
+    {"1", '1', 1, {'1', 0, 0, 0}},
+    {"2", '2', 1, {'2', 0, 0, 0}},
+    {"3", '3', 1, {'3', 0, 0, 0}},
+    {"+", '+', 1, {'+', 0, 0, 0}},
+    {"0", '0', 2, {'0', 0, 0, 0}},
+    {".", '.', 1, {'.', ',', 0, 0}},
+    {"=", '=', 1, {'=', TT_KEY_ENTER, 0, 0}},
 };
 
 enum { BUTTONS = sizeof buttons / sizeof *buttons };
@@ -72,11 +72,15 @@ static int checked(int result)
 /* Returns the window, or an error. */
 static int make_window(void)
 {
-    int window = checked(tt_window("Calculator", TT_COLOURS_2));
-    int file = checked(tt_menu(window, "File"));
-    int help = checked(tt_menu(window, "Help"));
+    int window;
+    int file;
+    int help;
     int grid;
 
+    checked(tt_set_application("twotone-calculator-sampler"));
+    window = checked(tt_window("TwoTone Calculator (Sampler)", TT_COLOURS_2));
+    file = checked(tt_menu(window, "File"));
+    help = checked(tt_menu(window, "Help"));
     quit_item = checked(tt_menu_item(file, "Quit"));
     checked(tt_set_key(quit_item, 'q', TT_CTRL));
     about_item = checked(tt_menu_item(help, "About Calculator"));
@@ -85,7 +89,7 @@ static int make_window(void)
     for (int i = 0; i < BUTTONS; i++) {
         items[i] = checked(tt_button(grid, buttons[i].text));
         checked(tt_set_font(items[i], "", 32));
-        for (int k = 0; k < 3 && buttons[i].keyboard[k] != 0; k++)
+        for (int k = 0; k < 4 && buttons[i].keyboard[k] != 0; k++)
             checked(tt_set_key(items[i], buttons[i].keyboard[k], 0));
         checked(tt_span(items[i], buttons[i].width, 1));
     }
@@ -111,7 +115,7 @@ static int run(void)
         if (event.item == quit_item)
             return 0;
         if (event.item == about_item)
-            tt_about(window, "TwoTone Calculator", "Version 0.1",
+            tt_about(window, "TwoTone Calculator (Sampler)", "Version 0.1",
                      "Made with the TwoTone Application Toolkit.\n"
                      "Copyright (c) 2026 Konstantinas F. Pacevi\xC4\x8Dius.\n"
                      "MIT licence.\n\n"

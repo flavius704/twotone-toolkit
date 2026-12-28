@@ -7,6 +7,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#include <dlfcn.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -255,6 +256,49 @@ static void check_dpi(const char *resource, int scale)
     tt_quit();
 }
 
+static void check_class(Window window, const char *name)
+{
+    XClassHint class = {NULL, NULL};
+
+    CHECK(window != 0 && XGetClassHint(outside, window, &class));
+    if (class.res_name != NULL)
+        CHECK(strcmp(class.res_name, name) == 0 && strcmp(class.res_class, name) == 0);
+    XFree(class.res_name);
+    XFree(class.res_class);
+}
+
+/* By the application ID a desktop finds the icon. */
+static void check_application(void)
+{
+    int window;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("No name", 2);
+    CHECK(tt_show(window) == 0);
+    CHECK(tt_about(window, "Us", "", "") > 0);
+    settle();
+    check_class(find_window("No name"), "No name");
+    check_class(find_window("About Us"), "No name");
+    CHECK(tt_set_application("some-program") == 0);
+    window = tt_window("Named", 2);
+    CHECK(tt_show(window) == 0);
+    CHECK(tt_about(window, "Them", "", "") > 0);
+    settle();
+    check_class(find_window("Named"), "some-program");
+    check_class(find_window("About Them"), "some-program");
+    tt_quit();
+}
+
+/* libX11 loads it when it takes a picture for an old cursor, see x_send(). */
+static void check_no_cursor_library(void)
+{
+    void *library = dlopen("libXcursor.so.1", RTLD_LAZY | RTLD_NOLOAD);
+
+    CHECK(library == NULL);
+    if (library != NULL)
+        dlclose(library);
+}
+
 int main(void)
 {
     setenv("TT_BACKEND", "x", 1);
@@ -273,6 +317,8 @@ int main(void)
     check_dpi("Xft.dpi:\t240\n", 3);
     check_dpi("Xft.dpi: 99999999999999999999\n", 3);
     check_dpi("Xft.dpi: nonsense\n", 1);
+    check_application();
+    check_no_cursor_library();
     XCloseDisplay(outside);
     return CHECK_RESULT();
 }

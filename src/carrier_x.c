@@ -199,7 +199,7 @@ static void describe(int window, const tti_opening *opening)
     hints.flags = InputHint | StateHint;
     hints.input = True;
     hints.initial_state = NormalState;
-    class.res_name = class.res_class = (char *)opening->title;
+    class.res_name = class.res_class = (char *)opening->application;
     /* This one also sets WM_CLIENT_MACHINE, which _NET_WM_PID needs. */
     XSetWMProperties(display, id, NULL, NULL, NULL, 0, NULL, &hints, &class);
     XSetWMProtocols(display, id, protocols, 2);
@@ -313,7 +313,9 @@ static int x_send(int window, const tti_picture *picture, tti_rect pixels)
     if (lost)
         return TT_ERROR_SERVER_LOST;
     image.width = picture->width;
-    image.height = picture->height;
+    /* One row more than there is. Otherwise libX11 takes a small picture for an
+     * old cursor and loads libXcursor. That row is never read or sent. */
+    image.height = picture->height + 1;
     image.format = XYBitmap;
     image.data = (char *)picture->bits;
     image.byte_order = LSBFirst;

@@ -80,6 +80,19 @@ static void arrange(int window)
 
 void tti_window_arrange(int window) { tti_windows[window].arrange = 1; }
 
+char tti_application[TTI_APPLICATION_MOST + 1];
+
+/* A program that gave no name goes by the title of its window. A dialog belongs
+ * to the same program. */
+static const char *application_of(int window)
+{
+    if (tti_application[0] != '\0')
+        return tti_application;
+    while (tti_windows[window].owner >= 0)
+        window = tti_windows[window].owner;
+    return tti_items[tti_windows[window].item].text;
+}
+
 int tti_window_open(int window, tti_rect anchor)
 {
     tti_window *w = &tti_windows[window];
@@ -90,6 +103,7 @@ int tti_window_open(int window, tti_rect anchor)
     opening.kind = w->kind;
     opening.owner = w->owner;
     opening.title = tti_items[w->item].text;
+    opening.application = application_of(window);
     opening.width = w->least_width;
     opening.height = w->least_height;
     opening.anchor = anchor;

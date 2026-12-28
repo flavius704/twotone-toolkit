@@ -8,7 +8,9 @@ import time
 
 from sway import Program, Screen, User, at_rest, wait_until, window, windows
 
-NAME, ABOUT = "Calculator", "About TwoTone Calculator"
+NAME = "TwoTone Calculator (Sampler)"
+ABOUT = "About " + NAME
+APPLICATION = "twotone-calculator-sampler"
 WIDTH, HEIGHT = 352, 396
 ROWS = ["C<~/", "789*", "456-", "123+", "00.="]
 user = User()
@@ -20,6 +22,7 @@ class Calculator:
         self.program = Program(sys.argv[1], TT_SCALE=str(scale))
         size = (WIDTH * scale, HEIGHT * scale)
         wait_until(lambda: window(NAME) and window(NAME)[3:5] == size, f"the size {size}")
+        assert window(NAME).application == APPLICATION, window(NAME)
         self.shows("0")
         at_rest()
 
@@ -71,6 +74,7 @@ class Calculator:
 
     def about_open(self):
         wait_until(lambda: window(ABOUT) and window(ABOUT).focused, "the About box")
+        assert window(ABOUT).application == APPLICATION, window(ABOUT)
         at_rest()
 
     def about_closed(self):

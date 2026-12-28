@@ -22,6 +22,12 @@ At least one of X and Wayland must be on.
     cmake --build build
     ctest --test-dir build
 
+To install it for yourself, with the Calculator, its icon and its entry in the menu:
+
+    cmake -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build
+    cmake --install build --prefix ~/.local
+
 The checks that run before every merge: `tools/check-all.sh`
 
 ## Where things are
@@ -30,7 +36,7 @@ The checks that run before every merge: `tools/check-all.sh`
 |---|---|
 | `include/twotone.h` | the public interface |
 | `src/` | the library |
-| `demo/` | TwoTone Calculator |
+| `demo/` | TwoTone Calculator (Sampler) and its icon, drawn by `tools/make-icon.py` |
 | `docs/` | the handoff, the rules for agents, the style reference, measurements |
 | `tasks/` | one short file per task |
 | `third_party/` | the source of the bundled font |

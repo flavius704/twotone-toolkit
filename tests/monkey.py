@@ -23,6 +23,7 @@ random.seed(seed)
 user = User()
 KEYS = ("Tab Return Escape space Left Right Up Down F10 BackSpace Delete 0 1 2 5 9 plus minus "
         "asterisk slash equal period KP_7 KP_Enter a f h q x").split()
+CALCULATOR = '[title="^TwoTone Calculator"]'
 end = time.monotonic() + seconds
 starts = actions = checked = 0
 scale = own_title = 0
@@ -158,10 +159,10 @@ def quit_with_mouse():
     """File, Quit. The window has to lie where the menu fits."""
     for command in (("fullscreen", "disable"), ("floating", "enable"),
                     ("move", "position", "200", "40")):
-        swaymsg('[title="^Calculator$"]', *command)
+        swaymsg(CALCULATOR, *command)
     wait_for_program()
     at_rest()
-    place = window("Calculator")
+    place = window("TwoTone Calculator (Sampler)")
     if place is None:
         return
     x, y = place.x + file_menu()[0], place.y + file_menu()[1]
@@ -175,7 +176,7 @@ def still_listens():
     """The real proof: the program ends when it is told to, by turns with the
     keyboard and with the mouse. Escape closes what may be open."""
     global checked, jumped, program
-    swaymsg('[title="^Calculator$"]', "focus")
+    swaymsg(CALCULATOR, "focus")
     button(False)
     user.do("key Escape", "key Escape", "key Escape")
     way = "mouse" if (checked + jumped) % 2 else "keyboard"
@@ -183,7 +184,7 @@ def still_listens():
     if way == "mouse":
         quit_with_mouse()
     else:
-        swaymsg('[title="^Calculator$"]', "focus")
+        swaymsg(CALCULATOR, "focus")
         user.do("key q ctrl")
     limit = time.monotonic() + 10
     while program.process.poll() is None and time.monotonic() < limit:

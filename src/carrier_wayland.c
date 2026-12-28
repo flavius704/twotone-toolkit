@@ -79,7 +79,8 @@ static int pointer_x, pointer_y; /* pixels */
 static int keyboard_window = -1;
 static int keyboard_lost; /* since the last press */
 static struct wl_callback *keyboard_check;
-static int menu_unsent; /* the server cannot know of the newest menu yet */
+static int menu_unsent; /* the server cannot know of any menu yet */
+static int menu_replaced; /* since the last flush we closed one that it knew */
 static int touch_window = -1;
 static int32_t touch_id;
 static uint32_t press_serial; /* of the last click or key: menus and drags need it */
@@ -572,9 +573,10 @@ static void keyboard_leave(void *data, struct wl_keyboard *which, uint32_t seria
     keyboard_lost = 1;
     if (window >= 0)
         tti_keyboard_left(window);
-    /* The server did not do this for the newest menu. And it must not wait: if
-     * the user returns while the menu is open, it is too late. One exception, see
-     * tasks/M3.md: the newest menu took the place of one that the server knew. */
+    /* The server did not do this for a menu that it does not know. And it must not
+     * wait: if the user returns while the menu is open, it is too late. But if the
+     * menu took the place of one that the server knew, the server may have moved
+     * the keyboard into that one, and then nothing is lost. */
     if (menu_unsent)
         dismiss_menus();
     else
@@ -1007,8 +1009,11 @@ static void wayland_close(int window)
 
     if (w->decoration != NULL)
         zxdg_toplevel_decoration_v1_destroy(w->decoration);
-    if (w->popup != NULL)
+    if (w->popup != NULL) {
+        if (!menu_unsent)
+            menu_replaced = 1;
         xdg_popup_destroy(w->popup);
+    }
     if (w->toplevel != NULL)
         xdg_toplevel_destroy(w->toplevel);
     if (w->xdg_surface != NULL)
@@ -1036,7 +1041,7 @@ static void open_toplevel(int window, const tti_opening *opening)
     w->toplevel = xdg_surface_get_toplevel(w->xdg_surface);
     xdg_toplevel_add_listener(w->toplevel, &toplevel_listener, w);
     xdg_toplevel_set_title(w->toplevel, opening->title);
-    xdg_toplevel_set_app_id(w->toplevel, opening->title);
+    xdg_toplevel_set_app_id(w->toplevel, opening->application);
     if (opening->owner >= 0)
         xdg_toplevel_set_parent(w->toplevel, windows[opening->owner].toplevel);
     if (decorations != NULL && (own_title == NULL || strcmp(own_title, "1") != 0)) {
@@ -1077,7 +1082,7 @@ static void open_popup(int window, const tti_opening *opening)
     /* From now on the server closes the menu when the user clicks elsewhere. */
     if (seat != NULL)
         xdg_popup_grab(w->popup, seat, press_serial);
-    menu_unsent = 1;
+    menu_unsent = !menu_replaced;
 }
 
 static int wayland_open(int window, const tti_opening *opening)
@@ -1292,7 +1297,7 @@ static int flush(void)
         if (poll(&writable, 1, -1) < 0 && errno != EINTR)
             return -1;
     }
-    menu_unsent = 0;
+    menu_unsent = menu_replaced = 0;
     return 0;
 }
 

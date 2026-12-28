@@ -120,7 +120,7 @@ class User:
         self.do(f"move {x} {y}", "down", "up")
 
 
-Window = namedtuple("Window", "title x y width height focused shell")
+Window = namedtuple("Window", "title x y width height focused shell application")
 
 
 def windows():
@@ -132,7 +132,8 @@ def windows():
             box, inside = node["rect"], node["window_rect"]
             found.append(Window(node["name"], box["x"] + inside["x"], box["y"] + inside["y"],
                                 inside["width"], inside["height"], node["focused"],
-                                node["shell"]))
+                                node["shell"], node.get("app_id") or
+                                node.get("window_properties", {}).get("class")))
         for child in node.get("nodes", []) + node.get("floating_nodes", []):
             walk(child)
 

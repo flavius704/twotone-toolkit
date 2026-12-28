@@ -21,5 +21,5 @@ echo "without font data: $((whole - font)) bytes"
 echo "lines without font data and tests:"
 (cd "$root" && cat $(ls src/*.[ch] include/*.h | grep -v font_table) | wc -l)
 echo "the Calculator in C: $(cat "$root"/demo/*.[ch] | wc -l) lines," \
-    "$(strip -o "$work/calculator" "$work/demo/calculator" && stat -c %s "$work/calculator") bytes"
-sh "$root/tests/with-server.sh" x "$work/tests/measure" "${1:-60}" "$work/demo/calculator"
+    "$(strip -o "$work/calculator" "$work/demo/twotone-calculator-sampler" && stat -c %s "$work/calculator") bytes"
+sh "$root/tests/with-server.sh" x "$work/tests/measure" "${1:-60}" "$work/demo/twotone-calculator-sampler"

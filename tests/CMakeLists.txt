@@ -38,6 +38,11 @@ if(TWOTONE_DEMO AND PYTHON3)
         $<TARGET_FILE:calculator> ${PROJECT_SOURCE_DIR}/demo/keys.txt)
 endif()
 
+if(TWOTONE_DEMO)
+    add_test(NAME install COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/check-install.sh
+        ${CMAKE_COMMAND} ${PROJECT_BINARY_DIR})
+endif()
+
 # server_test(NAME SERVER COMMAND...)
 function(server_test name server)
     add_test(NAME ${name}_${server} COMMAND ${with_server} ${server} ${ARGN})
@@ -69,7 +74,8 @@ endif()
 if(TWOTONE_X)
     list(APPEND servers x)
     twotone_program(test_x)
-    target_link_libraries(test_x PRIVATE PkgConfig::X11)
+    target_compile_definitions(test_x PRIVATE _GNU_SOURCE) # for RTLD_NOLOAD
+    target_link_libraries(test_x PRIVATE PkgConfig::X11 ${CMAKE_DL_LIBS})
     server_test(test_x x $<TARGET_FILE:test_x>)
     twotone_program(measure) # for tools/measure.sh
     target_compile_definitions(measure PRIVATE _DEFAULT_SOURCE)
@@ -99,8 +105,10 @@ if(TWOTONE_WAYLAND AND PYTHON3)
         endif()
     endforeach()
     if(TWOTONE_DEMO)
-        server_test(drive_slow wayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_slow.py
-            $<TARGET_FILE:calculator>)
+        foreach(name drive_slow drive_between)
+            server_test(${name} wayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/${name}.py
+                $<TARGET_FILE:calculator>)
+        endforeach()
     endif()
     if(TWOTONE_X AND TWOTONE_DEMO)
         server_test(lose_server_idle x ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py idle
