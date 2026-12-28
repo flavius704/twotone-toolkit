@@ -1,7 +1,9 @@
 """Drives a program in the headless Sway that with-server.sh started: finds its
 windows, moves the pointer, presses keys, and takes pictures of the screen."""
+import atexit
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -62,10 +64,33 @@ class Screen:
             file.write(b"P6 %d %d 255\n" % (self.width, self.height) + self.pixels)
 
 
+started = []
+
+
+def end_all():
+    """No program may outlive its test. Most end by themselves when the server
+    goes, but not one that hangs."""
+    for process in started:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
+def stopped(*_):
+    end_all()
+    os._exit(1) # at once: nobody waits for a result any more
+
+
+atexit.register(end_all)
+for number in (signal.SIGTERM, signal.SIGHUP):
+    signal.signal(number, stopped)
+
+
 class User:
     def __init__(self):
         self.process = subprocess.Popen([INJECT], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, text=True)
+        started.append(self.process)
         assert self.process.stdout.readline() == "ok\n"
 
     def do(self, *lines):
@@ -107,6 +132,7 @@ class Program:
     def __init__(self, *command, **environment):
         self.process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True,
                                         env=dict(os.environ, **environment))
+        started.append(self.process)
         os.set_blocking(self.process.stdout.fileno(), False)
         self.output = ""
 

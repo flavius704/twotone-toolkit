@@ -88,6 +88,11 @@ if(TWOTONE_WAYLAND AND PYTHON3)
         server_test(drive_window ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_window.py
             $<TARGET_FILE:window_program>)
         if(TWOTONE_DEMO)
+            foreach(situation idle menu)
+                server_test(lose_server_${situation} ${server} ${PYTHON3}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py ${situation}
+                    $<TARGET_FILE:calculator>)
+            endforeach()
             server_test(drive_calculator ${server} ${PYTHON3}
                 ${CMAKE_CURRENT_SOURCE_DIR}/drive_calculator.py $<TARGET_FILE:calculator>
                 $<TARGET_FILE:draw_display>)
@@ -95,6 +100,10 @@ if(TWOTONE_WAYLAND AND PYTHON3)
     endforeach()
     if(TWOTONE_DEMO)
         server_test(drive_slow wayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_slow.py
+            $<TARGET_FILE:calculator>)
+    endif()
+    if(TWOTONE_X AND TWOTONE_DEMO)
+        server_test(lose_server_idle x ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py idle
             $<TARGET_FILE:calculator>)
     endif()
     if(TWOTONE_X)

@@ -13,7 +13,23 @@ kind=$1
 shift
 work=$(mktemp -d "${TMPDIR:-/tmp}/twotone.XXXXXX")
 server=
+command=
+watcher=
+gone() { # process number, seconds: waits, and returns 1 if it is still there
+    tries=$(($2 * 20))
+    while kill -0 "$1" 2> /dev/null; do
+        tries=$((tries - 1))
+        [ $tries -gt 0 ] || return 1
+        sleep 0.05
+    done
+}
 finish() {
+    trap '' INT TERM HUP
+    # Still running only if we were stopped. It has to end its own programs.
+    if [ -n "$command" ] && kill "$command" 2> /dev/null; then
+        gone "$command" 5 || kill -KILL "$command" 2> /dev/null || true
+    fi
+    [ -z "$watcher" ] || kill "$watcher" 2> /dev/null || true
     if [ -n "$server" ]; then
         kill "$server" 2> /dev/null || true
         wait "$server" 2> /dev/null || true
@@ -21,7 +37,7 @@ finish() {
     rm -rf "$work"
 }
 trap finish EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' INT TERM HUP
 
 wait_for() { # file
     tries=0
@@ -74,5 +90,13 @@ END
 fi
 export TEST_SERVER="$server"
 result=0
-"$@" || result=$?
+# In the background, because the shell handles a signal only when it does not
+# wait for a command in the foreground.
+"$@" <&0 &
+command=$!
+# If whoever started us is killed, nobody tells us.
+while kill -0 "$PPID" 2> /dev/null; do sleep 1; done > /dev/null 2>&1 && kill $$ &
+watcher=$!
+wait "$command" || result=$?
+command=
 exit $result

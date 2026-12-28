@@ -21,6 +21,13 @@ UBSAN_OPTIONS=exitcode=86
 export TEST_INJECT KEEP_LOGS ASAN_OPTIONS UBSAN_OPTIONS
 
 pids=""
+stop_all() {
+    trap '' INT TERM HUP
+    for each in $pids; do kill "${each#*:}" 2> /dev/null || true; done
+    wait
+    exit 1
+}
+trap stop_all INT TERM HUP
 run() { # name, server, command...
     name=$1
     shift
@@ -31,12 +38,15 @@ run calls-x x "$work/tests/random_program" "$seed" "$seconds"
 run calls-wayland wayland "$work/tests/random_program" "$((seed + 1))" "$seconds"
 # If Sway itself crashes, that must be said, and the time still has to be used up.
 user() { # server, seed
+    pids=""
     end=$(($(date +%s) + seconds))
     crashes=0
     while [ "$(date +%s)" -lt "$end" ]; do
         code=0
         sh "$root/tests/with-server.sh" "$1" python3 "$root/tests/monkey.py" \
-            $((end - $(date +%s))) $(($2 + crashes)) "$work/demo/calculator" || code=$?
+            $((end - $(date +%s))) $(($2 + crashes)) "$work/demo/calculator" &
+        pids="user:$!"
+        wait $! || code=$?
         [ $code = 0 ] && break
         [ $code = 76 ] || return 1
         crashes=$((crashes + 1))
