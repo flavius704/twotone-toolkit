@@ -7,7 +7,8 @@
 # No single test sees everything, so there are three:
 # - The words in the sources. Atomics and inline assembler often leave no trace
 #   in an object file.
-# - The compiler: on x86-64 it refuses most floating point, but not all.
+# - The compiler: on x86-64 it refuses most floating point, but not all. It also
+#   warns about numbers like 1.5, which it may work out itself.
 # - The object files, on x86-64 and i386: instead of refusing, the compiler can
 #   quietly call helper functions, and those have names.
 set -eu
@@ -19,18 +20,24 @@ extra=${1:-}
 result=0
 
 build() { # directory, compiler flags
-    cmake -S "$root" -B "$work/$1" -DCMAKE_C_COMPILER=gcc -DCMAKE_C_FLAGS="$2" \
+    cmake -S "$root" -B "$work/$1" -DCMAKE_C_COMPILER=gcc -DCMAKE_C_FLAGS="$2 -Wunsuffixed-float-constants" \
         -DTWOTONE_TESTS=OFF -DTWOTONE_TRUETYPE=OFF -DTWOTONE_EXTRA_SOURCE="$extra" \
         > "$work/$1.log" 2>&1 &&
     cmake --build "$work/$1" --target twotone_objects >> "$work/$1.log" 2>&1
 }
 
-words='float|double|_Complex|asm|__asm|__asm__|_Atomic'
+words='float|double|_Complex|_Float[0-9]+x?|__float(80|128)|_Decimal[0-9]+'
+words="$words|asm|__asm|__asm__|_Atomic"
 parts='math\.h|stdatomic|__atomic_|__sync_|__builtin_ia32|([a-z]mm|x86)intrin\.h|arm_neon\.h'
-formats='%[-+ #0-9.*]*L?[aAeEfFgG]'
-# shellcheck disable=SC2086
-found=$(grep -nwE "$words" "$root"/src/*.[ch] "$root"/include/*.h $extra || true
-    grep -nE "$parts|$formats" "$root"/src/*.[ch] "$root"/include/*.h $extra || true)
+formats='"[^"]*%[-+#0-9.*]*L?[aAeEfFgG]' # %f and so on, inside a text
+
+# grep ends with 1 if it found nothing, and with 2 if it could not read a file.
+# A file that was not read is not clean.
+search() {
+    grep -n "$@" "$root"/src/*.[ch] "$root"/include/*.h ${extra:+"$extra"} && return
+    [ $? = 1 ] || echo "(a file could not be read)"
+}
+found=$(search -wE "$words" 2>&1; search -E "$parts|$formats" 2>&1)
 if [ -n "$found" ]; then
     echo "$found"
     echo "sources: the lines above use something that is not allowed"
@@ -45,7 +52,7 @@ check_helpers() { # directory
     objects=$(find "$work/$1" -name '*.o')
     [ -n "$objects" ] || { echo "$1: no object files found"; result=1; return; }
     # shellcheck disable=SC2086
-    if nm -A -u $objects | grep -E ' __[a-z]+[sdxt]f[a-z]*[0-9]?$| __(atomic|sync)_'; then
+    if nm -A -u $objects | grep -E ' __[a-z]+[sdxt]f[a-z]*[0-9]?$| __(atomic|sync|bid|dpd)_'; then
         echo "$1: the calls above are floating point or atomic helpers"
         result=1
     else

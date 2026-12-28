@@ -128,6 +128,7 @@ if wait $planted_atomic; then
     echo "The planted atomic was not noticed"
     exit 1
 fi
-grep -m1 -E 'planted_atomic\.c:[0-9]+:.*__atomic_store_n' "$work/planted-atomic.log"
+grep -m1 -E 'planted_atomic\.c:[0-9]+:.*__atomic_store_n' "$work/planted-atomic.log" ||
+    { cat "$work/planted-atomic.log"; echo "Missing: __atomic_store_n"; exit 1; }
 
 say "All checks passed"
