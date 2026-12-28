@@ -1,0 +1,53 @@
+/* The drawing core: draws into plain memory, knows no display server.
+ *
+ * All coordinates are logical units; the picture multiplies them by its scale.
+ * Whatever the numbers, nothing is ever written outside the clip. */
+#ifndef TTI_PICTURE_H
+#define TTI_PICTURE_H
+
+#include "font.h"
+
+typedef struct {
+    int x, y, width, height;
+} tti_rect;
+
+typedef struct {
+    int width, height; /* in pixels */
+    int scale;         /* pixels per logical unit: 1, 2 or 3 */
+    int stride;        /* bytes per row */
+    tti_rect clip;     /* in pixels, always inside the picture */
+    /* One bit per pixel, 1 is ink. The leftmost pixel is the lowest bit. */
+    unsigned char *bits;
+} tti_picture;
+
+enum { TTI_PICTURE_SIDE_MOST = 32767 }; /* X cannot do more */
+
+tti_rect tti_rect_common(tti_rect a, tti_rect b);
+tti_rect tti_rect_around(tti_rect a, tti_rect b);
+tti_rect tti_rect_grown(tti_rect rect, int by);
+int tti_rect_contains(tti_rect rect, int x, int y);
+
+/* A resized picture is empty paper. Returns 0 or TT_ERROR_...; after an error
+ * the picture is unchanged. Start with a structure of zeros. */
+int tti_picture_resize(tti_picture *picture, int width, int height, int scale);
+void tti_picture_free(tti_picture *picture);
+
+/* Pixels that a logical rectangle covers, cut to the picture. */
+tti_rect tti_picture_pixels(const tti_picture *picture, tti_rect rect);
+void tti_picture_clip(tti_picture *picture, tti_rect rect);
+void tti_picture_clip_all(tti_picture *picture);
+
+void tti_fill(tti_picture *picture, tti_rect rect, int colour);
+void tti_frame(tti_picture *picture, tti_rect rect, int thickness, int colour);
+/* insets says how many units are missing at both ends of the first rows, and
+ * in reverse order of the last ones. */
+void tti_fill_round(tti_picture *picture, tti_rect rect, const int *insets, int rows, int colour);
+void tti_checker(tti_picture *picture, tti_rect rect, int square);
+/* A dotted line along the inside of rect. round moves the corner dots in. */
+void tti_dotted_frame(tti_picture *picture, tti_rect rect, int round);
+
+/* Returns the x after the last letter. */
+int tti_text(tti_picture *picture, const tti_font *font, int x, int y, const char *text,
+             int colour);
+
+#endif

@@ -26,7 +26,11 @@ find_package(PkgConfig REQUIRED)
 
 set(sources
     src/twotone.c
-    src/carrier_choice.c)
+    src/carrier_choice.c
+    src/font.c
+    src/font_table.c
+    src/picture.c
+    src/paint.c)
 set(definitions _POSIX_C_SOURCE=200809L)
 set(private_packages "")
 

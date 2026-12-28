@@ -11,6 +11,8 @@ Everything in this repository or in our binaries that somebody else made.
   and `OFL.TXT` in `third_party/terminus-font/`, unchanged from the release
   archive `terminus-font-4.49.1.tar.gz`. The scripts of that archive are under
   another licence (GPL) and are not included or used.
+- `ll2.diff` in the same directory is the font's own variant of the small l,
+  cut down to these three files. The conversion applies it.
 - In our binaries: `tools/convert-font.py`, which is our own, converts these
   files to a table in C. The table is a modified version in the sense of the
   licence. It is named "TwoTone Screen" and stays under the SIL Open Font
