@@ -62,6 +62,12 @@ for name in $builds; do
     printf '%-18s %s\n' "$name" "$(grep 'tests passed' "$work/$name.log" | tail -1)"
 done
 
+# Without fasm CMake leaves it out, and all its tests with it.
+if [ ! -x "$work/gcc-both/demo/calculator-fasm" ]; then
+    echo "The Calculator in fasm was not built. Is fasm in the PATH?"
+    exit 1
+fi
+
 # After the builds, so that the machine is not overloaded: some of these tests
 # measure how often a program wakes up. clang gets no round of its own; what
 # differs between compilers is tested above.

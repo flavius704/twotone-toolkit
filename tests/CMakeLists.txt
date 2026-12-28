@@ -33,9 +33,26 @@ add_test(NAME exported_names
 set(with_server sh ${CMAKE_CURRENT_SOURCE_DIR}/with-server.sh)
 find_program(PYTHON3 python3)
 
-if(TWOTONE_DEMO AND PYTHON3)
-    add_test(NAME calculator COMMAND ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/check_calculator.py
-        $<TARGET_FILE:calculator> ${PROJECT_SOURCE_DIR}/demo/keys.txt)
+# Both versions of the Calculator, or the one there is, have to pass the same.
+set(calculators "")
+if(TWOTONE_DEMO)
+    set(calculators calculator)
+    if(TARGET calculator-fasm)
+        list(APPEND calculators calculator-fasm)
+    endif()
+endif()
+
+if(PYTHON3)
+    foreach(calculator ${calculators})
+        add_test(NAME ${calculator} COMMAND ${PYTHON3}
+            ${CMAKE_CURRENT_SOURCE_DIR}/check_calculator.py $<TARGET_FILE:${calculator}>
+            ${PROJECT_SOURCE_DIR}/demo/keys.txt)
+    endforeach()
+    if(TARGET calculator-fasm)
+        add_test(NAME compare_calculators COMMAND ${PYTHON3}
+            ${CMAKE_CURRENT_SOURCE_DIR}/compare_calculators.py $<TARGET_FILE:calculator>
+            $<TARGET_FILE:calculator-fasm> 10000)
+    endif()
 endif()
 
 if(TWOTONE_DEMO)
@@ -93,15 +110,19 @@ if(TWOTONE_WAYLAND AND PYTHON3)
     foreach(server ${drivable})
         server_test(drive_window ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_window.py
             $<TARGET_FILE:window_program>)
-        if(TWOTONE_DEMO)
+        foreach(calculator ${calculators})
             foreach(situation idle menu)
-                server_test(lose_server_${situation} ${server} ${PYTHON3}
+                server_test(lose_server_${situation}_${calculator} ${server} ${PYTHON3}
                     ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py ${situation}
-                    $<TARGET_FILE:calculator>)
+                    $<TARGET_FILE:${calculator}>)
             endforeach()
-            server_test(drive_calculator ${server} ${PYTHON3}
-                ${CMAKE_CURRENT_SOURCE_DIR}/drive_calculator.py $<TARGET_FILE:calculator>
+            server_test(drive_${calculator} ${server} ${PYTHON3}
+                ${CMAKE_CURRENT_SOURCE_DIR}/drive_calculator.py $<TARGET_FILE:${calculator}>
                 $<TARGET_FILE:draw_display>)
+        endforeach()
+        if(TARGET calculator-fasm)
+            server_test(same_look ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/same_look.py
+                $<TARGET_FILE:calculator> $<TARGET_FILE:calculator-fasm>)
         endif()
     endforeach()
     if(TWOTONE_DEMO)
@@ -110,9 +131,11 @@ if(TWOTONE_WAYLAND AND PYTHON3)
                 $<TARGET_FILE:calculator>)
         endforeach()
     endif()
-    if(TWOTONE_X AND TWOTONE_DEMO)
-        server_test(lose_server_idle x ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py idle
-            $<TARGET_FILE:calculator>)
+    if(TWOTONE_X)
+        foreach(calculator ${calculators})
+            server_test(lose_server_idle_${calculator} x ${PYTHON3}
+                ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py idle $<TARGET_FILE:${calculator}>)
+        endforeach()
     endif()
     if(TWOTONE_X)
         server_test(drive_choice xwayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_choice.py

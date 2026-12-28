@@ -1,7 +1,7 @@
 # Testing
 
 `tools/check-all.sh` runs everything that has to pass before a merge. It needs
-gcc, clang, Python 3, Xvfb and Sway, and for pictures of the screen `grim`.
+gcc, clang, fasm, Python 3, Xvfb and Sway, and for pictures of the screen `grim`.
 
 `ctest --test-dir build` runs the tests of one build. Tests whose server is not
 installed are reported as skipped. `check-all.sh` does not accept that.
@@ -33,6 +33,10 @@ GNOME. This variable is only for tests.
 then compares COUNT random key sequences with a second calculator in Python that
 uses exact fractions. `tests/drive_calculator.py` uses the window with the mouse
 alone and with the keyboard alone, and looks at the pixels of the display.
+
+There are two versions, in C and in fasm, and both have to pass all of this. In
+addition, `tests/compare_calculators.py` gives both the same random keys, and
+`tests/same_look.py` uses both in the same way and compares the whole screen.
 
 ## Longer runs
 

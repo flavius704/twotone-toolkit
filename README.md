@@ -18,6 +18,13 @@ Needed: a C99 compiler, CMake 3.16 or newer, and
 
 At least one of X and Wayland must be on.
 
+With [fasm](https://flatassembler.net/) in the `PATH` (`fasm.x64` or `fasm`, tried with
+1.73.32), the Calculator is also built from assembler, as `demo/calculator-fasm`. That
+is only for x86-64. Where fasm does not run, assemble on Linux and link there:
+
+    fasm demo/calculator.asm calculator.o
+    cc -o calculator-fasm calculator.o -ltwotone
+
     cmake -B build
     cmake --build build
     ctest --test-dir build
