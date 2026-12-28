@@ -1,0 +1,47 @@
+/* Windows: their pictures, what changed in them, and sending it. */
+#ifndef TTI_WINDOW_H
+#define TTI_WINDOW_H
+
+#include "carrier.h"
+#include "picture.h"
+
+typedef struct {
+    int kind;  /* TTI_NORMAL...; 0: this place is free */
+    int item;  /* place in tti_items; of a menu, the menu */
+    int owner; /* place in tti_windows, or -1 */
+    int open;  /* the server knows it */
+    int own_title;
+
+    tti_picture picture;
+    int width, height;             /* logical units, as seen */
+    int least_width, least_height; /* logical units */
+    int wanted_width, wanted_height, wanted_scale; /* the server's last word, pixels */
+
+    tti_rect changed; /* to be drawn, logical units */
+    tti_rect unsent;  /* drawn but not sent, pixels */
+    int seen;         /* the server has asked for a picture */
+    int blocked;      /* the server is not ready for the next one */
+} tti_window;
+
+extern tti_window tti_windows[TTI_WINDOWS_MOST];
+
+/* Returns a place in tti_windows, or TT_ERROR_FULL. */
+int tti_window_add(int kind, int owner);
+int tti_window_open(int window, tti_rect anchor);
+/* Closes it and the windows it owns, and forgets their items and events. */
+void tti_window_close(int window);
+
+void tti_window_changed(int window, tti_rect rect);
+void tti_window_changed_all(int window);
+/* Something changed that decides about sizes. */
+void tti_window_arrange(int window);
+
+/* The part inside our own title bar and frame, if there are any. */
+tti_rect tti_window_inside(const tti_window *window);
+
+/* Draws and sends everything that changed. 0, or an error. */
+int tti_windows_update(void);
+/* Would tti_windows_update() do something? */
+int tti_windows_waiting(void);
+
+#endif

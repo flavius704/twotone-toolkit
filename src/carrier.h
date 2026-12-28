@@ -1,13 +1,56 @@
 /* What the rest of the library knows about a display server.
- * All X code is in carrier_x.c, all Wayland code in carrier_wayland.c. */
+ *
+ * A carrier opens windows, delivers events and carries changed rectangles.
+ * Nothing else. All X code is in carrier_x.c, all Wayland code in
+ * carrier_wayland.c. A window is named by its place in tti_windows. */
 #ifndef TTI_CARRIER_H
 #define TTI_CARRIER_H
+
+#include "picture.h"
+
+#include <stdint.h>
+
+enum { TTI_WINDOWS_MOST = 64 };
+
+/* Kinds of windows. */
+enum { TTI_NORMAL = 1, TTI_DIALOG = 2, TTI_MENU = 3 };
+
+typedef struct {
+    int kind;
+    int owner; /* of a dialog or menu, otherwise -1 */
+    const char *title;
+    int width, height; /* logical units, like everything here */
+    /* Only for a menu: the title it hangs from, in its owner. */
+    tti_rect anchor;
+} tti_opening;
 
 typedef struct {
     const char *name;
     int (*connect)(void); /* 0, or an error */
     void (*disconnect)(void);
+    int (*descriptor)(void);
+
+    /* 0, or an error. The carrier reports the size with tti_window_resized(),
+     * which may be another one than was asked for. */
+    int (*open)(int window, const tti_opening *opening);
+    void (*close)(int window);
+    void (*set_title)(int window, const char *title);
+    /* The least size. A window that is smaller grows, if the server lets it. */
+    void (*set_least)(int window, int width, int height);
+
+    /* Carries a rectangle of pixels to the server. Returns 1, or 0 if the
+     * server is not ready: then the carrier calls tti_window_ready() later. */
+    int (*send)(int window, const tti_picture *picture, tti_rect pixels);
+
+    /* Sends everything that waits, then handles every event that is there.
+     * Never waits for an event. 0, or an error. */
+    int (*receive)(void);
+
+    /* The user drags our own title bar, or an edge (TTI_LEFT + TTI_TOP...). */
+    void (*drag)(int window, int edges);
 } tti_carrier;
+
+enum { TTI_LEFT = 1, TTI_RIGHT = 2, TTI_TOP = 4, TTI_BOTTOM = 8 };
 
 #ifdef TWOTONE_X
 extern const tti_carrier tti_carrier_x;
@@ -18,5 +61,32 @@ extern const tti_carrier tti_carrier_wayland;
 
 /* Connects to a server and returns its carrier, or NULL and an error. */
 const tti_carrier *tti_choose_carrier(int *error);
+
+/* TT_SCALE, or 0 if it is not set or makes no sense. */
+int tti_forced_scale(void);
+
+/* A key from an X keysym number, or 0. xkbcommon uses the same numbers. */
+int tti_key_from_keysym(uint32_t keysym);
+
+/* The carrier reports what happened by calling these. Positions and sizes are
+ * in pixels here. */
+
+void tti_window_resized(int window, int width, int height, int scale);
+void tti_window_exposed(int window, tti_rect pixels); /* the server lost this part */
+void tti_window_ready(int window);
+/* The server draws no title bar for this window. */
+void tti_window_own_title(int window, int on);
+void tti_window_close_wanted(int window);
+void tti_window_dismissed(int window); /* a menu was closed by the server */
+
+enum { TTI_MOVE = 1, TTI_PRESS = 2, TTI_RELEASE = 3, TTI_LEAVE = 4 };
+void tti_pointer(int window, int what, int x, int y);
+
+/* The left Alt key alone, which opens the menus. Not for programs. */
+enum { TTI_KEY_ALT = 0x110201 };
+
+/* code is the number of the key on the keyboard. Repeats are not reported. */
+void tti_key(int window, int down, int code, int key, int modifiers);
+void tti_keyboard_left(int window);
 
 #endif

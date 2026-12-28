@@ -25,6 +25,65 @@ Everything in this repository or in our binaries that somebody else made.
 - Licence: SIL Open Font License 1.1, full text in
   [third_party/terminus-font/OFL.TXT](third_party/terminus-font/OFL.TXT).
 
+## Wayland protocol descriptions
+
+Four descriptions of protocols, in XML. `wayland-scanner` turns them into C code
+while building. All four have the same licence (MIT), printed below.
+
+**In our binaries, when `TWOTONE_WAYLAND` is on.** The XML files are not in this
+repository; they come from the `wayland-protocols` package of the system,
+https://gitlab.freedesktop.org/wayland/wayland-protocols
+
+- `xdg-shell.xml`: windows and menus.
+
+  > Copyright © 2008-2013 Kristian Høgsberg  
+  > Copyright © 2013      Rafael Antognolli  
+  > Copyright © 2013      Jasper St. Pierre  
+  > Copyright © 2010-2013 Intel Corporation  
+  > Copyright © 2015-2017 Samsung Electronics Co., Ltd  
+  > Copyright © 2015-2017 Red Hat Inc.
+
+- `xdg-decoration-unstable-v1.xml`: who draws the title bar.
+
+  > Copyright © 2018 Simon Ser
+
+**In the repository, for tests only.** Not in the library.
+
+- `tests/protocols/virtual-keyboard-unstable-v1.xml`, unchanged, from wlroots,
+  https://gitlab.freedesktop.org/wlroots/wlroots
+
+  > Copyright © 2008-2011  Kristian Høgsberg  
+  > Copyright © 2010-2013  Intel Corporation  
+  > Copyright © 2012-2013  Collabora, Ltd.  
+  > Copyright © 2018       Purism SPC
+
+- `tests/protocols/wlr-virtual-pointer-unstable-v1.xml`, unchanged, from
+  https://gitlab.freedesktop.org/wlroots/wlr-protocols
+
+  > Copyright © 2019 Josef Gajdusek
+
+The licence of all four:
+
+> Permission is hereby granted, free of charge, to any person obtaining a
+> copy of this software and associated documentation files (the "Software"),
+> to deal in the Software without restriction, including without limitation
+> the rights to use, copy, modify, merge, publish, distribute, sublicense,
+> and/or sell copies of the Software, and to permit persons to whom the
+> Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice (including the next
+> paragraph) shall be included in all copies or substantial portions of the
+> Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+> THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+> FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+> DEALINGS IN THE SOFTWARE.
+>
+
 # Used but not included
 
 We only link to these. No part of them is in this repository or in a normal

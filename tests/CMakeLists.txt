@@ -17,3 +17,61 @@ twotone_test(test_look ${CMAKE_CURRENT_SOURCE_DIR}/pictures ${CMAKE_CURRENT_BINA
 
 add_test(NAME exported_names
     COMMAND sh ${PROJECT_SOURCE_DIR}/tools/check-exports.sh $<TARGET_FILE:twotone>)
+
+# Tests that need a display server. with-server.sh starts one for each test.
+# A test whose server is not installed is skipped.
+set(with_server sh ${CMAKE_CURRENT_SOURCE_DIR}/with-server.sh)
+find_program(PYTHON3 python3)
+
+function(twotone_program name)
+    add_executable(${name} ${name}.c)
+    target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L)
+    target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_link_libraries(${name} PRIVATE twotone_static)
+endfunction()
+
+# server_test(NAME SERVER COMMAND...)
+function(server_test name server)
+    add_test(NAME ${name}_${server} COMMAND ${with_server} ${server} ${ARGN})
+    set_tests_properties(${name}_${server} PROPERTIES LABELS server SKIP_RETURN_CODE 77 TIMEOUT 120
+        ENVIRONMENT "TEST_INJECT=$<$<TARGET_EXISTS:inject>:$<TARGET_FILE:inject>>")
+endfunction()
+
+twotone_program(test_wait)
+twotone_program(test_loop)
+twotone_program(test_lost)
+twotone_program(window_program)
+
+if(TWOTONE_WAYLAND)
+    set(servers wayland)
+    # Plays the user in Sway.
+    wayland_protocol(virtual-pointer
+        ${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-virtual-pointer-unstable-v1.xml)
+    wayland_protocol(virtual-keyboard
+        ${CMAKE_CURRENT_SOURCE_DIR}/protocols/virtual-keyboard-unstable-v1.xml)
+    twotone_program(inject)
+    target_sources(inject PRIVATE ${virtual-pointer_files} ${virtual-keyboard_files})
+    target_include_directories(inject PRIVATE ${CMAKE_BINARY_DIR}/protocols)
+endif()
+if(TWOTONE_X)
+    list(APPEND servers x)
+    twotone_program(test_x)
+    target_link_libraries(test_x PRIVATE PkgConfig::X11)
+    server_test(test_x x $<TARGET_FILE:test_x>)
+endif()
+foreach(server ${servers})
+    foreach(name test_wait test_loop test_lost)
+        server_test(${name} ${server} $<TARGET_FILE:${name}>)
+    endforeach()
+endforeach()
+if(TWOTONE_WAYLAND AND PYTHON3)
+    list(TRANSFORM servers REPLACE "^x$" "xwayland" OUTPUT_VARIABLE drivable)
+    foreach(server ${drivable})
+        server_test(drive_window ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_window.py
+            $<TARGET_FILE:window_program>)
+    endforeach()
+    if(TWOTONE_X)
+        server_test(drive_choice xwayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_choice.py
+            $<TARGET_FILE:window_program>)
+    endif()
+endif()

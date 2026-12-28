@@ -1,0 +1,118 @@
+#include "item.h"
+#include "twotone.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+/* A handle is generation * 65536 + place + 1, and always positive. */
+enum { PLACES_MOST = 65535, GENERATION_MOST = 32767 };
+
+tti_item *tti_items;
+int tti_item_count;
+
+int tti_text_acceptable(const char *text, int most)
+{
+    int length = 0;
+
+    if (text == NULL)
+        return 0;
+    while (text[length] != '\0')
+        if (++length > most)
+            return 0;
+    return 1;
+}
+
+char *tti_text_copy(const char *text)
+{
+    size_t size = strlen(text) + 1;
+    char *copy = malloc(size);
+
+    if (copy != NULL)
+        memcpy(copy, text, size);
+    return copy;
+}
+
+static int free_place(void)
+{
+    tti_item *larger;
+    int count;
+    int first_new;
+
+    /* A place that was used too often stays empty for ever. Otherwise a very
+     * old handle could become valid again. */
+    for (int i = 0; i < tti_item_count; i++)
+        if (tti_items[i].kind == 0 && tti_items[i].generation < GENERATION_MOST)
+            return i;
+    if (tti_item_count == PLACES_MOST)
+        return TT_ERROR_FULL;
+    count = tti_item_count == 0 ? 32 : tti_item_count * 2;
+    if (count > PLACES_MOST)
+        count = PLACES_MOST;
+    larger = realloc(tti_items, (size_t)count * sizeof *larger);
+    if (larger == NULL)
+        return TT_ERROR_MEMORY;
+    memset(larger + tti_item_count, 0, (size_t)(count - tti_item_count) * sizeof *larger);
+    tti_items = larger;
+    first_new = tti_item_count;
+    tti_item_count = count;
+    return first_new;
+}
+
+int tti_item_add(int kind, int window, const char *text)
+{
+    int place = free_place();
+    int generation;
+    char *copy;
+
+    if (place < 0)
+        return place;
+    copy = tti_text_copy(text);
+    if (copy == NULL)
+        return TT_ERROR_MEMORY;
+    generation = tti_items[place].generation;
+    memset(&tti_items[place], 0, sizeof tti_items[place]);
+    tti_items[place].generation = generation;
+    tti_items[place].kind = kind;
+    tti_items[place].window = window;
+    tti_items[place].text = copy;
+    return place;
+}
+
+static void forget(tti_item *item)
+{
+    free(item->text);
+    item->text = NULL;
+    item->kind = 0;
+    item->generation++;
+}
+
+void tti_items_forget(int window)
+{
+    for (int i = 0; i < tti_item_count; i++)
+        if (tti_items[i].kind != 0 && tti_items[i].window == window)
+            forget(&tti_items[i]);
+}
+
+/* The table itself stays, so that handles from before tt_quit() are still
+ * noticed after the next tt_init(). */
+void tti_items_forget_all(void)
+{
+    for (int i = 0; i < tti_item_count; i++)
+        if (tti_items[i].kind != 0)
+            forget(&tti_items[i]);
+}
+
+int tti_item_handle(int item)
+{
+    return tti_items[item].generation * 65536 + item + 1;
+}
+
+int tti_item_find(int handle)
+{
+    int item = handle % 65536 - 1;
+
+    if (handle <= 0 || item < 0 || item >= tti_item_count || tti_items[item].kind == 0 ||
+        tti_items[item].generation != handle / 65536)
+        return TT_ERROR_HANDLE;
+    return item;
+}

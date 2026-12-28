@@ -1,4 +1,5 @@
-/* Which server to use: HANDOFF section 4, "Choosing at start". */
+/* Which server to use: HANDOFF section 4, "Choosing at start". And what both
+ * carriers share. */
 #include "carrier.h"
 #include "twotone.h"
 
@@ -42,4 +43,49 @@ const tti_carrier *tti_choose_carrier(int *error)
             return carriers[i];
     }
     return NULL;
+}
+
+int tti_forced_scale(void)
+{
+    const char *text = getenv("TT_SCALE");
+
+    if (text == NULL || text[0] < '1' || text[0] > '3' || text[1] != '\0')
+        return 0;
+    return text[0] - '0';
+}
+
+/* The numbers are from the X protocol, appendix A, "Keysym Encoding". */
+int tti_key_from_keysym(uint32_t keysym)
+{
+    static const struct {
+        uint32_t keysym;
+        int key;
+    } keys[] = {
+        {0xFF08, TT_KEY_BACKSPACE}, {0xFF09, TT_KEY_TAB}, {0xFE20, TT_KEY_TAB},
+        {0xFF0D, TT_KEY_ENTER}, {0xFF8D, TT_KEY_ENTER}, {0xFF1B, TT_KEY_ESCAPE},
+        {0xFFFF, TT_KEY_DELETE}, {0xFF9F, TT_KEY_DELETE},
+        {0xFF51, TT_KEY_LEFT}, {0xFF96, TT_KEY_LEFT},
+        {0xFF52, TT_KEY_UP}, {0xFF97, TT_KEY_UP},
+        {0xFF53, TT_KEY_RIGHT}, {0xFF98, TT_KEY_RIGHT},
+        {0xFF54, TT_KEY_DOWN}, {0xFF99, TT_KEY_DOWN},
+        {0xFF50, TT_KEY_HOME}, {0xFF95, TT_KEY_HOME},
+        {0xFF57, TT_KEY_END}, {0xFF9C, TT_KEY_END},
+        {0xFF55, TT_KEY_PAGE_UP}, {0xFF9A, TT_KEY_PAGE_UP},
+        {0xFF56, TT_KEY_PAGE_DOWN}, {0xFF9B, TT_KEY_PAGE_DOWN},
+        {0xFF63, TT_KEY_INSERT}, {0xFF9E, TT_KEY_INSERT},
+        {0xFFBD, '='},
+    };
+
+    if ((keysym >= 0x20 && keysym <= 0x7E) || (keysym >= 0xA0 && keysym <= 0xFF))
+        return (int)keysym;
+    if (keysym >= 0x01000100 && keysym <= 0x0110FFFF)
+        return (int)(keysym - 0x01000000);
+    if (keysym >= 0xFFAA && keysym <= 0xFFB9) /* number pad: * + , - . / 0 to 9 */
+        return (int)(keysym - 0xFFAA) + '*';
+    if (keysym >= 0xFFBE && keysym <= 0xFFC9)
+        return TT_KEY_F1 + (int)(keysym - 0xFFBE);
+    for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
+        if (keys[i].keysym == keysym)
+            return keys[i].key;
+    return 0;
 }

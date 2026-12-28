@@ -27,6 +27,10 @@ find_package(PkgConfig REQUIRED)
 set(sources
     src/twotone.c
     src/carrier_choice.c
+    src/event.c
+    src/input.c
+    src/item.c
+    src/window.c
     src/font.c
     src/font_table.c
     src/picture.c
@@ -38,12 +42,39 @@ if(TWOTONE_X)
     pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
     list(APPEND sources src/carrier_x.c)
     list(APPEND definitions TWOTONE_X)
+    # Since libX11 1.7. Without it, Xlib ends the program when the server does.
+    include(CheckSymbolExists)
+    set(CMAKE_REQUIRED_LIBRARIES PkgConfig::X11)
+    check_symbol_exists(XSetIOErrorExitHandler X11/Xlib.h TWOTONE_X_EXIT_HANDLER)
+    unset(CMAKE_REQUIRED_LIBRARIES)
+    if(TWOTONE_X_EXIT_HANDLER)
+        list(APPEND definitions TWOTONE_X_EXIT_HANDLER)
+    endif()
     list(APPEND libraries PkgConfig::X11)
     list(APPEND private_packages x11)
 endif()
 if(TWOTONE_WAYLAND)
     pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client xkbcommon)
     list(APPEND sources src/carrier_wayland.c)
+    # Turns a protocol description into C, in the build directory.
+    pkg_get_variable(protocols wayland-protocols pkgdatadir)
+    pkg_get_variable(wayland_scanner wayland-scanner wayland_scanner)
+    if(NOT protocols OR NOT wayland_scanner)
+        message(FATAL_ERROR "TWOTONE_WAYLAND needs wayland-protocols and wayland-scanner.")
+    endif()
+    function(wayland_protocol name description)
+        set(base ${CMAKE_BINARY_DIR}/protocols/${name})
+        add_custom_command(OUTPUT ${base}-client.h ${base}-code.c
+            COMMAND ${wayland_scanner} client-header ${description} ${base}-client.h
+            COMMAND ${wayland_scanner} private-code ${description} ${base}-code.c
+            DEPENDS ${description})
+        set(${name}_files ${base}-client.h ${base}-code.c PARENT_SCOPE)
+    endfunction()
+    file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/protocols)
+    wayland_protocol(xdg-shell ${protocols}/stable/xdg-shell/xdg-shell.xml)
+    wayland_protocol(xdg-decoration
+        ${protocols}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml)
+    list(APPEND sources ${xdg-shell_files} ${xdg-decoration_files})
     list(APPEND definitions TWOTONE_WAYLAND)
     list(APPEND libraries PkgConfig::WAYLAND)
     list(APPEND private_packages wayland-client xkbcommon)
@@ -56,7 +87,7 @@ endif()
 # Compiled once, position-independent, for both libraries and the tests.
 add_library(twotone_objects OBJECT ${sources} ${TWOTONE_EXTRA_SOURCE})
 set_target_properties(twotone_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(twotone_objects PUBLIC include PRIVATE src)
+target_include_directories(twotone_objects PUBLIC include PRIVATE src ${CMAKE_BINARY_DIR}/protocols)
 target_compile_definitions(twotone_objects PRIVATE ${definitions})
 target_compile_options(twotone_objects PRIVATE -Wall -Wextra -Wpedantic -Werror)
 target_link_libraries(twotone_objects PUBLIC ${libraries})

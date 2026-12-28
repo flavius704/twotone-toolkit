@@ -1,0 +1,182 @@
+/* The X carrier, seen from outside through a second connection: properties,
+ * pixels, sizes and the messages of a window manager. */
+#include "check.h"
+#include "twotone.h"
+
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <stdlib.h>
+#include <string.h>
+
+static Display *outside;
+static tt_event last;
+
+static void settle(void)
+{
+    tt_event event;
+
+    XSync(outside, False);
+    while (tt_wait(&event, 150) > 0)
+        last = event;
+    XSync(outside, False);
+}
+
+static Window find_window(const char *title)
+{
+    Window root;
+    Window parent;
+    Window *children;
+    unsigned count;
+    Window found = 0;
+
+    XQueryTree(outside, DefaultRootWindow(outside), &root, &parent, &children, &count);
+    for (unsigned i = 0; i < count; i++) {
+        Atom type;
+        int format;
+        unsigned long length;
+        unsigned long rest;
+        unsigned char *name = NULL;
+        XGetWindowProperty(outside, children[i], XInternAtom(outside, "_NET_WM_NAME", False), 0,
+                           100, False, XInternAtom(outside, "UTF8_STRING", False), &type, &format,
+                           &length, &rest, &name);
+        if (name != NULL && strcmp((char *)name, title) == 0)
+            found = children[i];
+        XFree(name);
+    }
+    XFree(children);
+    return found;
+}
+
+static void check_colour(Window window, int x, int y, unsigned long colour)
+{
+    XImage *image = XGetImage(outside, window, x, y, 1, 1, AllPlanes, ZPixmap);
+
+    CHECK(image != NULL);
+    if (image != NULL) {
+        CHECK(XGetPixel(image, 0, 0) == colour);
+        XDestroyImage(image);
+    }
+}
+
+static void check_size(Window window, int width, int height)
+{
+    XWindowAttributes attributes;
+
+    CHECK(XGetWindowAttributes(outside, window, &attributes));
+    CHECK(attributes.width == width && attributes.height == height);
+    CHECK(attributes.map_state == IsViewable);
+}
+
+/* What an old window manager shows. */
+static void check_old_name(Window window, const char *title)
+{
+    XTextProperty property;
+    char **list = NULL;
+    int count = 0;
+
+    CHECK(XGetWMName(outside, window, &property));
+    Xutf8TextPropertyToTextList(outside, &property, &list, &count);
+    CHECK(count == 1 && strcmp(list[0], title) == 0);
+    XFreeStringList(list);
+    XFree(property.value);
+}
+
+static void check_scale(int scale)
+{
+    char text[2] = {(char)('0' + scale), '\0'};
+    unsigned long white;
+    unsigned long black;
+    XSizeHints hints;
+    long given;
+    XEvent message;
+    Window window;
+    int handle;
+
+    setenv("TT_SCALE", text, 1);
+    CHECK(tt_init(TT_API_1) == 0);
+    handle = tt_window("Žvirblis", 2);
+    CHECK(tt_show(handle) == 0);
+    settle();
+    window = find_window("Žvirblis");
+    CHECK(window != 0);
+    if (window == 0)
+        exit(1);
+    check_old_name(window, "Žvirblis");
+    white = WhitePixel(outside, 0);
+    black = BlackPixel(outside, 0);
+    check_size(window, 240 * scale, 120 * scale);
+    CHECK(XGetWMNormalHints(outside, window, &hints, &given));
+    CHECK(hints.min_width == 240 * scale && hints.min_height == 120 * scale);
+    check_colour(window, 0, 0, white);
+    check_colour(window, 240 * scale - 1, 120 * scale - 1, white);
+
+    /* Larger, not a multiple of the scale, and all of it is drawn. */
+    XResizeWindow(outside, window, 401, 299);
+    settle();
+    check_size(window, 401, 299);
+    check_colour(window, 400, 298, white);
+    /* Something lay on top of it, and is gone. */
+    XSetForeground(outside, DefaultGC(outside, 0), black);
+    XFillRectangle(outside, window, DefaultGC(outside, 0), 0, 0, 100, 100);
+    check_colour(window, 50, 50, black);
+    XClearArea(outside, window, 0, 0, 100, 100, True);
+    settle();
+    check_colour(window, 50, 50, white);
+
+    /* What a window manager sends when the user closes the window. */
+    memset(&message, 0, sizeof message);
+    message.xclient.type = ClientMessage;
+    message.xclient.window = window;
+    message.xclient.message_type = XInternAtom(outside, "WM_PROTOCOLS", False);
+    message.xclient.format = 32;
+    message.xclient.data.l[0] = (long)XInternAtom(outside, "WM_DELETE_WINDOW", False);
+    XSendEvent(outside, window, False, NoEventMask, &message);
+    memset(&last, 0, sizeof last);
+    settle();
+    CHECK(last.type == TT_EVENT_CLOSE && last.window == handle);
+    CHECK(find_window("Žvirblis") == window); /* the program decides */
+    CHECK(tt_close(handle) == 0);
+    settle();
+    CHECK(find_window("Žvirblis") == 0);
+    tt_quit();
+}
+
+/* The scale from the resource that desktops set. */
+static void check_dpi(const char *resource, int scale)
+{
+    Window window;
+
+    unsetenv("TT_SCALE");
+    XChangeProperty(outside, DefaultRootWindow(outside), XA_RESOURCE_MANAGER, XA_STRING, 8,
+                    PropModeReplace, (const unsigned char *)resource, (int)strlen(resource));
+    XSync(outside, False);
+    CHECK(tt_init(TT_API_1) == 0);
+    CHECK(tt_show(tt_window("Dpi", 2)) == 0);
+    settle();
+    window = find_window("Dpi");
+    CHECK(window != 0);
+    if (window != 0)
+        check_size(window, 240 * scale, 120 * scale);
+    tt_quit();
+}
+
+int main(void)
+{
+    setenv("TT_BACKEND", "x", 1);
+    setenv("LC_ALL", "C", 1);
+    outside = XOpenDisplay(NULL);
+    if (outside == NULL)
+        return 1;
+    for (int scale = 1; scale <= 3; scale++)
+        check_scale(scale);
+    check_dpi("Xft.dpi:\t96\n", 1);
+    check_dpi("a.b: c\nXft.dpi:\t143\nXft.x: 1\n", 1);
+    check_dpi("Xft.dpi: 144", 2);
+    check_dpi("Xft.dpi: 239.9\n", 2);
+    check_dpi("Xft.dpi:\t240\n", 3);
+    check_dpi("Xft.dpi: 99999999999999999999\n", 3);
+    check_dpi("Xft.dpi: nonsense\n", 1);
+    XCloseDisplay(outside);
+    return CHECK_RESULT();
+}

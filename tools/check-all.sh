@@ -17,7 +17,7 @@ build_and_test() { # name, cmake options...
     rm -f "$work/$name.passed"
     cmake -S "$root" -B "$work/$name" "$@" > "$work/$name.log" 2>&1 &&
         cmake --build "$work/$name" -j 2 >> "$work/$name.log" 2>&1 &&
-        ctest --test-dir "$work/$name" --output-on-failure >> "$work/$name.log" 2>&1 &&
+        ctest --test-dir "$work/$name" --output-on-failure -LE server >> "$work/$name.log" 2>&1 &&
         touch "$work/$name.passed"
 }
 
@@ -60,6 +60,28 @@ for name in $builds; do
         exit 1
     fi
     printf '%-18s %s\n' "$name" "$(grep 'tests passed' "$work/$name.log" | tail -1)"
+done
+
+# After the builds, so that the machine is not overloaded: some of these tests
+# measure how often a program wakes up. clang gets no round of its own; what
+# differs between compilers is tested above.
+say "Tests with a display server"
+server_builds="sanitizers gcc-x-plain gcc-wayland"
+pids=""
+for name in $server_builds; do
+    ctest --test-dir "$work/$name" --output-on-failure -L server -j 2 \
+        > "$work/$name.server" 2>&1 &
+    pids="$pids $!"
+done
+for pid in $pids; do wait "$pid" || true; done
+for name in $server_builds; do
+    if ! grep -q '100% tests passed' "$work/$name.server"; then
+        cat "$work/$name.server"
+        exit 1
+    fi
+    printf '%-18s %s\n' "$name" "$(grep 'tests passed' "$work/$name.server")"
+    # A missing server must not look like success.
+    if grep 'Skipped' "$work/$name.server"; then echo "Not everything was tested"; exit 1; fi
 done
 
 say "Neither X nor Wayland: must be refused"

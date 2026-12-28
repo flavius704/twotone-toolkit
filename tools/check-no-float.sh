@@ -26,7 +26,7 @@ build() { # directory, compiler flags
 }
 
 words='float|double|_Complex|asm|__asm|__asm__|_Atomic'
-parts='math\.h|stdatomic|__atomic_|__sync_|__builtin_ia32|(mm|x86|arm_neon)[a-z]*\.h'
+parts='math\.h|stdatomic|__atomic_|__sync_|__builtin_ia32|([a-z]mm|x86)intrin\.h|arm_neon\.h'
 formats='%[-+ #0-9.*]*L?[aAeEfFgG]'
 # shellcheck disable=SC2086
 found=$(grep -nwE "$words" "$root"/src/*.[ch] "$root"/include/*.h $extra || true
