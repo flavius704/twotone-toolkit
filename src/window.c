@@ -4,6 +4,7 @@
 #include "item.h"
 #include "layout.h"
 #include "look.h"
+#include "menu.h"
 #include "paint.h"
 #include "twotone.h"
 
@@ -248,6 +249,30 @@ static void draw_pages(tti_picture *picture, const tti_item *item, int state)
                       TTI_OPEN | (state & TTI_FOCUSED));
 }
 
+static void draw_options(tti_picture *picture, const tti_item *item, int state)
+{
+    for (int i = 0; i < item->entries->count; i++) {
+        int one = state & TTI_DISABLED;
+        if (item->entries->table[i].disabled)
+            one |= TTI_DISABLED;
+        if (i == item->value)
+            one |= TTI_CHOSEN;
+        if (i == item->cursor)
+            one |= state & TTI_FOCUSED;
+        tti_paint_option(picture, tti_layout_option(item, i), tti_entries_text(item->entries, i),
+                         one);
+    }
+}
+
+static void draw_dropdown(tti_picture *picture, const tti_item *item, int state)
+{
+    const char *text = item->value >= 0 ? tti_entries_text(item->entries, item->value) : "";
+
+    if (state & TTI_PRESSED)
+        state &= ~TTI_FOCUSED; /* the keyboard is in the open list */
+    tti_paint_dropdown(picture, item->rect, text, state);
+}
+
 static void draw_item(tti_picture *picture, const tti_item *item, int state)
 {
     char shortcut[TTI_SHORTCUT_SIZE];
@@ -257,11 +282,25 @@ static void draw_item(tti_picture *picture, const tti_item *item, int state)
         tti_paint_button(picture, item->rect, item->font, item->text, state);
         break;
     case TTI_DISPLAY: tti_paint_display(picture, item->rect, item->text); break;
-    case TTI_LABEL: 
+    case TTI_LABEL:
         tti_paint_label(picture, item->rect, item->font, item->text, item->centred);
         break;
     case TTI_LINE: tti_paint_line(picture, item->rect); break;
     case TTI_PANEL: tti_paint_panel(picture, item->rect, item->text); break;
+    case TTI_CHECK:
+        tti_paint_check(picture, item->rect, item->text,
+                        state | (item->value ? TTI_CHOSEN : 0));
+        break;
+    case TTI_OPTIONS: draw_options(picture, item, state); break;
+    case TTI_DROPDOWN: draw_dropdown(picture, item, state); break;
+    case TTI_SLIDER:
+        tti_paint_slider(picture, item->rect, (tti_measure){item->least, item->most, item->value},
+                         state);
+        break;
+    case TTI_PROGRESS:
+        tti_paint_progress(picture, item->rect, (tti_measure){0, item->most, item->value},
+                           item->block);
+        break;
     case TTI_SCROLL: draw_scroll(picture, item, state); break;
     case TTI_PAGES: draw_pages(picture, item, state); break;
     case TTI_MENU_TITLE: tti_paint_menu_title(picture, item->rect, item->text, state); break;
@@ -273,9 +312,35 @@ static void draw_item(tti_picture *picture, const tti_item *item, int state)
     }
 }
 
+/* Only the rows that changed are looked at: there can be very many. */
+static void draw_list(tti_window *w, const tti_item *list)
+{
+    tti_rect rows = tti_layout_popup(list);
+    tti_rect clip = w->picture.clip;
+
+    if (list->has_bar)
+        tti_paint_scroll_bar(&w->picture, tti_layout_scroll_bar(list),
+                             (tti_scrolled){list->offset, list->seen, list->content},
+                             tti_input_scroll_part(w->item));
+    w->picture.clip = tti_rect_common(clip, tti_picture_pixels(&w->picture, rows));
+    for (int i = list->offset / TTI_ROW_HEIGHT; i < list->entries->count; i++) {
+        tti_rect rect = tti_layout_row(list, i);
+        if (rect.y >= rows.y + rows.height)
+            break;
+        if (!is_empty(tti_rect_common(rect, w->changed)))
+            tti_paint_row(&w->picture, rect, tti_entries_text(list->entries, i),
+                          tti_menu_row_state(i));
+    }
+    w->picture.clip = clip;
+}
+
 /* The entries of an open menu, as far as they changed. */
 static void draw_entries(tti_window *w)
 {
+    if (tti_items[w->item].kind == TTI_DROPDOWN) {
+        draw_list(w, &tti_items[w->item]);
+        return;
+    }
     for (int i = tti_items[w->item].first; i >= 0; i = tti_items[i].next)
         if (!is_empty(tti_rect_common(tti_items[i].rect, w->changed)))
             draw_item(&w->picture, &tti_items[i], tti_input_state(i));

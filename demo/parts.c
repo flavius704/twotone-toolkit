@@ -9,6 +9,8 @@ static struct {
     int tabs, weights, dialog;       /* buttons of the page "Structure" */
     int inner_pages, light, heavy;   /* what they change */
     int question, yes, no, answer;   /* the dialog, and where its answer is shown */
+    int coolant, cut, tool;          /* the page "Choices" */
+    int speed, speed_text, progress, busy, more;
 } parts;
 
 static void structure_page(int page)
@@ -62,6 +64,92 @@ static void structure_page(int page)
     tt_set_enabled(tt_page(parts.inner_pages, "Disabled"), 0);
 }
 
+/* A name at the left, and room for something that shares what is left over. */
+static void name_beside(int grid, const char *name) { tt_weight(tt_label(grid, name), 0, 0); }
+
+static void choices_page(int page)
+{
+    static const char *const tools[] = {"3 mm end mill", "6 mm end mill", "8 mm end mill",
+                                        "12 mm end mill", "90 degree chamfer"};
+    int row = tt_grid(page, 2);
+    int panel = tt_panel(row, "Checkbox and options");
+    int grid;
+    int item;
+    char text[20];
+
+    parts.coolant = tt_check(panel, "Coolant");
+    tt_set_value(parts.coolant, 1);
+    tt_set_enabled(tt_check(panel, "Disabled"), 0);
+    tt_line(panel);
+    parts.cut = tt_options(panel, 3);
+    tt_add(parts.cut, "Climb");
+    tt_add(parts.cut, "Usual");
+    tt_add(parts.cut, "Disabled");
+    tt_set_entry_enabled(parts.cut, 2, 0);
+    tt_set_value(parts.cut, 1);
+
+    grid = tt_grid(tt_panel(row, "Drop-down list"), 2);
+    name_beside(grid, "Tool");
+    parts.tool = tt_dropdown(grid);
+    tt_weight(parts.tool, 1, 0);
+    for (int i = 0; i < 5; i++)
+        tt_add(parts.tool, tools[i]);
+    tt_set_entry_enabled(parts.tool, 3, 0);
+    tt_set_value(parts.tool, 1);
+    name_beside(grid, "Many");
+    item = tt_dropdown(grid);
+    for (int i = 1; i <= 200; i++) {
+        snprintf(text, sizeof text, "Program %d", i);
+        tt_add(item, text);
+    }
+    name_beside(grid, "Disabled");
+    item = tt_dropdown(grid);
+    tt_add(item, "6 mm end mill");
+    tt_set_value(item, 0);
+    tt_set_enabled(item, 0);
+
+    grid = tt_grid(tt_panel(page, "Slider and progress"), 3);
+    name_beside(grid, "Feed");
+    parts.speed = tt_slider(grid);
+    tt_weight(parts.speed, 1, 0);
+    tt_set_range(parts.speed, 10, 200, 5);
+    tt_set_value(parts.speed, 100);
+    parts.speed_text = tt_label(grid, "100 %");
+    name_beside(grid, "Disabled");
+    item = tt_slider(grid);
+    tt_set_value(item, 60);
+    tt_set_enabled(item, 0);
+    tt_label(grid, "60 %");
+    name_beside(grid, "Progress");
+    parts.progress = tt_progress(grid);
+    tt_set_value(parts.progress, 60);
+    tt_label(grid, "");
+    name_beside(grid, "No end known");
+    parts.busy = tt_progress(grid);
+    tt_set_value(parts.busy, -1);
+    parts.more = tt_button(grid, "Go on");
+}
+
+static int show_speed(void)
+{
+    char text[20];
+    int speed = 0;
+
+    tt_value(parts.speed, &speed);
+    snprintf(text, sizeof text, "%d %%", speed);
+    return tt_set_text(parts.speed_text, text);
+}
+
+/* Five more percent, and round again. */
+static int go_on(void)
+{
+    int done = 0;
+
+    tt_value(parts.progress, &done);
+    tt_set_value(parts.busy, -1);
+    return tt_set_value(parts.progress, done < 100 ? done + 5 : 0);
+}
+
 static int open_dialog(void)
 {
     int row;
@@ -102,6 +190,7 @@ static int build(void)
     tt_set_size(parts.window, 900, 620);
     pages = tt_pages(parts.window);
     structure_page(tt_page(pages, "Structure"));
+    choices_page(tt_page(pages, "Choices"));
     return tt_show(parts.window);
 }
 
@@ -122,6 +211,8 @@ static int press(int item)
         return swap_weights();
     if (item == parts.dialog)
         return open_dialog();
+    if (item == parts.more)
+        return go_on();
     if (item == parts.tabs) {
         tt_value(parts.inner_pages, &page);
         return tt_set_value(parts.inner_pages, page + 1);
@@ -152,6 +243,8 @@ static int run(void)
             return 0;
         if (event.type == TT_EVENT_PRESS)
             result = press(event.item);
+        if (event.type == TT_EVENT_CHANGE && event.item == parts.speed)
+            result = show_speed();
     }
     return result;
 }

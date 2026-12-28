@@ -20,10 +20,17 @@ void tti_input_open_page(int pages, int number);
 /* The arrow of a scroll bar that the pointer holds down, or TTI_NOWHERE. */
 int tti_input_scroll_part(int item);
 
-/* The entries of this menu changed. If it is open, it has to be drawn again,
- * and perhaps needs another size. */
-void tti_menu_arrange(int title);
-void tti_menu_open_again(void);
+void tti_input_scroll_to(int item, int offset);
+/* The pointer on the scroll bar of an item. */
+void tti_input_press_bar(int item, int x, int y);
+void tti_input_drag_bar(int item, int y);
+
+/* The user pressed a button or chose from a menu. */
+void tti_input_press(int item, int x, int y, int modifiers);
+/* The user gave an item another value: the program hears of it. */
+void tti_input_user_value(int item, int value);
+/* The program disabled this item, or took its entries away: nobody holds it. */
+void tti_input_disabled(int item);
 
 /* TTI_PRESSED and so on, for painting an item. */
 int tti_input_state(int item);

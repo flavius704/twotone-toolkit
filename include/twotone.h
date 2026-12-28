@@ -35,9 +35,9 @@ enum {
     TT_EVENT_KEY = 3,        /* window, key, modifiers: a key that no item uses */
     TT_EVENT_WAKE = 4,       /* tt_wake() was called, once or several times */
     TT_EVENT_DESCRIPTOR = 5, /* fd: a watched descriptor has data. Read it */
-    TT_EVENT_CHANGE = 6      /* item: the user changed its value, for instance opened
-                              * another page. What the program does itself is not
-                              * reported */
+    TT_EVENT_CHANGE = 6      /* item: the user changed its value: read it with
+                              * tt_value(). Several changes may arrive as one event.
+                              * What the program does itself is not reported */
 };
 
 /* Keys are Unicode characters. Keys that are not characters have numbers above
@@ -146,6 +146,19 @@ TT_PUBLIC int tt_scroll(int parent, const char *title);
  * tt_pages() returned. tt_value() says which one is open; 0 is the first. */
 TT_PUBLIC int tt_pages(int parent);
 TT_PUBLIC int tt_page(int pages, const char *title);
+/* A box with a text beside it, that can be ticked: value 1 or 0. */
+TT_PUBLIC int tt_check(int parent, const char *text);
+/* Several options, of which the user can choose one: 1 to 64 columns. tt_add() adds
+ * them. The value is the number of the chosen one, or -1 for none. */
+TT_PUBLIC int tt_options(int parent, int columns);
+/* The same, but only the chosen one is seen until the user opens the list. */
+TT_PUBLIC int tt_dropdown(int parent);
+/* A handle that the user moves between two values. tt_set_range() says which. Beside
+ * the handle, a click moves it by a tenth: it does not jump there. */
+TT_PUBLIC int tt_slider(int parent);
+/* How much is done. If the end is not known, set the value to -1 each time when some
+ * more is done: then a block moves a little. */
+TT_PUBLIC int tt_progress(int parent);
 /* A number in large letters, at the right. Only the program changes it. */
 TT_PUBLIC int tt_display(int parent, const char *text);
 /* The menu bar of a window appears with its first menu. */
@@ -167,13 +180,26 @@ TT_PUBLIC int tt_set_size(int item, int width, int height);
 /* Of a window, this is the title. */
 TT_PUBLIC int tt_set_text(int item, const char *text);
 
-/* The open page. TT_ERROR_VALUE if there is none with this number. */
+/* Options and drop-down lists: adds an entry. Returns its number; the first one is
+ * 0. An entry that is not enabled can be seen, but not chosen by the user. After
+ * tt_clear() there are none, and none is chosen. */
+TT_PUBLIC int tt_add(int item, const char *text);
+TT_PUBLIC int tt_clear(int item);
+TT_PUBLIC int tt_set_entry_enabled(int item, int entry, int enabled);
+
+/* Sliders: the least and the greatest value, and what one key press adds. Progress
+ * bars: the least is 0, and the step has no meaning. Without this call, it is 0 to
+ * 100 in steps of 1. A value outside is moved to the nearest one inside. */
+TT_PUBLIC int tt_set_range(int item, int least, int most, int step);
+/* The value of pages (the open one), checkboxes, options, drop-down lists, sliders and
+ * progress bars. TT_ERROR_VALUE if the item cannot have it. When the user changes
+ * it, TT_EVENT_CHANGE comes. A program that does not agree sets it back. */
 TT_PUBLIC int tt_set_value(int item, int value);
 TT_PUBLIC int tt_value(int item, int *value);
 
-/* These are for buttons and menu items, the first one also for pages. */
-
+/* For everything that the user can press or change, and for pages. */
 TT_PUBLIC int tt_set_enabled(int item, int enabled);
+/* For buttons, checkboxes and menu items. */
 /* This key presses the item. An item can have up to 4 keys; a menu shows the
  * first. Upper and lower case of a Latin letter are the same key. Shift only
  * counts for letters together with TT_CTRL or TT_ALT, and for keys that are not

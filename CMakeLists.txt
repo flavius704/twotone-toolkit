@@ -30,14 +30,17 @@ set(sources
     src/event.c
     src/input.c
     src/item.c
+    src/entries.c
     src/layout.c
+    src/menu.c
     src/toolkit.c
     src/window.c
     src/font.c
     src/font_table.c
     src/picture.c
     src/system_font.c
-    src/paint.c)
+    src/paint.c
+    src/paint_choices.c)
 set(definitions _POSIX_C_SOURCE=200809L)
 set(private_packages "")
 

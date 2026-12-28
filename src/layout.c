@@ -252,6 +252,40 @@ static int need_pages(int pages, int axis)
     return axis == ACROSS ? greater(need, limited(tabs - TTI_MARGIN)) : need;
 }
 
+static int option_width(const tti_item *item)
+{
+    return TTI_CHECK_BOX + TTI_CHECK_GAP + item->entries->widest;
+}
+
+/* The space between two columns of options is twice the usual one: the text of one
+ * must not seem to belong to the circle of the next. */
+static int need_options(const tti_item *item, int axis)
+{
+    int64_t count = item->entries->count;
+    int64_t columns = count < item->columns ? count : item->columns;
+    int64_t rows = (count + item->columns - 1) / item->columns;
+
+    if (count == 0)
+        return 0;
+    if (axis == DOWN)
+        return limited(rows * (TTI_CHECK_HEIGHT + TTI_GAP) - TTI_GAP);
+    return limited(columns * (option_width(item) + 2 * TTI_GAP) - 2 * TTI_GAP);
+}
+
+tti_rect tti_layout_option(const tti_item *item, int number)
+{
+    int count = item->entries->count;
+    int columns = count < item->columns ? count : item->columns;
+    int room = (item->rect.width + 2 * TTI_GAP) / columns - 2 * TTI_GAP;
+    int width = option_width(item);
+    int64_t row = number / item->columns;
+
+    width = width > room ? greater(room, 0) : width;
+    return tti_rect_sane((tti_rect){
+        item->rect.x + number % item->columns * (width + 2 * TTI_GAP),
+        limited(item->rect.y + row * (TTI_CHECK_HEIGHT + TTI_GAP)), width, TTI_CHECK_HEIGHT});
+}
+
 static int need_leaf(const tti_item *item, int axis)
 {
     switch (item->kind) {
@@ -266,6 +300,19 @@ static int need_leaf(const tti_item *item, int axis)
                             : TTI_DISPLAY_LETTERS * tti_font_large.width +
                                   2 * TTI_DISPLAY_PADDING;
     case TTI_LINE: return TTI_BORDER;
+    case TTI_CHECK:
+        return axis == DOWN ? TTI_CHECK_HEIGHT
+                            : limited(TTI_CHECK_BOX + TTI_CHECK_GAP +
+                                      text_width(&tti_font_normal, item->text));
+    case TTI_OPTIONS: return need_options(item, axis);
+    case TTI_DROPDOWN:
+        if (axis == DOWN)
+            return TTI_FIELD_HEIGHT;
+        return greater(TTI_DROPDOWN_WIDTH_LEAST,
+                       limited(item->entries->widest + TTI_FIELD_END + 2 * TTI_FIELD_PADDING +
+                               2 * TTI_BORDER));
+    case TTI_SLIDER: return axis == DOWN ? TTI_FIELD_HEIGHT : TTI_SLIDER_WIDTH;
+    case TTI_PROGRESS: return axis == DOWN ? TTI_PROGRESS_HEIGHT : TTI_SLIDER_WIDTH;
     case TTI_LABEL:
         if (axis == DOWN)
             return limited(tti_label_height(item->font, item->text, item->rect.width,
@@ -355,6 +402,12 @@ static void start_tracks(int grid, int axis, track *tracks, int length)
 
 static void put(int index, int axis, int start, int length);
 
+static int has_one_height(int kind)
+{
+    return kind == TTI_CHECK || kind == TTI_OPTIONS || kind == TTI_DROPDOWN ||
+           kind == TTI_SLIDER || kind == TTI_PROGRESS;
+}
+
 static void put_inside(int index, int axis, int start, int length)
 {
     track *tracks;
@@ -373,9 +426,10 @@ static void put_inside(int index, int axis, int start, int length)
         int from = tracks[first].start;
         int size = tracks[end].start - from - TTI_GAP;
         int need = need_of(item, axis);
-        /* Beside something higher, a button keeps its height. */
-        if (!even && axis == DOWN && size > need && tracks[end - 1].weight == 0 &&
-            !tti_item_holds_items(item->kind)) {
+        /* Beside something higher, a button keeps its height. Others always do. */
+        if (axis == DOWN && size > need &&
+            (has_one_height(item->kind) || (!even && tracks[end - 1].weight == 0 &&
+                                            !tti_item_holds_items(item->kind)))) {
             from += (size - need) / 2;
             size = need;
         }
@@ -469,10 +523,27 @@ tti_rect tti_layout_inside(const tti_item *item)
 
 tti_rect tti_layout_scroll_bar(const tti_item *item)
 {
-    tti_rect rect = tti_layout_inside(item);
+    tti_rect rect = item->kind == TTI_DROPDOWN ? tti_layout_popup(item) : tti_layout_inside(item);
 
     rect.x += rect.width;
     rect.width = item->has_bar ? TTI_SCROLL_WIDTH : 0;
+    return rect;
+}
+
+tti_rect tti_layout_popup(const tti_item *list)
+{
+    int bar = list->has_bar ? TTI_SCROLL_WIDTH : 0;
+
+    return tti_rect_sane((tti_rect){TTI_BORDER, TTI_BORDER,
+                                    list->rect.width - 2 * TTI_BORDER - bar, list->seen});
+}
+
+tti_rect tti_layout_row(const tti_item *list, int number)
+{
+    tti_rect rect = tti_layout_popup(list);
+
+    rect.y += number * TTI_ROW_HEIGHT - list->offset;
+    rect.height = TTI_ROW_HEIGHT;
     return rect;
 }
 
@@ -566,6 +637,20 @@ static int count_framed(int index)
 
 int tti_layout_on_ground(int window_item) { return count_framed(window_item) > 0; }
 
+/* As wide as the field that it belongs to. */
+static void open_list(tti_item *list, int *width, int *height)
+{
+    int count = list->entries->count;
+
+    list->content = count * TTI_ROW_HEIGHT;
+    list->has_bar = count > TTI_ROWS_MOST;
+    list->seen = list->has_bar ? TTI_ROWS_MOST * TTI_ROW_HEIGHT : list->content;
+    if (list->offset > list->content - list->seen)
+        list->offset = list->content - list->seen;
+    *width = greater(list->rect.width, 2 * TTI_BORDER + 1) + TTI_WINDOW_SHADOW;
+    *height = list->seen + 2 * TTI_BORDER + TTI_WINDOW_SHADOW;
+}
+
 void tti_layout_menu(int menu, int *width, int *height)
 {
     char shortcut[TTI_SHORTCUT_SIZE];
@@ -573,6 +658,10 @@ void tti_layout_menu(int menu, int *width, int *height)
     int widest_shortcut = 0;
     int y = TTI_BORDER;
 
+    if (tti_items[menu].kind == TTI_DROPDOWN) {
+        open_list(&tti_items[menu], width, height);
+        return;
+    }
     for (int i = tti_items[menu].first; i >= 0; i = tti_items[i].next) {
         tti_shortcut_text(&tti_items[i], shortcut);
         widest = greater(widest, text_width(&tti_font_bold, tti_items[i].text));

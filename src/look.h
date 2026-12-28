@@ -65,6 +65,27 @@ enum {
     TTI_SCROLL_DOTS = 4,
     TTI_SCROLL_HANDLE_LEAST = 24, /* ours */
 
+    /* Checkboxes and options. The rows are closer than what a finger needs, but
+     * the space between them counts, too. */
+    TTI_CHECK_HEIGHT = 32,
+    TTI_CHECK_BOX = 22,
+    TTI_CHECK_GAP = 10,
+
+    /* Everything that can be filled in or opened. */
+    TTI_FIELD_HEIGHT = 40,
+    TTI_FIELD_PADDING = 10,
+    TTI_FIELD_END = 36,       /* the black square of a drop-down list */
+    TTI_RING_GAP = 3,         /* between a field and its focus frame */
+    TTI_DROPDOWN_WIDTH_LEAST = 100, /* ours */
+    TTI_ROW_HEIGHT = 36,      /* of a list */
+    TTI_ROWS_MOST = 10,       /* ours: a longer drop-down list has a scroll bar */
+
+    TTI_SLIDER_HANDLE = 20,   /* its width */
+    TTI_SLIDER_HANDLE_HEIGHT = 32,
+    TTI_SLIDER_WIDTH = 160,   /* ours: the least */
+    TTI_PROGRESS_HEIGHT = 24,
+    TTI_PROGRESS_BLOCK = 90,  /* if the end is not known */
+
     TTI_LABEL_PADDING = 2, /* above and below the text */
     TTI_ABOUT_PADDING = 4,
     TTI_LABEL_LINE_GAP = 4, /* between the lines, but not in the About box */

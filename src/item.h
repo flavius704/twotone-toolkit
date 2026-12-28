@@ -3,6 +3,7 @@
 #ifndef TTI_ITEM_H
 #define TTI_ITEM_H
 
+#include "entries.h"
 #include "font.h"
 #include "picture.h"
 
@@ -13,6 +14,11 @@ enum {
     TTI_DISPLAY,
     TTI_LABEL,
     TTI_LINE,
+    TTI_CHECK,
+    TTI_OPTIONS,
+    TTI_DROPDOWN,
+    TTI_SLIDER,
+    TTI_PROGRESS,
     TTI_PANEL,
     TTI_SCROLL, /* a panel that can be smaller than what is in it */
     TTI_PAGES,
@@ -42,8 +48,12 @@ typedef struct {
     tti_rect rect; /* in its window; of a menu entry, in the open menu */
     tti_rect view; /* the part of the window where it can be seen */
 
-    int value;                 /* of pages: the number of the open one */
-    int has_bar;               /* of a scrolled area, and these: */
+    int value;              /* see tt_set_value() */
+    int least, most, step;  /* of a slider or a progress bar */
+    int cursor;             /* of options: the one with the focus */
+    int block;              /* of a progress bar without an end: how often it moved */
+    tti_entries *entries;   /* of options and of a drop-down list, or NULL */
+    int has_bar;               /* of a scrolled area or an open list, and these: */
     int offset, seen, content; /* in logical units, from the top */
 
     const tti_font *font;

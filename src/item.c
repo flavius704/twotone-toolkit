@@ -144,6 +144,8 @@ static void forget(tti_item *item)
 {
     free(item->text);
     item->text = NULL;
+    tti_entries_free(item->entries);
+    item->entries = NULL;
     item->kind = 0;
     item->generation++;
 }

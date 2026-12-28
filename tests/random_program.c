@@ -70,7 +70,7 @@ static void call_something(void)
 {
     int descriptors[4];
 
-    switch (below(36)) {
+    switch (below(50)) {
     case 0: keep(tt_window(any_text(), below(20) ? 2 : any_number())); break;
     case 1: if (below(8) == 0) check(tt_close(any_handle())); break;
     case 2: check(tt_show(any_handle())); break;
@@ -110,6 +110,26 @@ static void call_something(void)
     case 33: check(tt_set_value(any_handle(), below(5) ? below(5) : any_number())); break;
     case 34: check(tt_value(any_handle(), below(9) ? descriptors : NULL)); break;
     case 35: keep(tt_dialog(any_handle(), any_text())); break;
+    case 36: keep(tt_check(any_handle(), any_text())); break;
+    case 37: keep(tt_options(any_handle(), below(5) ? 1 + below(4) : any_number())); break;
+    case 38:
+    case 39: keep(tt_dropdown(any_handle())); break;
+    case 40: keep(tt_slider(any_handle())); break;
+    case 41: keep(tt_progress(any_handle())); break;
+    case 42:
+    case 43:
+    case 44:
+    case 45: check(tt_add(any_handle(), any_text())); break;
+    case 46: check(tt_clear(any_handle())); break;
+    case 47: check(tt_set_entry_enabled(any_handle(), below(5) ? below(5) : any_number(),
+                                        below(2))); break;
+    case 48: check(tt_set_range(any_handle(), below(2) ? 0 : any_number(), any_number(),
+                                below(3) ? 1 + below(5) : any_number())); break;
+    case 49: /* a list that needs its scroll bar */
+        descriptors[0] = any_handle();
+        for (int i = 0; i < 30; i++)
+            check(tt_add(descriptors[0], any_text()));
+        break;
     default: break;
     }
 }
@@ -119,7 +139,7 @@ static void invent_input(void)
 {
     static const int keys[] = {TT_KEY_TAB, TT_KEY_ENTER, TT_KEY_ESCAPE, TT_KEY_LEFT, TT_KEY_UP,
                                TT_KEY_DOWN, TT_KEY_RIGHT, ' ', TT_KEY_F1 + 9, TTI_KEY_ALT,
-                               TT_KEY_PAGE_UP, TT_KEY_PAGE_DOWN};
+                               TT_KEY_PAGE_UP, TT_KEY_PAGE_DOWN, TT_KEY_HOME, TT_KEY_END};
     int window = below(TTI_WINDOWS_MOST);
     const tti_window *w = &tti_windows[window];
 
@@ -142,7 +162,7 @@ static void invent_input(void)
     case 2: tti_pointer(window, 1 + below(4), any_number(), any_number(), 0); break;
     case 3:
     case 4:
-        tti_key(window, below(2), below(5), below(3) ? keys[below(12)] : 32 + below(100),
+        tti_key(window, below(2), below(5), below(3) ? keys[below(14)] : 32 + below(100),
                 below(3) ? 0 : below(8), 0);
         break;
     default:

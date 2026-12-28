@@ -66,7 +66,39 @@ def structure():
         wait_until(lambda: part(290, 430, 200, 30) != shown, f"the answer: {answer}")
 
 
+def choices():
+    tool = (548, 156, 260, 32)
+    user.do(*click(170, 70))
+    at_rest()
+    changes((48, 160, 18, 18), "the checkbox", *click(60, 168))
+    changes((44, 256, 100, 28), "an option", *click(57, 270))
+    # Two clicks, and then one long pull from the field to the row.
+    chosen = part(*tool)
+    changes((548, 200, 260, 160), "the open list", *click(696, 172))
+    changes(tool, "another tool", f"move {left + 640} {top + 281}", *click(641, 282))
+    changes((548, 200, 260, 160), "the list again", f"move {left + 696} {top + 172}", "down")
+    user.do(f"move {left + 650} {top + 230}", f"move {left + 650} {top + 246}", "up")
+    wait_until(lambda: part(*tool) == chosen, "the first tool again")
+    # The long list: the wheel, the handle of its scroll bar, and the keyboard.
+    first_rows = (548, 252, 260, 200)
+    changes(first_rows, "the long list", *click(696, 224))
+    changes(first_rows, "the wheel in it", f"move {left + 640} {top + 300}", "wheel 3")
+    changes(first_rows, "its end", "key End")
+    changes(first_rows, "a letter", "key p")
+    user.do("key Escape")
+    at_rest()
+    # The slider: its handle, the way beside it, and the arrows.
+    number = (782, 388, 60, 20)
+    user.do(f"move {left + 446} {top + 396}", f"move {left + 447} {top + 397}", "down")
+    changes(number, "the handle", f"move {left + 550} {top + 380}", f"move {left + 551} {top + 380}")
+    user.do("up")
+    changes(number, "the way beside it", *click(200, 397))
+    changes(number, "an arrow key", "key Tab", "key Tab shift", "key Right")
+    changes((154, 480, 620, 26), "the progress", *click(816, 540))
+
+
 structure()
+choices()
 user.click(left + 450, top + 60)
 at_rest()
 user.do("key q ctrl")

@@ -252,8 +252,24 @@ void tti_dots(tti_picture *picture, tti_rect rect, int square)
     picture->clip = before;
 }
 
-/* Dots from start to end, the same distance from both. */
-static void dotted_line(tti_picture *picture, int x, int y, int length, int down)
+void tti_hatch(tti_picture *picture, tti_rect rect)
+{
+    enum { STEP = 8, INK = 5 };
+    tti_rect seen = visible_part(picture, rect);
+    tti_rect before = picture->clip;
+
+    tti_fill(picture, rect, TTI_PAPER);
+    picture->clip = tti_rect_common(before, tti_picture_pixels(picture, seen));
+    for (int y = seen.y; y < seen.y + seen.height; y++) {
+        /* seen lies inside rect, so the differences are not negative. */
+        unsigned moved = ((unsigned)seen.x - (unsigned)rect.x) + ((unsigned)y - (unsigned)rect.y);
+        for (int x = sum(seen.x, -(int)(moved % STEP)); x < seen.x + seen.width; x += STEP)
+            tti_fill(picture, (tti_rect){x, y, INK, 1}, TTI_INK);
+    }
+    picture->clip = before;
+}
+
+void tti_dotted_line(tti_picture *picture, int x, int y, int length, int down)
 {
     tti_rect seen = visible_part(picture, down ? (tti_rect){x, y, TTI_DOT, length}
                                                : (tti_rect){x, y, length, TTI_DOT});
@@ -293,10 +309,10 @@ void tti_dotted_frame(tti_picture *picture, tti_rect rect, int round)
         int y = i < 2 ? sum(rect.y, in) : sum(bottom, -in);
         tti_fill(picture, (tti_rect){x, y, TTI_DOT, TTI_DOT}, TTI_INK);
     }
-    dotted_line(picture, sum(rect.x, near_corner), rect.y, across, 0);
-    dotted_line(picture, sum(rect.x, near_corner), bottom, across, 0);
-    dotted_line(picture, rect.x, sum(rect.y, near_corner), down, 1);
-    dotted_line(picture, right, sum(rect.y, near_corner), down, 1);
+    tti_dotted_line(picture, sum(rect.x, near_corner), rect.y, across, 0);
+    tti_dotted_line(picture, sum(rect.x, near_corner), bottom, across, 0);
+    tti_dotted_line(picture, rect.x, sum(rect.y, near_corner), down, 1);
+    tti_dotted_line(picture, right, sum(rect.y, near_corner), down, 1);
     picture->clip = before;
 }
 

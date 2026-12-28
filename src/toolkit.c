@@ -4,6 +4,7 @@
 #include "item.h"
 #include "layout.h"
 #include "look.h"
+#include "menu.h"
 #include "system_font.h"
 #include "twotone.h"
 #include "window.h"
@@ -98,6 +99,64 @@ int tt_label(int parent, const char *text)
 }
 
 int tt_line(int parent) { return handle_or_error(add(TTI_LINE, find_parent(parent), "")); }
+
+int tt_check(int parent, const char *text)
+{
+    return handle_or_error(add(TTI_CHECK, find_parent(parent), text));
+}
+
+/* Something with entries that the program adds. */
+static int add_with_entries(int kind, int parent)
+{
+    tti_entries *entries;
+    int item;
+
+    if (parent < 0)
+        return parent;
+    entries = calloc(1, sizeof *entries);
+    if (entries == NULL)
+        return TT_ERROR_MEMORY;
+    item = add(kind, parent, "");
+    if (item < 0) {
+        tti_entries_free(entries);
+        return item;
+    }
+    tti_items[item].entries = entries;
+    tti_items[item].value = -1;
+    return item;
+}
+
+int tt_options(int parent, int columns)
+{
+    int place = find_parent(parent);
+    int item;
+
+    if (place >= 0 && (columns < 1 || columns > TTI_COLUMNS_MOST))
+        return TT_ERROR_VALUE;
+    item = add_with_entries(TTI_OPTIONS, place);
+    if (item >= 0)
+        tti_items[item].columns = columns;
+    return handle_or_error(item);
+}
+
+int tt_dropdown(int parent)
+{
+    return handle_or_error(add_with_entries(TTI_DROPDOWN, find_parent(parent)));
+}
+
+static int add_with_range(int kind, int parent)
+{
+    int item = add(kind, parent, "");
+
+    if (item >= 0) {
+        tti_items[item].most = 100;
+        tti_items[item].step = 1;
+    }
+    return handle_or_error(item);
+}
+
+int tt_slider(int parent) { return add_with_range(TTI_SLIDER, find_parent(parent)); }
+int tt_progress(int parent) { return add_with_range(TTI_PROGRESS, find_parent(parent)); }
 
 /* Something that holds other items. */
 static int add_holder(int kind, int parent, const char *text)
@@ -201,6 +260,20 @@ int tt_menu_item(int menu, const char *text)
     return handle_or_error(add(TTI_MENU_ENTRY, title, text));
 }
 
+static int has_text(int kind)
+{
+    switch (kind) {
+    case TTI_GRID:
+    case TTI_LINE:
+    case TTI_PAGES:
+    case TTI_OPTIONS:
+    case TTI_DROPDOWN:
+    case TTI_SLIDER:
+    case TTI_PROGRESS: return 0;
+    default: return 1;
+    }
+}
+
 int tt_set_text(int handle, const char *text)
 {
     int item = find(handle);
@@ -211,7 +284,7 @@ int tt_set_text(int handle, const char *text)
     if (item < 0)
         return item;
     it = &tti_items[item];
-    if (it->kind == TTI_GRID || it->kind == TTI_LINE || it->kind == TTI_PAGES || is_ours(item))
+    if (!has_text(it->kind) || is_ours(item))
         return TT_ERROR_HANDLE;
     most = it->kind == TTI_WINDOW ? TTI_TITLE_MOST : TTI_TEXT_MOST;
     if (!tti_text_acceptable(text, most))
@@ -238,14 +311,15 @@ int tt_set_text(int handle, const char *text)
     return 0;
 }
 
-/* The place of a button or menu item, or an error. */
+/* The place of a button, checkbox or menu item, or an error. */
 static int find_pressable(int handle)
 {
     int item = find(handle);
 
     if (item < 0)
         return item;
-    if ((tti_items[item].kind != TTI_BUTTON && tti_items[item].kind != TTI_MENU_ENTRY) ||
+    if ((tti_items[item].kind != TTI_BUTTON && tti_items[item].kind != TTI_CHECK &&
+         tti_items[item].kind != TTI_MENU_ENTRY) ||
         is_ours(item))
         return TT_ERROR_HANDLE;
     return item;
@@ -254,48 +328,169 @@ static int find_pressable(int handle)
 int tt_set_enabled(int handle, int enabled)
 {
     int item = find(handle);
-    int is_page = item >= 0 && tti_items[item].kind == TTI_PAGE;
+    int kind = item < 0 ? 0 : tti_items[item].kind;
 
-    if (!is_page)
+    if (kind != TTI_PAGE && kind != TTI_OPTIONS && kind != TTI_DROPDOWN && kind != TTI_SLIDER)
         item = find_pressable(handle);
     if (item < 0)
         return item;
     if (tti_items[item].disabled == !enabled)
         return 0;
     tti_items[item].disabled = !enabled;
-    tti_input_changed(is_page ? tti_items[item].parent : item);
+    if (!enabled)
+        tti_input_disabled(item);
+    tti_input_changed(kind == TTI_PAGE ? tti_items[item].parent : item);
     return 0;
 }
 
-/* The place of an item that has a value, or an error. */
-static int find_with_value(int handle)
+/* ---- Entries ---- */
+
+static int find_with_entries(int handle)
 {
     int item = find(handle);
 
-    return item >= 0 && tti_items[item].kind != TTI_PAGES ? TT_ERROR_HANDLE : item;
+    return item >= 0 && tti_items[item].entries == NULL ? TT_ERROR_HANDLE : item;
+}
+
+/* The size of an item with entries may be another one now. */
+static void entries_changed(int item)
+{
+    tti_window_arrange(tti_items[item].window);
+    tti_menu_arrange(item);
+}
+
+int tt_add(int handle, const char *text)
+{
+    int item = find_with_entries(handle);
+    int number;
+
+    if (item < 0)
+        return item;
+    if (!tti_text_acceptable(text, TTI_TEXT_MOST))
+        return TT_ERROR_VALUE;
+    number = tti_entries_add(tti_items[item].entries, text);
+    if (number >= 0)
+        entries_changed(item);
+    return number;
+}
+
+int tt_clear(int handle)
+{
+    int item = find_with_entries(handle);
+
+    if (item < 0)
+        return item;
+    tti_input_disabled(item);
+    tti_entries_clear(tti_items[item].entries);
+    tti_items[item].value = -1;
+    tti_items[item].cursor = tti_items[item].offset = 0;
+    entries_changed(item);
+    return 0;
+}
+
+int tt_set_entry_enabled(int handle, int entry, int enabled)
+{
+    int item = find_with_entries(handle);
+
+    if (item < 0)
+        return item;
+    if (entry < 0 || entry >= tti_items[item].entries->count)
+        return TT_ERROR_VALUE;
+    tti_items[item].entries->table[entry].disabled = !enabled;
+    tti_input_changed(item);
+    return 0;
+}
+
+/* ---- Values ---- */
+
+/* The least and the greatest value that an item can have; 0 if it has none. */
+static int value_range(const tti_item *item, int *least, int *most)
+{
+    *least = 0;
+    switch (item->kind) {
+    case TTI_PAGES:
+        *most = -1;
+        for (int i = item->first; i >= 0; i = tti_items[i].next)
+            ++*most;
+        return 1;
+    case TTI_CHECK: *most = 1; return 1;
+    case TTI_OPTIONS:
+    case TTI_DROPDOWN:
+        *least = -1;
+        *most = item->entries->count - 1;
+        return 1;
+    case TTI_SLIDER:
+        *least = item->least;
+        *most = item->most;
+        return 1;
+    case TTI_PROGRESS:
+        *least = -1;
+        *most = item->most;
+        return 1;
+    default: return 0;
+    }
 }
 
 int tt_set_value(int handle, int value)
 {
-    int item = find_with_value(handle);
+    int item = find(handle);
+    int least;
+    int most;
 
     if (item < 0)
         return item;
-    if (tti_item_page(item, value) < 0)
+    if (!value_range(&tti_items[item], &least, &most))
+        return TT_ERROR_HANDLE;
+    if (value < least || value > most)
         return TT_ERROR_VALUE;
-    tti_input_open_page(item, value);
+    if (tti_items[item].kind == TTI_PAGES) {
+        tti_input_open_page(item, value);
+        return 0;
+    }
+    if (tti_items[item].kind == TTI_PROGRESS && value < 0)
+        tti_items[item].block = (tti_items[item].block + 1) % 1000000;
+    else if (tti_items[item].value == value)
+        return 0;
+    tti_items[item].value = value;
+    tti_input_changed(item);
     return 0;
 }
 
 int tt_value(int handle, int *value)
 {
-    int item = find_with_value(handle);
+    int item = find(handle);
+    int unused;
 
     if (item < 0)
         return item;
+    if (!value_range(&tti_items[item], &unused, &unused))
+        return TT_ERROR_HANDLE;
     if (value == NULL)
         return TT_ERROR_VALUE;
     *value = tti_items[item].value;
+    return 0;
+}
+
+int tt_set_range(int handle, int least, int most, int step)
+{
+    int item = find(handle);
+    tti_item *it;
+
+    if (item < 0)
+        return item;
+    it = &tti_items[item];
+    if (it->kind != TTI_SLIDER && it->kind != TTI_PROGRESS)
+        return TT_ERROR_HANDLE;
+    if (least > most || step < 1 || (it->kind == TTI_PROGRESS && least != 0))
+        return TT_ERROR_VALUE;
+    it->least = least;
+    it->most = most;
+    it->step = step;
+    if (it->value > most)
+        it->value = most;
+    if (it->value < least && it->kind == TTI_SLIDER)
+        it->value = least;
+    tti_input_changed(item);
     return 0;
 }
 

@@ -9,7 +9,8 @@ enum {
     TTI_DISABLED = 2,
     TTI_FOCUSED = 4,
     TTI_STOP = 8,
-    TTI_OPEN = 16 /* a tab */
+    TTI_OPEN = 16, /* a tab */
+    TTI_CHOSEN = 32 /* ticked; or the chosen row while the focus is elsewhere */
 };
 
 void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
@@ -41,6 +42,32 @@ void tti_paint_scroll_bar(tti_picture *picture, tti_rect rect, tti_scrolled scro
 tti_rect tti_scroll_handle(tti_rect rect, tti_scrolled scrolled);
 int tti_scroll_bar_at(tti_rect rect, tti_scrolled scrolled, int x, int y);
 void tti_paint_display(tti_picture *picture, tti_rect rect, const char *text);
+
+void tti_paint_check(tti_picture *picture, tti_rect rect, const char *text, int state);
+void tti_paint_option(tti_picture *picture, tti_rect rect, const char *text, int state);
+void tti_paint_dropdown(tti_picture *picture, tti_rect rect, const char *text, int state);
+/* One row of a list. */
+void tti_paint_row(tti_picture *picture, tti_rect rect, const char *text, int state);
+
+/* A number between two others. */
+typedef struct {
+    int least, most, value;
+} tti_measure;
+void tti_paint_slider(tti_picture *picture, tti_rect rect, tti_measure measure, int state);
+tti_rect tti_slider_handle(tti_rect rect, tti_measure measure);
+/* The value at this place, as if the middle of the handle were there. */
+int tti_slider_value(tti_rect rect, tti_measure measure, int x);
+/* step says where the block is if value is -1: then the end is not known. */
+void tti_paint_progress(tti_picture *picture, tti_rect rect, tti_measure measure, int step);
+
+/* The frame that shows where the keyboard is, around everything but buttons. */
+void tti_paint_ring(tti_picture *picture, tti_rect rect);
+/* Whole letters in the middle of the height. If they do not all fit, three dots say
+ * so: "100" cut to "10" would be another number. */
+enum { TTI_AT_LEFT, TTI_IN_MIDDLE, TTI_AT_RIGHT };
+void tti_paint_text(tti_picture *picture, tti_rect rect, const tti_font *font, const char *text,
+                    int side, int colour);
+void tti_paint_arrow(tti_picture *picture, tti_rect box, int down, int colour);
 
 /* The bar with its line below. rect.height is the bar without the line. */
 void tti_paint_title_bar(tti_picture *picture, tti_rect rect, const char *title,

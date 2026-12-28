@@ -48,6 +48,10 @@ void tti_checker(tti_picture *picture, tti_rect rect, int square);
 /* Dots of TTI_DOT, one in the middle of each square of this size. The squares are
  * counted from the corner of rect. */
 void tti_dots(tti_picture *picture, tti_rect rect, int square);
+/* Strokes from lower left to upper right, as in "/". */
+void tti_hatch(tti_picture *picture, tti_rect rect);
+/* Dots from start to end, the same distance from both. */
+void tti_dotted_line(tti_picture *picture, int x, int y, int length, int down);
 /* A dotted line along the inside of rect. round moves the corner dots in. */
 void tti_dotted_frame(tti_picture *picture, tti_rect rect, int round);
 

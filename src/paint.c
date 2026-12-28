@@ -16,10 +16,8 @@ static tti_rect moved(tti_rect rect, int by)
     return rect;
 }
 
-/* Whole letters in the middle of rect. If they do not all fit, three dots say
- * so: "100" cut to "10" would be another button. */
-static void centred_text(tti_picture *picture, tti_rect rect, const tti_font *font,
-                         const char *text, int colour)
+void tti_paint_text(tti_picture *picture, tti_rect rect, const tti_font *font, const char *text,
+                    int side, int colour)
 {
     int bytes = (int)strlen(text);
     int is_cut = tti_text_width(font, text) > rect.width;
@@ -27,15 +25,17 @@ static void centred_text(tti_picture *picture, tti_rect rect, const tti_font *fo
     int dots = is_cut ? tti_letter_width(font, 0x2026) : 0;
     tti_rect before = picture->clip;
     int width;
-    int left;
+    int left = rect.x;
 
     if (dots > rect.width)
         return;
     if (is_cut)
         bytes = tti_fitting_bytes(font, text, rect.width - dots);
     width = tti_drawn_width(font, text, bytes, picture->scale);
-    /* What is left over goes to both sides. */
-    left = rect.x + (rect.width - width - dots) / 2;
+    if (side == TTI_IN_MIDDLE)
+        left += (rect.width - width - dots) / 2;
+    else if (side == TTI_AT_RIGHT)
+        left += rect.width - width - dots;
     picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
     tti_text_part(picture, font, left, y, text, bytes, colour);
     if (is_cut)
@@ -91,8 +91,8 @@ void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
                            TTI_CORE_CORNER_ROWS, TTI_INK);
         }
     }
-    centred_text(picture, room, font, text,
-                 inside == TTI_INK ? TTI_PAPER : TTI_INK);
+    tti_paint_text(picture, room, font, text, TTI_IN_MIDDLE,
+                   inside == TTI_INK ? TTI_PAPER : TTI_INK);
 }
 
 static int label_step(const tti_font *font, int centred)
@@ -221,7 +221,7 @@ static void bar_with_title(tti_picture *picture, tti_rect rect, const char *titl
         tti_fill(picture, plate, TTI_PAPER);
         plate.x += TTI_TITLE_PADDING;
         plate.width -= 2 * TTI_TITLE_PADDING;
-        centred_text(picture, plate, &tti_font_bold, title, TTI_INK);
+        tti_paint_text(picture, plate, &tti_font_bold, title, TTI_IN_MIDDLE, TTI_INK);
     }
 }
 
@@ -262,7 +262,8 @@ void tti_paint_menu_title(tti_picture *picture, tti_rect rect, const char *text,
 
     rect = tti_rect_sane(rect);
     tti_fill(picture, rect, inside);
-    centred_text(picture, rect, &tti_font_bold, text, inside == TTI_INK ? TTI_PAPER : TTI_INK);
+    tti_paint_text(picture, rect, &tti_font_bold, text, TTI_IN_MIDDLE,
+                   inside == TTI_INK ? TTI_PAPER : TTI_INK);
 }
 
 void tti_paint_menu(tti_picture *picture, tti_rect rect)
@@ -305,7 +306,7 @@ void tti_paint_menu_entry(tti_picture *picture, tti_rect rect, const char *text,
         room.width = tti_text_width(&tti_font_bold, text);
     else
         room.width -= room.width % tti_font_bold.width;
-    centred_text(picture, room, &tti_font_bold, text, colour);
+    tti_paint_text(picture, room, &tti_font_bold, text, TTI_IN_MIDDLE, colour);
 }
 
 void tti_paint_ground(tti_picture *picture, tti_rect rect) { tti_dots(picture, rect, TTI_GROUND); }
@@ -366,7 +367,7 @@ void tti_paint_tab(tti_picture *picture, tti_rect rect, const char *text, int st
                   TTI_INK);
     room = tti_rect_sane((tti_rect){room.x + TTI_BORDER, room.y, room.width - 2 * TTI_BORDER,
                                     room.height});
-    centred_text(picture, room, &tti_font_bold, text, TTI_INK);
+    tti_paint_text(picture, room, &tti_font_bold, text, TTI_IN_MIDDLE, TTI_INK);
 }
 
 /* The way of the handle, between the arrows. */
@@ -414,18 +415,22 @@ int tti_scroll_bar_at(tti_rect rect, tti_scrolled scrolled, int x, int y)
     return y >= handle.y + handle.height ? TTI_BELOW : TTI_HANDLE;
 }
 
-static void arrow(tti_picture *picture, tti_rect box, int down, int pressed)
+void tti_paint_arrow(tti_picture *picture, tti_rect box, int down, int colour)
 {
     static const int widths[] = {2, 6, 10, 12};
     int x = box.x + box.width / 2;
     int y = box.y + (box.height - 8) / 2;
 
-    tti_fill(picture, box, pressed ? TTI_INK : TTI_PAPER);
     for (int i = 0; i < 4; i++) {
         int width = widths[down ? 3 - i : i];
-        tti_fill(picture, (tti_rect){x - width / 2, y + 2 * i, width, 2},
-                 pressed ? TTI_PAPER : TTI_INK);
+        tti_fill(picture, (tti_rect){x - width / 2, y + 2 * i, width, 2}, colour);
     }
+}
+
+static void arrow(tti_picture *picture, tti_rect box, int down, int pressed)
+{
+    tti_fill(picture, box, pressed ? TTI_INK : TTI_PAPER);
+    tti_paint_arrow(picture, box, down, pressed ? TTI_PAPER : TTI_INK);
 }
 
 void tti_paint_scroll_bar(tti_picture *picture, tti_rect rect, tti_scrolled scrolled,

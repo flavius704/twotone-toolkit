@@ -101,8 +101,22 @@ void tti_event_time(uint32_t server_time)
     happened = now - (uint32_t)(age > 0 ? age : 0);
 }
 
+/* A slider that is dragged changes many times. The program reads the value anyway, so
+ * the last one is enough. */
+static int is_repeated(const tt_event *event)
+{
+    const tt_event *last;
+
+    if (queue_length == 0 || event->type != TT_EVENT_CHANGE)
+        return 0;
+    last = &queue[queue_length - 1];
+    return last->type == TT_EVENT_CHANGE && last->item == event->item;
+}
+
 void tti_event_add(const tt_event *event)
 {
+    if (is_repeated(event))
+        queue_length--;
     if (queue_length == queue_room) {
         int room = queue_room == 0 ? 16 : queue_room * 2;
         tt_event *larger = NULL;

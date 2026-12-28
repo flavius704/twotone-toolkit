@@ -18,9 +18,14 @@ int tti_layout_place(int window_item, tti_rect inside);
 tti_rect tti_layout_inside(const tti_item *item);
 tti_rect tti_layout_tab(int page);
 tti_rect tti_layout_scroll_bar(const tti_item *item);
+/* One of several options. */
+tti_rect tti_layout_option(const tti_item *item, int number);
+/* In the window of the open list: the rows that can be seen, and one of them. */
+tti_rect tti_layout_popup(const tti_item *list);
+tti_rect tti_layout_row(const tti_item *list, int number);
 /* 1 if a window holds nothing but panels: then dots are seen between them. */
 int tti_layout_on_ground(int window_item);
-/* The size of a menu when it is open. Places its entries. */
+/* The size of a menu or a drop-down list when it is open. Places the entries. */
 void tti_layout_menu(int menu, int *width, int *height);
 
 int tti_layout_has_menus(int window_item);
