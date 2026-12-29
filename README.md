@@ -5,8 +5,8 @@ and Wayland. Two colours, hard shadows, no greys.
 
 ![The TwoTone samplers on FreeBSD with twm](docs/pictures/freebsd-twm.png)
 
-It looks like software from around 1990 and is made for computers that are still at work:
-old ones, small ones, and the ones beside a machine in a workshop.
+It looks like software from around 1990 and is made for legacy computers or
+low-performance hardware such as the Raspberry Pi.
 
 - **Small.** Five copies of the sample calculator need about 30 to 50 % less memory than five
   copies of `xcalc`. A program that waits uses no processor time.
@@ -186,7 +186,7 @@ All of them, with causes and links: [docs/known-limits.md](docs/known-limits.md)
 | `examples/` | small programs in C, C++, Python and Rust, which a test builds and uses |
 | `demo/` | the calculator and the parts, as samplers, and two mock-ups of larger programs |
 | `docs/` | the manual, event loops, testing, measurements, known limits |
-| `packaging/gentoo/` | packages for Gentoo |
+| `packaging/gentoo/` | a package for Gentoo, always of the newest state |
 | `tools/check-all.sh` | all checks that must pass before a merge |
 | `third_party/` | the source of the bundled font |
 

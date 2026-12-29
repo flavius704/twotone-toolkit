@@ -336,8 +336,9 @@ TT_PUBLIC int tt_set_value(int item, int value);
 TT_PUBLIC int tt_value(int item, int *value);
 
 /* Text that the user writes. A field has one line and holds 10,000 bytes, an area has
- * many and holds 1,000,000. What is longer is cut when the user pastes it. An area
- * breaks lines at words, always has a scroll bar, and takes room like a scrolled area.
+ * many. In this version it holds 1,000,000 and always breaks lines at words, and what is
+ * too long is cut when the user pastes it. None of that is meant to stay. An area
+ * always has a scroll bar, and takes room like a scrolled area.
  * text can be "".
  *
  * While one of them has the keyboard, letters go into it and not to the buttons that

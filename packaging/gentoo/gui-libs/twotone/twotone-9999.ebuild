@@ -7,16 +7,14 @@ PYTHON_COMPAT=( python3_{11..14} )
 inherit cmake python-any-r1 xdg
 
 DESCRIPTION="A small library for programs with windows, in two colours, for X and Wayland"
-# It has no address of its own yet. With one, it goes here, into EGIT_REPO_URI and SRC_URI.
-HOMEPAGE="https://wiki.gentoo.org/wiki/No_homepage"
+HOMEPAGE="https://github.com/flavius704/twotone-toolkit"
 
 if [[ ${PV} == 9999 ]]; then
 	inherit git-r3
-	# Never used, see src_unpack. The eclass wants one before it looks at the override.
-	EGIT_REPO_URI="https://twotone.invalid/twotone/toolkit.git"
+	EGIT_REPO_URI="https://github.com/flavius704/twotone-toolkit.git"
 else
-	SRC_URI="${P}.tar.gz"
-	RESTRICT="fetch"
+	SRC_URI="https://github.com/flavius704/twotone-toolkit/archive/refs/tags/v${PV}.tar.gz -> ${P}.tar.gz"
+	S="${WORKDIR}/twotone-toolkit-${PV}"
 	KEYWORDS="~amd64"
 fi
 
@@ -25,7 +23,7 @@ LICENSE="MIT OFL-1.1"
 SLOT="0"
 IUSE="+X samplers static-libs test +truetype +wayland"
 REQUIRED_USE="|| ( X wayland )"
-RESTRICT+=" !test? ( test )"
+RESTRICT="!test? ( test )"
 
 # fontconfig and freetype are loaded when a program first asks for a font of the system.
 RDEPEND="
@@ -58,24 +56,8 @@ BDEPEND="
 	)
 "
 
-pkg_nofetch() {
-	einfo "There is no place for downloads yet. Make the file from the repository, and put it into"
-	einfo "your DISTDIR:"
-	einfo "    git archive --prefix=${P}/ -o ${P}.tar.gz v${PV}"
-}
-
 pkg_setup() {
 	use test && python-any-r1_pkg_setup
-}
-
-src_unpack() {
-	if [[ ${PV} == 9999 ]]; then
-		[[ -n ${EGIT_OVERRIDE_REPO_TWOTONE_TOOLKIT} ]] ||
-			die "Say where the repository is, in EGIT_OVERRIDE_REPO_TWOTONE_TOOLKIT"
-		git-r3_src_unpack
-	else
-		default
-	fi
 }
 
 src_configure() {

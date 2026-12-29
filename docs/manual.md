@@ -1,9 +1,9 @@
 # The manual of the TwoTone Application Toolkit
 
-This is for people who write a program with TwoTone. It is written in C, and
-[chapter 14](#14-other-languages) says how to do the same in other languages. `twotone.h` has a few
-more details of each function. Whole programs are in [`examples/`](../examples): the same
-shopping list in C, C++, Python and Rust.
+This is for people who write a program with TwoTone. It is written in C, and [chapter
+14](#14-other-languages) says how to do the same in other languages. `twotone.h` has a few more
+details of each function. Whole programs are in [`examples/`](../examples): the same shopping list
+in C, C++, Python and Rust.
 
 1. [The first window](#1-the-first-window)
 2. [Compiling](#2-compiling)
@@ -138,7 +138,16 @@ one of your choice, such as `"garden-planner"`: letters, digits, `-`, `_` and `.
 looks for the file `garden-planner.desktop` to find the name and the icon of the program.
 
 For `colours` take `TT_COLOURS_2`. Only a window that shows pictures in colour, or has a part in
-a colour of its own, needs `TT_COLOURS_FULL`; everything else looks the same in both.
+a colour of its own, needs `TT_COLOURS_FULL`; everything else looks the same in both. On a display
+with too few colours, `tt_window()` then returns `TT_ERROR_COLOURS`. So try again with two:
+
+```c
+int panel = tt_window("Oven", TT_COLOURS_FULL);
+
+if (panel == TT_ERROR_COLOURS)
+    panel = tt_window("Oven", TT_COLOURS_2);
+```
+
 `TT_COLOURS_16` and `TT_COLOURS_256` are not built yet.
 
 A new window cannot be seen. Fill it first, then call `tt_show()`. You can add and change things
@@ -224,17 +233,28 @@ int tt_set_optional(int item, int optional);
   equal. As soon as one item in a grid has a weight, each column is only as wide as it has to be,
   and the rest goes to those with a weight: 1 and 3 share it as one to three. The same for rows.
   Outside of a grid, only the rows count: `tt_weight(table, 0, 1)` gives a table the height that
-  is left over when the window grows.
+  is left over when the window grows. A grid gets some of the height only if something in it has a
+  weight for the rows, or if nothing in it has any weight.
 - `tt_span()` lets an item cover several cells.
 - `tt_set_size()` gives a least size to lists, tables, logs, text areas, scrolled areas and
-  pictures. For a window
-  it is the size that it opens with.
+  pictures, with their frame. For a window it is the size that it opens with, but it never opens
+  smaller than what is in it needs. Later the user, or the desktop, can make it smaller than that.
+  Then something is cut off, or lies over something else.
 - `tt_set_optional()`: this item goes away while the window is too narrow for all.
+
+**If nothing has a weight**, the height that is left over goes to panels, scrolled areas, pages,
+text areas, lists, tables, logs, pictures, and grids whose cells are all equal, to each the same.
+If you do not want a panel to grow, give a weight to something else; an empty label will do.
+
+**A text that gets longer moves other things.** If a label needs one more line, everything below
+it goes down. Where the user must find a button without looking, put the text that changes below
+it, or in a `tt_display()` or a field that is read only, which always have one line.
 
 The sizes are **logical units**. On a usual screen that is one pixel, on a fine one it is two or
 three. A letter is 8 units wide, a line of text is 16 high. For a height that shows 5 rows: a row
 of a list has 36, of a table 34 and its headings 36, of a log 22, of a text area 24, and about 10
-for the frame.
+for the frame. A button has 44, a field 40, a checkbox 32, a title of a panel 28, the menu bar and
+the line of help 34 each. 12 lie between two things, and 14 between them and the edge.
 
 A label with a field beside it that takes the rest, and two buttons of the same size below:
 
@@ -268,8 +288,8 @@ int tt_value(int item, int *value);
 int tt_set_range(int item, int least, int most, int step);
 ```
 
-**The frame** with a second line around it shows where the keyboard is. A chosen row is black while
-the keyboard is in its list, and has only an outline while it is elsewhere.
+**The frame** with a second line around it shows where the keyboard is. A chosen row is black
+while the keyboard is in its list, and has only an outline while it is elsewhere.
 
 A button sends `TT_EVENT_PRESS`. All others have a value, which is a whole number, and send
 `TT_EVENT_CHANGE` when the user has changed it:
@@ -307,7 +327,9 @@ If your program does not agree with a change, it sets the old value again. Sever
 short time can come as one event, so always read the value and never count events.
 
 `tt_set_enabled(item, 0)` takes a part out of use: it is drawn with dots, and the user cannot
-press it.
+press it. It works for entries of menus, too. If the keyboard is at that part, it stays there, and
+the user has to press Tab: better go on with `tt_set_focus()`, for instance after a button "Save"
+that has nothing more to do.
 
 ## 7. Text
 
@@ -328,7 +350,7 @@ int tt_set_hint(int item, const char *hint);
 
 | Part | |
 |---|---|
-| `tt_label()` | text to read. If it is too long for one line, it takes several |
+| `tt_label()` | text to read. If it is too long for one line, it takes several. `\n` begins a new one. A word that is longer than a line, such as a path, ends with dots |
 | `tt_display()` | one line in large letters, at the right, as on a pocket calculator |
 | `tt_field()` | one line that the user writes |
 | `tt_password()` | the same, with dots instead of letters |
@@ -365,15 +387,17 @@ tt_set_range(width, 0, 2500, 5); /* 0.0 to 250.0, in steps of 0.5 */
 tt_set_value(width, 195);        /* 19.5 */
 ```
 
-The two buttons, or Ctrl with the arrows up and down, change it by one step, from the value that is
-there. The user can also type a value between the steps.
+The two buttons, or Ctrl with the arrows up and down, change it by one step, from the value that
+is there. The user can also type a value between the steps.
 
 What the user types counts when it is finished: with Enter, by going elsewhere, or by pressing a
 button or its key. Then `TT_EVENT_CHANGE` comes first, and after it the event of the button. A
 value outside of the range never counts. While it stands there, the field shows a sign, and Enter
-does nothing. **If the user goes elsewhere, the old number comes back,** and your program hears
-nothing of it. So write the range beside the field, and show what your program is going to do
-with the number.
+does nothing. **If the user goes elsewhere or presses a button, the old number comes back,** and
+your program hears nothing of it: whoever types 900 where 600 is the most, and presses "Start",
+starts with the number from before. So write the range beside the field, and show what your
+program is going to do with the number. If a wrong number can do harm, do not use `tt_number()`
+for it: [chapter 13](#13-programs-that-move-something) has another way.
 
 ## 8. Lists, tables and logs
 
@@ -416,7 +440,7 @@ tt_weight(table, 0, 1);
 ```
 
 `tt_set_value()` chooses a row and scrolls to it. A click or the arrow keys choose one, too:
-`TT_EVENT_CHANGE`, and `tt_value()` says which. Enter or two clicks send `TT_EVENT_ACTIVATE`:
+`TT_EVENT_CHANGE`, and `tt_value()` says which row. Enter or two clicks send `TT_EVENT_ACTIVATE`:
 that is the moment to open something. After `tt_clear()` or when the chosen row was removed, the
 value is -1.
 
@@ -436,16 +460,21 @@ heading of a column, and the table does the rest. Only the places change: **a ro
 number.** So the number can be the place in an array of yours, and `tt_add()` still returns the
 next number, although the new row is shown at its place in the order. With `TT_COLUMN_SORT_OWN`,
 your program gets `TT_EVENT_SORT`, asks `tt_sorted()` for the column, and gives the new order
-with `tt_set_order()`.
+with `tt_set_order()`. Texts are sorted as the language of the user does it. The order stays after
+`tt_clear()`, for the rows that you add then. All headings are underlined, also those that cannot
+be pressed. The columns are as wide as the texts in them, so they can move when the rows change.
 
-**Several rows** can be chosen after `tt_set_multiple(list, 1)`. Go through all rows and ask
-`tt_selected()` for each.
+**Several rows** can be chosen after `tt_set_multiple(list, 1)`. The user does it with Ctrl or
+Shift and a click, with Shift and the arrows, with Ctrl and the arrows and then Ctrl and Space, or
+with Ctrl+A for all. Go through all rows and ask `tt_selected()` for each. `tt_value()` is only
+one of them, usually the last one that the user went to. `tt_set_value()` chooses one row and no
+other, so call it before `tt_set_selected()`.
 
-**If choosing already does something**, for instance starts a song, call `tt_set_careful(list, 1)`.
-Then the arrow keys only look around, and nothing is chosen until Enter, Space or a click.
+**If choosing already does something**, for instance starts a song, call `tt_set_careful(list,
+1)`. Then the arrow keys only look around, and nothing is chosen until Enter, Space or a click.
 
-**A log** is for lines that only the program writes. `tt_add()` puts one at the end, and when there
-are more than `lines`, the oldest goes.
+**A log** is for lines that only the program writes. `tt_add()` puts one at the end, and when
+there are more than `lines`, the oldest goes.
 
 ## 9. Menus, keys and help
 
@@ -472,10 +501,14 @@ tt_set_key(quit, 'q', TT_CTRL);
 An entry of a menu sends `TT_EVENT_PRESS` like a button. `tt_check()` in a menu is an entry that
 can be ticked. `tt_context_menu()` makes the menu for the right button, for one item or for a
 whole window; fill it in the same way. If the user opens it on a row of a list, that row is
-chosen first.
+chosen first, unless it is one of several that are chosen already: then all stay chosen.
 
-`tt_set_key()` is for buttons, checkboxes and entries of menus. The key is a letter, such as `'s'`,
-or one of these:
+**With the keyboard**, F10 or Alt opens the menus, and Shift+F10 or the Menu key the context menu
+of the part that has the keyboard. Pictures and labels never have it. If they have a context menu,
+its entries need keys of their own, or have to be in another menu as well.
+
+`tt_set_key()` is for buttons, checkboxes and entries of menus. The key is a letter, such as
+`'s'`, or one of these:
 
 `TT_KEY_ENTER`, `TT_KEY_ESCAPE`, `TT_KEY_TAB`, `TT_KEY_BACKSPACE`, `TT_KEY_DELETE`,
 `TT_KEY_INSERT`, `TT_KEY_LEFT`, `TT_KEY_RIGHT`, `TT_KEY_UP`, `TT_KEY_DOWN`, `TT_KEY_HOME`,
@@ -483,13 +516,22 @@ or one of these:
 1` is F2, up to F12.
 
 `modifiers` is 0, or `TT_CTRL`, `TT_ALT` and `TT_SHIFT` added together. An item can have up to 4
-keys. While the user writes in a field, plain letters go into the field and not to buttons.
+keys. If two items have the same one, only one of them hears of it. That is fine for a button and
+the entry of a menu that does the same: give both the key, and do the same for both.
 
-A key that nothing uses comes as `TT_EVENT_KEY`. A letter has its Unicode number there.
+While the user writes in a field, everything that is needed for writing goes into the field and
+not to buttons: letters, Backspace, **Delete**, the keys that move the cursor, and Ctrl with A, C,
+V, X, Y and Z. While a menu or a drop-down list is open, it gets all keys, and those of your
+buttons do nothing, except for a stop button.
+
+A key that nothing uses comes as `TT_EVENT_KEY`. A letter has its Unicode number there. **Look at
+`event.window`, too:** while a question or a file window is open, its keys come as well, with the
+question as the window.
 
 The user goes from one part to the next with Tab. `tt_set_focus()` puts the keyboard somewhere,
 for instance into the first field. That also works before `tt_show()`. `tt_set_help()` explains a
-part in a line at the bottom of the window, which is seen while the user is at that part. Keep it
+part in a line at the bottom of the window, which is seen while the user is at that part. The line
+is there as soon as one part has such a text, and is empty for the others. Keep it
 short: it does not make the window wider, and ends with dots.
 
 **Escape** has work of its own: it closes a menu or a list, and brings the old value back while a
@@ -554,9 +596,9 @@ while (tt_wait(&event, -1) > 0) {
 }
 ```
 
-The user has already been asked whether a file that exists may be replaced. Nothing is added to the
-name: if the user writes `list`, the file is `list` and not `list.txt`. `tt_add_place()` adds a
-folder of yours to the places at the left of the file window.
+The user has already been asked whether a file that exists may be replaced. Nothing is added to
+the name: if the user writes `list`, the file is `list` and not `list.txt`. `tt_add_place()` adds
+a folder of yours to the places at the left of the file window.
 
 ## 11. Pictures, colours, fonts and icons
 
@@ -581,7 +623,7 @@ tt_set_size(place, 200, 100);
 tt_show(window);
 while (tt_wait(&event, -1) > 0 && event.type != TT_EVENT_CLOSE) {
     if (event.type == TT_EVENT_SIZE && event.item == place &&
-        tt_picture_size(place, &width, &height) == 0) {
+        tt_picture_size(place, &width, &height) == 0 && width > 0 && height > 0) {
         int stride = (width + 7) / 8;
         unsigned char *bits = calloc((size_t)stride, (size_t)height);
         if (bits == NULL)
@@ -597,7 +639,9 @@ while (tt_wait(&event, -1) > 0 && event.type != TT_EVENT_CLOSE) {
 `TT_PICTURE_BITS` has one bit for each pixel, 1 is ink, and the highest bit of a byte is at the
 left. `TT_PICTURE_PHOTO` is the same for photographs, where 1 is always the darker colour.
 `TT_PICTURE_RGB` has a `uint32_t` for each pixel, `0xRRGGBB`, and needs a window with
-`TT_COLOURS_FULL`. `stride` is the number of bytes from one row to the next.
+`TT_COLOURS_FULL`. `stride` is the number of bytes from one row to the next. In a window that is
+too small, the place can be 0 pixels high, whatever you have asked for. The bits of a PBM file
+(`P4`) are the same as those of `TT_PICTURE_BITS`.
 
 **Colours.** Everything has two, ink and paper. They are black on white, unless **the user** has
 chosen others for all programs. Your program cannot change that. But in a window with
@@ -610,11 +654,12 @@ int warning = tt_label(full, "Too hot");
 tt_set_colours(warning, 0xC00000, 0xFFFFFF);
 ```
 
-`TT_COLOUR_OF_USER` for both takes them away again. Never let a colour alone say something: not
-everybody can see it.
+A stop button can have colours as well. Where the window has only two, `tt_set_colours()` returns
+`TT_ERROR_COLOURS` and changes nothing. `TT_COLOUR_OF_USER` for both takes them away again. Never
+let a colour alone say something: not everybody can see it.
 
-**Fonts** can be changed on buttons only. `""` is the bundled font, in size 16 or 32. Another name,
-such as `"sans"` or `"Liberation Sans:bold"`, is a font of the system, in size 8 to 200.
+**Fonts** can be changed on buttons only. `""` is the bundled font, in size 16 or 32. Another
+name, such as `"sans"` or `"Liberation Sans:bold"`, is a font of the system, in size 8 to 200.
 
 **The icon.** On X, `tt_set_icon()` gives one to the windows of your program: a picture like
 `TT_PICTURE_BITS`, 32 x 32 is a good size. **Under Wayland a program cannot do that.** There the
@@ -706,17 +751,37 @@ That is all it does. **It is not an emergency stop.** An emergency stop is a swi
 machine that cuts the power, and works without any software: your program, this library, the
 display server or the computer can fail at every moment. Do not call a button "emergency stop".
 
-**The key of a stop button**, for instance Escape, always counts the first time, also while a
-menu is open or something is being typed into a number. The same is true for a click on it beside
-an open menu. For all other buttons, that first key or click only closes the menu. But letters
-and digits are written into a field that has the keyboard, so take Escape or a function key and
-not a letter.
+**The key of a stop button**, for instance Escape, always counts the first time, also while a menu
+is open or something is being typed into a number. The same is true for a click on it beside an
+open menu. For all other buttons, that first click only closes the menu, and their keys do nothing
+until it is closed. But letters and digits are written into a field that has the keyboard, so take
+Escape or a function key and not a letter.
 
 A button does nothing while a dialog is in front of it, or on a page that is not open, and
 neither does its key. So a stop button belongs outside of all pages, and a program that moves a
 machine should not open dialogs meanwhile. With the pointer, a button sends its event when it is
 let go, and with a key when the key goes down. There is no event for the other end: a movement
 that lasts as long as a finger is on a button cannot be made with this library.
+
+**A wrong number must not start anything.** After a wrong one, `tt_number()` goes back to the old
+one without a word. So take a field, and look at the text yourself when "Start" is pressed:
+
+```c
+char typed[20];
+char *end;
+long seconds;
+
+int length = tt_text(field, typed, sizeof typed);
+
+seconds = length < 0 ? 0 : strtol(typed, &end, 10);
+if (length < 1 || length >= (int)sizeof typed || *end != '\0' || seconds < 1 || seconds > 600) {
+    tt_set_valid(field, 0); /* and do not start */
+    tt_set_focus(field);
+} else {
+    tt_set_valid(field, 1);
+    printf("start for %ld seconds\n", seconds);
+}
+```
 
 ## 14. Other languages
 
@@ -753,8 +818,8 @@ functions that write into your memory, use these: `text_of(item)`, `answer_of(qu
 `cell_of(item, entry, column)`, `value_of(item)` and `descriptors()`. Where another function
 wants a pointer to a number, look at how `value_of()` does it.
 
-`wait()` without a limit never returns `None`. With a limit, `None` means that the time is over, so
-the loop has to go on. A clock:
+`wait()` without a limit never returns `None`. With a limit, `None` means that the time is over,
+so the loop has to go on. A clock:
 
 ```python
 import time
@@ -806,14 +871,16 @@ final. After `tt_quit()`, a program may call `tt_init()` again.
 | Rows of a list or a table | 1,000,000 |
 | Text of a button, a label, an entry or a field | 10,000 bytes |
 | Title of a window, line of help, text of a question | 1,000 bytes |
-| Text of an area or a log | 1,000,000 bytes |
+| Text of a log | 1,000,000 bytes |
 | Fonts of the system in use at the same time | 64 |
 | Width of a menu | 80 letters, or the screen. What is longer ends with dots |
 
-**Not there yet:** menus that scroll when they are higher than the screen; a menu for Cut, Copy
-and Paste in text; asking for the place of the cursor, or setting a selection; text areas without
-line breaks; asking a table in which order its rows are shown; other fonts than the bundled one
-except on buttons.
+**Text areas are going to change.** In this version they hold 1,000,000 bytes, always break long
+lines, and a program can neither ask for the cursor nor select something. None of that is meant to
+stay. So do not build on it, and always ask `tt_text()` how long a text is.
+
+**Not there yet:** menus that scroll when they are higher than the screen; asking a table in which
+order its rows are shown; other fonts than the bundled one except on buttons.
 
 ## 17. Trying a program
 
@@ -826,4 +893,15 @@ These variables in the environment help while you work on a program:
 | `TT_COLOURS="amber on black"` | other colours. Try your program in white on black at least once |
 
 Before you give your program to others: use it once with the keyboard alone, once in the
-smallest size of its window, and once with `TT_SCALE=2`.
+smallest size of its window, and once with `TT_SCALE=2`. With the keyboard:
+
+| | |
+|---|---|
+| Tab, Shift+Tab, arrows | to the next part, or the one before |
+| Space, Enter | presses, ticks, opens |
+| Left, Right at the tabs | another page |
+| Up in the first row of a table | to the headings. Left and Right go on, Enter sorts |
+| Page Up, Page Down | scrolls |
+| F10, Alt | the menus |
+| Shift+F10, Menu | the context menu |
+| Escape | closes what is open |

@@ -3,8 +3,8 @@
 <pkgmetadata>
 	<!-- maintainer-needed -->
 	<longdescription lang="en">
-		A small C library for making programs with windows, under X and Wayland, for aged and
-		industrial computers. Everything is drawn in two colours.
+		A small C library for making programs with windows, under X and Wayland, for legacy
+		computers or low-performance hardware. Everything is drawn in two colours.
 	</longdescription>
 	<use>
 		<flag name="samplers">Install the Calculator and the program that shows every part</flag>
