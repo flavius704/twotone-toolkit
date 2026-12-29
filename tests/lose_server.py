@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The display server is killed under a running program. The program must end by
 itself, with an error, and without using the processor.
-Usage: lose_server.py idle|menu PROGRAM"""
+Usage: lose_server.py idle|menu PROGRAM..."""
 import os
 import signal
 import sys
@@ -10,8 +10,8 @@ import time
 from sway import Program, User, at_rest, processor_time, wait_until, windows
 
 
-situation, command = sys.argv[1:3]
-program = Program(command)
+situation, *command = sys.argv[1:]
+program = Program(*command)
 if "SWAYSOCK" in os.environ:
     wait_until(lambda: windows(), "a window")
     at_rest()

@@ -31,6 +31,7 @@ const ACTIVATE: i32 = 7;
 const KEY_DELETE: c_int = 127;
 const CTRL: c_int = 2;
 
+// With "edition 2024", Rust wants `unsafe extern "C"` here. Older ones do not know that yet.
 #[link(name = "twotone")]
 extern "C" {
     fn tt_init(api_version: c_int) -> c_int;

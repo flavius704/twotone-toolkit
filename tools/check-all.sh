@@ -24,7 +24,8 @@ build_and_test() { # name, cmake options...
     name=$1
     shift
     rm -f "$work/$name.passed"
-    cmake -S "$root" -B "$work/$name" -DTWOTONE_WERROR=ON "$@" > "$work/$name.log" 2>&1 &&
+    cmake -S "$root" -B "$work/$name" -DTWOTONE_WERROR=ON \
+        -DTWOTONE_TEST_MOUNTS=ON "$@" > "$work/$name.log" 2>&1 &&
         cmake --build "$work/$name" -j 2 >> "$work/$name.log" 2>&1 &&
         ctest --test-dir "$work/$name" --output-on-failure -LE server >> "$work/$name.log" 2>&1 &&
         touch "$work/$name.passed"
@@ -106,6 +107,9 @@ for name in $server_builds; do
     printf '%-18s %s\n' "$name" "$(grep 'tests passed' "$work/$name.server")"
     # A missing server must not look like success.
     if grep 'Skipped' "$work/$name.server"; then echo "Not everything was tested"; exit 1; fi
+    # This one is not even built where mounts are forbidden.
+    grep -q ' test_mounts_' "$work/$name.server" ||
+        { echo "$name: the lists of mounted disks were not tested"; exit 1; }
 done
 
 say "Neither X nor Wayland: must be refused"

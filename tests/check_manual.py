@@ -60,6 +60,7 @@ for missing in sorted(field for field in fields if f"`{field}`" not in manual):
     faults.append(f"{missing} of tt_event is not in the manual")
 
 declared = set()
+explained = manual # without the blocks that only declare functions
 programs = 0
 for block in re.finditer(r"^```(\w+)\n(.*?)^```$", manual, re.DOTALL | re.MULTILINE):
     kind, code = block.groups()
@@ -82,6 +83,7 @@ for block in re.finditer(r"^```(\w+)\n(.*?)^```$", manual, re.DOTALL | re.MULTIL
     elif re.match(r"(int|void|const char \*) ?tt_\w+\(", code):
         whole = f"#include <twotone.h>\n#line {line}\n{code}"
         declared |= names(r"\b(tt_\w+)\(", code)
+        explained = explained.replace(code, "")
     else:
         whole = PIECE % (line, code)
     result = subprocess.run(
@@ -92,6 +94,8 @@ for block in re.finditer(r"^```(\w+)\n(.*?)^```$", manual, re.DOTALL | re.MULTIL
         faults.append(f"Line {line} of the manual:\n{result.stderr}")
 for missing in sorted(public - declared):
     faults.append(f"{missing} is not declared in the manual")
+for missing in sorted(public - names(r"\btt_\w+", explained)):
+    faults.append(f"{missing} is declared in the manual, but not explained or used")
 if programs != 1:
     faults.append(f"{programs} whole programs instead of 1")
 

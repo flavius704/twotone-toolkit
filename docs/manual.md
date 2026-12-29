@@ -242,6 +242,8 @@ int tt_set_optional(int item, int optional);
   Then something is cut off, or lies over something else.
 - `tt_set_optional()`: this item goes away while the window is too narrow for all.
 
+`tt_span()` and `tt_set_optional()` are only for what stands directly in a grid.
+
 **If nothing has a weight**, the height that is left over goes to panels, scrolled areas, pages,
 text areas, lists, tables, logs, pictures, and grids whose cells are all equal, to each the same.
 If you do not want a panel to grow, give a weight to something else; an empty label will do.
@@ -252,9 +254,10 @@ it, or in a `tt_display()` or a field that is read only, which always have one l
 
 The sizes are **logical units**. On a usual screen that is one pixel, on a fine one it is two or
 three. A letter is 8 units wide, a line of text is 16 high. For a height that shows 5 rows: a row
-of a list has 36, of a table 34 and its headings 36, of a log 22, of a text area 24, and about 10
-for the frame. A button has 44, a field 40, a checkbox 32, a title of a panel 28, the menu bar and
-the line of help 34 each. 12 lie between two things, and 14 between them and the edge.
+of a list has 36, of a table 34 and its headings 36, of a log 22, of a text area 24. Add 4 for the
+frame, and 20 for that of a log or a text area. A button has 44, a field 40, a checkbox 32, a
+title of a panel 28, the menu bar and the line of help 34 each. 12 lie between two things, and 14
+between them and the edge.
 
 A label with a field beside it that takes the rest, and two buttons of the same size below:
 
@@ -375,7 +378,8 @@ free(text);
 
 A field sends `TT_EVENT_CHANGE` with each change, and `TT_EVENT_ACTIVATE` when the user presses
 Enter. While the text is not acceptable, call `tt_set_valid(field, 0)`: that shows a sign in the
-field and does nothing else. `tt_set_hint()` is shown while a field is empty.
+field and does nothing else. `tt_set_hint()` is shown while a field is empty. After
+`tt_set_read_only(item, 1)`, the user can select and copy the text, but not change it.
 
 **A number** has digits after the comma, but its value is a whole number of the last digit. With
 one place, 19.5 is the value 195:
@@ -421,9 +425,14 @@ int tt_set_entry_heading(int item, int entry, int heading);
 **A row is not a handle.** Rows have the numbers 0, 1, 2 and so on. `tt_add()` puts a row at the
 end and returns its number. `tt_remove()` takes one away, and all rows after it get a number that
 is one less. To find your own data again, give a row a number of yours with `tt_set_tag()`: it
-stays with the row. These functions also work with options and drop-down lists.
+stays with the row, and `tt_tag()` returns it. `tt_count()` says how many rows there are. These
+functions also work with options and drop-down lists.
 
-In a table, `tt_add()` sets the text of the first column, and `tt_set_cell()` that of the others:
+The user cannot choose a row after `tt_set_entry_enabled(list, row, 0)`. In a list,
+`tt_set_entry_heading(list, row, 1)` makes a row the title of those below it.
+
+In a table, `tt_add()` sets the text of the first column, and `tt_set_cell()` that of the others.
+`tt_cell()` reads them, in the same way as `tt_text()`, and in a list with column 0:
 
 ```c
 int table = tt_table(window, 2);
@@ -455,14 +464,15 @@ int tt_selected(int item, int entry);
 int tt_set_careful(int item, int careful);
 ```
 
-**Sorting.** With `TT_COLUMN_SORT_TEXT` or `TT_COLUMN_SORT_NUMBER`, the user can press the
-heading of a column, and the table does the rest. Only the places change: **a row keeps its
-number.** So the number can be the place in an array of yours, and `tt_add()` still returns the
-next number, although the new row is shown at its place in the order. With `TT_COLUMN_SORT_OWN`,
-your program gets `TT_EVENT_SORT`, asks `tt_sorted()` for the column, and gives the new order
-with `tt_set_order()`. Texts are sorted as the language of the user does it. The order stays after
-`tt_clear()`, for the rows that you add then. All headings are underlined, also those that cannot
-be pressed. The columns are as wide as the texts in them, so they can move when the rows change.
+**Sorting.** With `TT_COLUMN_SORT_TEXT` or `TT_COLUMN_SORT_NUMBER`, the user can press the heading
+of a column, and the table does the rest. Only the places change: **a row keeps its number.** So
+the number can be the place in an array of yours, and `tt_add()` still returns the next number,
+although the new row is shown at its place in the order. With `TT_COLUMN_SORT_OWN`, your program
+gets `TT_EVENT_SORT`, asks `tt_sorted()` for the column, and gives the new order with
+`tt_set_order()`. Your program can do the same with `tt_sort()`. Texts are sorted as the language
+of the user does it. The order stays after `tt_clear()`, for the rows that you add then. All
+headings are underlined, also those that cannot be pressed. The columns are as wide as the texts
+in them, so they can move when the rows change.
 
 **Several rows** can be chosen after `tt_set_multiple(list, 1)`. The user does it with Ctrl or
 Shift and a click, with Shift and the arrows, with Ctrl and the arrows and then Ctrl and Space, or
@@ -473,8 +483,8 @@ other, so call it before `tt_set_selected()`.
 **If choosing already does something**, for instance starts a song, call `tt_set_careful(list,
 1)`. Then the arrow keys only look around, and nothing is chosen until Enter, Space or a click.
 
-**A log** is for lines that only the program writes. `tt_add()` puts one at the end, and when
-there are more than `lines`, the oldest goes.
+**A log**, made with `tt_log()`, is for lines that only the program writes. `tt_add()` puts one at
+the end, and when there are more than `lines`, the oldest goes.
 
 ## 9. Menus, keys and help
 
@@ -567,6 +577,8 @@ while (tt_wait(&event, -1) > 0) {
 }
 ```
 
+The window has to be shown already.
+
 - `tt_ask()` has one to three buttons; give `NULL` for those that you do not need. The value is
   1, 2 or 3, or 0 if the user closed the question. The last button has the keyboard at first, so
   put there what does no harm. The box always has a sign with "!".
@@ -658,8 +670,9 @@ A stop button can have colours as well. Where the window has only two, `tt_set_c
 `TT_ERROR_COLOURS` and changes nothing. `TT_COLOUR_OF_USER` for both takes them away again. Never
 let a colour alone say something: not everybody can see it.
 
-**Fonts** can be changed on buttons only. `""` is the bundled font, in size 16 or 32. Another
-name, such as `"sans"` or `"Liberation Sans:bold"`, is a font of the system, in size 8 to 200.
+**Fonts** can be changed with `tt_set_font()`, on buttons only. `""` is the bundled font, in size
+16 or 32. Another name, such as `"sans"` or `"Liberation Sans:bold"`, is a font of the system, in
+size 8 to 200.
 
 **The icon.** On X, `tt_set_icon()` gives one to the windows of your program: a picture like
 `TT_PICTURE_BITS`, 32 x 32 is a good size. **Under Wayland a program cannot do that.** There the
@@ -751,11 +764,17 @@ That is all it does. **It is not an emergency stop.** An emergency stop is a swi
 machine that cuts the power, and works without any software: your program, this library, the
 display server or the computer can fail at every moment. Do not call a button "emergency stop".
 
-**The key of a stop button**, for instance Escape, always counts the first time, also while a menu
-is open or something is being typed into a number. The same is true for a click on it beside an
-open menu. For all other buttons, that first click only closes the menu, and their keys do nothing
-until it is closed. But letters and digits are written into a field that has the keyboard, so take
-Escape or a function key and not a letter.
+**Give a stop button Escape or a function key.** These count the first time, also while a menu is
+open or something is being typed into a number. The same is true for a click on it beside an open
+menu. For all other buttons, that first click only closes the menu, and their keys do nothing
+until it is closed. **Any other key can get lost:** letters, digits and Space are written into a
+field that has the keyboard, Enter ends a number there, and the arrows, Tab, Home, End and the
+Page keys move in an open menu.
+
+If a menu has an entry with the same key, the button hears of it. And under Sway it can happen
+that a window loses the keyboard while a menu is open; then no key arrives at all until the user
+has gone to another window and back. A click always does. [known-limits.md](known-limits.md) has
+more.
 
 A button does nothing while a dialog is in front of it, or on a page that is not open, and
 neither does its key. So a stop button belongs outside of all pages, and a program that moves a
@@ -870,7 +889,7 @@ final. After `tt_quit()`, a program may call `tt_init()` again.
 | Columns of a grid, options or a table | 64 |
 | Rows of a list or a table | 1,000,000 |
 | Text of a button, a label, an entry or a field | 10,000 bytes |
-| Title of a window, line of help, text of a question | 1,000 bytes |
+| Title of a window or a question, its buttons, line of help | 1,000 bytes |
 | Text of a log | 1,000,000 bytes |
 | Fonts of the system in use at the same time | 64 |
 | Width of a menu | 80 letters, or the screen. What is longer ends with dots |

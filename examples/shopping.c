@@ -22,7 +22,7 @@ static void show_count(void)
 
 static void add_thing(void)
 {
-    char text[200];
+    char text[10001]; /* a field holds 10,000 bytes at most */
 
     if (tt_text(field, text, sizeof text) <= 0)
         return; /* nothing is written there */

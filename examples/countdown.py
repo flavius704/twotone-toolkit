@@ -10,23 +10,31 @@ from twotone import call
 class Countdown:
     def __init__(self):
         self.finished = asyncio.Event()
+        self.error = None
         self.left = 60
         self.window = call("tt_window", "Countdown", tt.COLOURS_2)
         self.display = call("tt_display", self.window, str(self.left))
         self.again = call("tt_button", self.window, "Start again")
         call("tt_show", self.window)
-        for descriptor in tt.descriptors():
+        self.descriptors = tt.descriptors()
+        for descriptor in self.descriptors:
             asyncio.get_running_loop().add_reader(descriptor, self.look)
         self.look()
 
     def look(self):
         """Has to run until there are no more events, each time before asyncio sleeps after a
         call of the toolkit: that also draws what changed."""
-        while (event := tt.wait(0)) is not None:
-            if event.type == tt.EVENT_CLOSE:
-                self.finished.set()
-            elif event.type == tt.EVENT_PRESS and event.item == self.again:
-                self.show(60)
+        try:
+            while (event := tt.wait(0)) is not None:
+                if event.type == tt.EVENT_CLOSE:
+                    self.finished.set()
+                elif event.type == tt.EVENT_PRESS and event.item == self.again:
+                    self.show(60)
+        except tt.Error as error:
+            # The display server is gone, for instance. asyncio would only write that down,
+            # and call this again and again.
+            self.error = error
+            self.finished.set()
 
     def show(self, seconds):
         self.left = seconds
@@ -45,8 +53,10 @@ async def main():
     counting = asyncio.create_task(countdown.count())
     await countdown.finished.wait()
     counting.cancel()
-    for descriptor in tt.descriptors():
+    for descriptor in countdown.descriptors:
         asyncio.get_running_loop().remove_reader(descriptor)
+    if countdown.error:
+        raise countdown.error
 
 
 call("tt_init", tt.API_1)

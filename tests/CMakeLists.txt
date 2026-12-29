@@ -178,6 +178,8 @@ foreach(server ${servers})
         set(own_mounts ${CMAKE_CURRENT_BINARY_DIR}/mounts-${server})
         file(MAKE_DIRECTORY ${own_mounts})
         server_test(test_mounts ${server} unshare -rm $<TARGET_FILE:test_mounts> ${own_mounts})
+    else()
+        message(STATUS "test_mounts_${server} is left out: no mounts of our own here")
     endif()
     # A short taste. For a milestone it runs for an hour: tools/check-random.sh
     server_test(random ${server} $<TARGET_FILE:random_program> 1 5)
@@ -189,6 +191,11 @@ if(TWOTONE_WAYLAND AND PYTHON3)
         server_test(examples wayland sh ${CMAKE_CURRENT_SOURCE_DIR}/check-examples.sh
             ${CMAKE_COMMAND} ${PROJECT_BINARY_DIR} ${PYTHON3} ${CMAKE_C_COMPILER})
         set_tests_properties(examples_wayland PROPERTIES RESOURCE_LOCK install)
+        # It is the model for all who have an event loop of their own.
+        server_test(lose_server_idle_countdown wayland ${CMAKE_COMMAND} -E env
+            TWOTONE_LIBRARY=$<TARGET_FILE:twotone> PYTHONDONTWRITEBYTECODE=1 ${PYTHON3}
+            ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py idle ${PYTHON3}
+            ${PROJECT_SOURCE_DIR}/examples/countdown.py)
     endif()
     list(TRANSFORM servers REPLACE "^x$" "xwayland" OUTPUT_VARIABLE drivable)
     foreach(server ${drivable})

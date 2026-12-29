@@ -133,5 +133,5 @@ def wait(milliseconds=-1):
 
 def descriptors():
     """For a program with its own event loop."""
-    found = (ctypes.c_int * 8)()
+    found = (ctypes.c_int * call("tt_descriptors", None, 0))()
     return found[:call("tt_descriptors", found, len(found))]

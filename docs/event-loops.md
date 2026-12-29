@@ -7,7 +7,9 @@ event loop, such as Qt Core, GLib or Python's asyncio, waits by itself instead:
    them can be **read**. No other condition is needed, and no time limit: TT/AT
    has no timers.
 2. When one of them can be read, call `tt_wait(&event, 0)` again and again and
-   handle each event, **until it returns 0**. A negative number is an error.
+   handle each event, **until it returns 0**. A negative number is an error. If
+   it is `TT_ERROR_SERVER_LOST`, stop watching the descriptors at once: that one
+   can always be read from now on, and your loop would run without a pause.
 3. Only then go back to sleep.
 
 ```c
@@ -21,7 +23,9 @@ for (;;) {
         handle(&event);
     if (result < 0)
         break;
-    int count = tt_descriptors(descriptors, 8);   /* never more than 8 here */
+    /* Without tt_watch() there are 2. The result is how many there are, also if
+     * that is more than there is room for: 6 of your own fit here. */
+    int count = tt_descriptors(descriptors, 8);
     for (int i = 0; i < count; i++) {
         waiting[i].fd = descriptors[i];
         waiting[i].events = POLLIN;
