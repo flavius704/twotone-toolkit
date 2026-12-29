@@ -7,12 +7,7 @@ import signal
 import sys
 import time
 
-from sway import Program, User, at_rest, wait_until, windows
-
-
-def processor_time():
-    with open(f"/proc/{program.process.pid}/schedstat") as file:
-        return int(file.read().split()[0]) / 1e9
+from sway import Program, User, at_rest, processor_time, wait_until, windows
 
 
 situation, command = sys.argv[1:3]
@@ -28,7 +23,7 @@ if situation == "menu":
 if program.process.poll() is not None:
     sys.exit("The program ended too early")
 
-before = processor_time()
+before = processor_time(program.process.pid)
 os.kill(int(os.environ["TEST_SERVER"]), signal.SIGKILL)
 start = time.monotonic()
 status, used = 0, None

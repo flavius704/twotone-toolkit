@@ -53,6 +53,21 @@ class Clock:
         return self.seconds
 
 
+def processor_time(process):
+    """How long it has worked, in seconds. None if it has ended."""
+    try:
+        with open(f"/proc/{process}/schedstat") as file:
+            return int(file.read().split()[0]) / 1e9
+    except OSError:  # it has ended, or this system has no such file
+        pass
+    seconds = 0.0
+    answer = subprocess.run(["ps", "-o", "time=", "-p", str(process)], capture_output=True,
+                            text=True).stdout.strip()
+    for part in answer.replace("-", ":").split(":"):
+        seconds = seconds * 60 + float(part or 0)
+    return seconds if answer else None
+
+
 def wait_until(condition, what, seconds=5):
     end = clock() + seconds
     while clock() < end:
@@ -165,7 +180,8 @@ def windows():
     found = []
 
     def walk(node):
-        if node.get("pid") and node.get("type") in ("con", "floating_con"):
+        # Not by its process: Sway does not know that of X programs on every system.
+        if node.get("shell") and node.get("type") in ("con", "floating_con"):
             # The part the program draws, without a title bar from Sway.
             box, inside = node["rect"], node["window_rect"]
             found.append(Window(node["name"], box["x"] + inside["x"], box["y"] + inside["y"],

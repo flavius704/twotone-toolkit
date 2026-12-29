@@ -229,9 +229,8 @@ def keep(both, number, what):
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "events"), "w") as file:
         file.write(text)
-    with open(f"/proc/{both.ours.process.pid}/status") as status, \
-            open(os.path.join(folder, "status"), "w") as file:
-        file.write(status.read())
+    with open(os.path.join(folder, "status"), "w") as file:
+        subprocess.run(["ps", "-l", "-p", str(both.ours.process.pid)], stdout=file)
     Screen().save(os.path.join(folder, "screen.ppm"))
     for log in both.logs:
         shutil.copy(log, folder)

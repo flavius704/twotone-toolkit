@@ -12,11 +12,13 @@ import os
 import random
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
 
-from sway import at_rest, Program, User, swaymsg, wait_until, window, windows
+from sway import (at_rest, processor_time, Program, User, swaymsg, wait_until, window,
+                  windows)
 import traffic
 
 seconds, seed = int(sys.argv[1]), int(sys.argv[2])
@@ -95,11 +97,9 @@ def act(places):
 
 def server_runs():
     """A crashed one is not collected yet, so it still has a number."""
-    try:
-        with open(f"/proc/{os.environ['TEST_SERVER']}/stat") as file:
-            return file.read().rsplit(")", 1)[1].split()[0] not in "ZX"
-    except OSError:
-        return False
+    state = subprocess.run(["ps", "-o", "stat=", "-p", os.environ["TEST_SERVER"]],
+                           capture_output=True, text=True).stdout.strip()
+    return state != "" and state[0] not in "ZX"
 
 
 def stop_if_server_crashed():
@@ -149,10 +149,8 @@ def wait_for_program():
     limit = time.monotonic() + 20
     last, since = None, time.monotonic()
     while time.monotonic() < limit and time.monotonic() - since < 0.3:
-        try:
-            with open(f"/proc/{program.process.pid}/schedstat") as file:
-                now = file.read().split()[0]
-        except OSError:
+        now = processor_time(program.process.pid)
+        if now is None:
             return
         if now != last:
             last, since = now, time.monotonic()

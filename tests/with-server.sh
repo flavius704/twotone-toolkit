@@ -52,7 +52,7 @@ finish() {
 # the beginning, and finds the numbers of the others in files.
 watch() {
     set +e # most of these may be gone already
-    while [ "$(ps -o ppid= -p $$ | tr -d ' ')" = "$PPID" ]; do sleep 1; done
+    while [ "$(ps -o ppid= -p $$ | tr -d ' \n')" = "$PPID" ]; do sleep 1; done
     kill $$ # if we live, we end the others, and then this
     while kill -0 $$; do sleep 1; done
     server=$(cat "$work/server")
