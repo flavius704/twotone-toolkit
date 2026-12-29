@@ -11,11 +11,13 @@
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#ifdef __OpenBSD__
+#include <X11/Xlibint.h> /* for LockDisplay() */
+#endif
 #include <locale.h>
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <unistd.h>
 
 typedef struct {
@@ -79,9 +81,16 @@ static int on_io_error(Display *where)
 }
 
 #ifdef TWOTONE_X_EXIT_HANDLER
-/* Without this Xlib calls exit() when the server goes away. */
+/* Without this Xlib calls exit() when the server goes away.
+ *
+ * Xlib has opened its lock before it calls this, and opens it again afterwards. Most systems
+ * let that pass, but OpenBSD ends the program. No header says so, and it cannot be tried out
+ * without the program ending. So there, and only there, the lock is closed here once more. */
 static void on_lost(Display *where, void *data)
 {
+#ifdef __OpenBSD__
+    LockDisplay(where);
+#endif
     (void)where;
     (void)data;
     lost = 1;
@@ -118,12 +127,8 @@ static void x_disconnect(void)
         if (input_method != NULL)
             XCloseIM(input_method);
         XFreeGC(display, pen);
-        XCloseDisplay(display);
-    } else {
-        /* XCloseDisplay() would talk to the server once more: see server_has_closed(). The
-         * little that Xlib keeps then does not matter: this happens once. */
-        close(ConnectionNumber(display));
     }
+    XCloseDisplay(display);
     XSetErrorHandler(other_error_handler);
     XSetIOErrorHandler(other_io_handler);
     display = NULL;
@@ -1099,22 +1104,10 @@ static void handle(XEvent *event)
     }
 }
 
-/* A server that is gone is noticed here, before Xlib notices it. Xlib then gives back a lock
- * that it does not have. Most systems let that pass, but OpenBSD ends the program. */
-static int server_has_closed(void)
-{
-    struct pollfd server = {ConnectionNumber(display), POLLIN, 0};
-    char byte;
-
-    return poll(&server, 1, 0) == 1 && recv(server.fd, &byte, 1, MSG_PEEK) == 0;
-}
-
 static int x_receive(void)
 {
     XEvent event;
 
-    if (!lost && server_has_closed())
-        lost = 1;
     /* XPending() also sends what waits, and reads what has arrived. */
     while (!lost && XPending(display) > 0) {
         XNextEvent(display, &event);
