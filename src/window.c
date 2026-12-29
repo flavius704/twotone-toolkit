@@ -78,7 +78,7 @@ static tti_rect help_rect(const tti_window *window)
  * that, we compare. */
 static int is_help_old(int window)
 {
-    return tti_windows[window].has_help && tti_windows[window].picture.bits != NULL &&
+    return tti_windows[window].has_help &&
            tti_input_help(window) != tti_windows[window].explained;
 }
 
@@ -533,8 +533,14 @@ int tti_windows_waiting(void)
         const tti_window *w = &tti_windows[i];
         if (w->kind == 0 || !w->open)
             continue;
-        if (w->arrange || new_size(w) || (w->picture.bits != NULL && !is_empty(w->changed)) ||
-            (w->seen && !w->blocked && !is_empty(w->unsent)) || is_help_old(i))
+        if (w->arrange || new_size(w))
+            return 1;
+        /* As in update(): if there was no memory for a picture, or it would be too large,
+         * nothing can be sent, and to wait for that would never end. */
+        if (w->picture.bits == NULL)
+            continue;
+        if (!is_empty(w->changed) || (w->seen && !w->blocked && !is_empty(w->unsent)) ||
+            is_help_old(i))
             return 1;
     }
     return 0;

@@ -16,6 +16,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 enum { HANDLES = 200 };
 
@@ -333,6 +334,7 @@ int main(int count, char **arguments)
     if (result != 0)
         return 1;
     while (time(NULL) < end) {
+        alarm(60); /* a tt_wait() that never returns has to be noticed */
         for (int i = below(30); i > 0; i--, calls++)
             call_something();
         if (below(3) == 0)

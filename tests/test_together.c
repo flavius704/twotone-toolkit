@@ -4,6 +4,8 @@
 #include "redraw.h"
 #include "user.h"
 
+#include <unistd.h>
+
 static int window;
 
 static tti_item *item_of(int handle) { return &tti_items[tti_item_find(handle)]; }
@@ -504,6 +506,35 @@ static void check_sight_in_both(void)
     CHECK(is_in_sight(last, inner) && is_in_sight(last, outer));
 }
 
+/* No picture can be as wide as this menu. The program is told so or not, but it does not hang,
+ * and the next menu opens as always. */
+static void check_menu_too_wide(void)
+{
+    static char text[TTI_TEXT_MOST + 1];
+    int wide = tt_menu(window, "Wide");
+    int menu = tt_menu(window, "Menu");
+    int item;
+
+    memset(text, 'W', sizeof text - 1);
+    item = tt_menu_item(wide, text);
+    tt_menu_item(menu, "Item");
+    tt_show(window);
+    settle();
+    alarm(10); /* a fault would never end */
+    key(window, TT_KEY_F1 + 9, 0);
+    for (int i = 0; i < 5; i++)
+        tt_wait(&event, 50);
+    CHECK(tt_wait(&event, 50) == 0);
+    CHECK(tt_set_text(item, "Short") == 0);
+    key(window, TT_KEY_ESCAPE, 0);
+    settle();
+    key(window, TT_KEY_F1 + 9, 0);
+    settle();
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(pressed() == item);
+    alarm(0);
+}
+
 int main(void)
 {
     static void (*const checks[])(void) = {
@@ -511,7 +542,7 @@ int main(void)
         check_touched_slider, check_disabled_while_held, check_areas_in_each_other,
         check_enter_in_dialog, check_no_event_lost, check_page_closes, check_high_area,
         check_long_words, check_frame_of_list, check_sizes, check_sight_in_both,
-        check_too_small, check_frame_of_area};
+        check_too_small, check_frame_of_area, check_menu_too_wide};
 
     setenv("TT_SCALE", "1", 1);
     for (size_t i = 0; i < sizeof checks / sizeof *checks; i++) {
