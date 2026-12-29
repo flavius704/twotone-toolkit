@@ -1206,7 +1206,6 @@ static int owner_of(int item)
     return menu >= 0 && tti_items[menu].kind == TTI_CONTEXT ? tti_items[menu].belongs_to : item;
 }
 
-/* The item in this window that has this key, and can be pressed. */
 static int has_key(const tti_item *item, int key, int modifiers)
 {
     for (int k = 0; k < TTI_KEYS_MOST; k++)
@@ -1215,8 +1214,8 @@ static int has_key(const tti_item *item, int key, int modifiers)
     return 0;
 }
 
-/* The first with this key, but a stop button before all others: an entry of a menu may have
- * the same key. */
+/* The item in this window that has this key, and can be pressed: the first one, but a stop
+ * button before all others. An entry of a menu may have the same key. */
 static int item_for_key(int window, int key, int modifiers)
 {
     int found = -1;

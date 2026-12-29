@@ -56,6 +56,7 @@ static int focus_is_new; /* it came from another window, not from a grab */
 static Time last_time; /* of the last key or click: the clipboard belongs to the newest */
 static XIM input_method;
 static int input_method_tried;
+static int input_method_is_xlib; /* and not a program such as ibus */
 static int input_method_gone; /* while a text field was in use, perhaps */
 static int asking_method;     /* and this is how to leave the question: */
 static sigjmp_buf way_out;
@@ -688,19 +689,38 @@ static void on_input_method_gone(XIM which, XPointer data, XPointer call)
         windows[i].typing = NULL;
 }
 
+/* These settings of Xlib name a program for typing, for instance "@im=ibus". */
+static int names_no_program(const char *modifiers)
+{
+    const char *name = strstr(modifiers, "@im=");
+    size_t length;
+
+    if (name == NULL)
+        return 1;
+    name += strlen("@im=");
+    length = strcspn(name, "@");
+    return length == 0 || (length == 4 && strncmp(name, "none", length) == 0) ||
+           (length == 5 && strncmp(name, "local", length) == 0);
+}
+
 /* Only when the first text field gets the keyboard: a calculator needs none of this.
  * Xlib looks at the language settings of the program, and most programs leave them at
  * "C". So we set the user's for this moment. */
 static int find_input_method(int window, XEvent *event)
 {
     XIMCallback gone = {NULL, on_input_method_gone};
+    const char *modifiers = XSupportsLocale() ? XSetLocaleModifiers("") : NULL;
 
     (void)window, (void)event;
-    if (XSupportsLocale() && XSetLocaleModifiers("") != NULL)
+    if (modifiers != NULL) {
+        input_method_is_xlib = names_no_program(modifiers);
         input_method = XOpenIM(display, NULL, NULL, NULL);
+    }
     /* The one that is built into Xlib knows dead keys and the compose key. */
-    if (input_method == NULL && !lost && XSetLocaleModifiers("@im=none") != NULL)
+    if (input_method == NULL && !lost && XSetLocaleModifiers("@im=none") != NULL) {
+        input_method_is_xlib = 1;
         input_method = XOpenIM(display, NULL, NULL, NULL);
+    }
     if (input_method != NULL)
         XSetIMValues(input_method, XNDestroyCallback, &gone, NULL);
     return 1;
@@ -1147,12 +1167,9 @@ static int filter(int window, XEvent *event)
  * needs Escape, or sends it back to us. */
 static int is_swallowed(XKeyEvent *event)
 {
-    const char *modifiers = XSetLocaleModifiers(NULL);
     KeySym key = XLookupKeysym(event, 0);
 
-    return (key == XK_Escape || (key >= XK_F1 && key <= XK_F12)) &&
-           (modifiers == NULL || strstr(modifiers, "@im=") == NULL ||
-            strstr(modifiers, "@im=none") != NULL || strstr(modifiers, "@im=local") != NULL);
+    return input_method_is_xlib && (key == XK_Escape || (key >= XK_F1 && key <= XK_F12));
 }
 
 /* The input method takes the keys it needs, for instance a dead key, but only while a

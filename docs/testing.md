@@ -4,8 +4,7 @@
 gcc, clang, fasm, Python 3, Xvfb and Sway, and for pictures of the screen `grim`.
 
 `ctest --test-dir build` (CMake 3.20 or newer) runs the tests of one build. Tests whose server is
-not
-installed are reported as skipped. `check-all.sh` does not accept that.
+not installed are reported as skipped. `check-all.sh` does not accept that.
 
 ## Servers without a screen
 

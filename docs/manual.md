@@ -425,7 +425,7 @@ int tt_set_entry_heading(int item, int entry, int heading);
 **A row is not a handle.** Rows have the numbers 0, 1, 2 and so on. `tt_add()` puts a row at the
 end and returns its number. `tt_remove()` takes one away, and all rows after it get a number that
 is one less. To find your own data again, give a row a number of yours with `tt_set_tag()`: it
-stays with the row, and `tt_tag()` returns it. `tt_count()` says how many rows there are. These
+stays with the row, and `tt_tag()` reads it. `tt_count()` says how many rows there are. These
 functions also work with options and drop-down lists.
 
 The user cannot choose a row after `tt_set_entry_enabled(list, row, 0)`. In a list,
@@ -773,8 +773,9 @@ Page keys move in an open menu.
 
 If a menu has an entry with the same key, the button hears of it. And under Sway it can happen
 that a window loses the keyboard while a menu is open; then no key arrives at all until the user
-has gone to another window and back. A click always does. [known-limits.md](known-limits.md) has
-more.
+has gone to another window and back. A program for typing, such as ibus, may also need Escape for
+itself while the user writes with it. A click always arrives. [known-limits.md](known-limits.md)
+has more.
 
 A button does nothing while a dialog is in front of it, or on a page that is not open, and
 neither does its key. So a stop button belongs outside of all pages, and a program that moves a
