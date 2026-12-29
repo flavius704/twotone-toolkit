@@ -40,11 +40,17 @@ def answered_with_old_picture(path):
     """How often we agreed to a size and then showed a picture of another. For a window
     that lies free, a size is only a wish: the picture may be as large as the least size that
     we told the server. But only at once. After one of the size it asked for, the server has
-    two sizes under way, and can ask for them by turns. "Free" is here: at most one state."""
+    two sizes under way, and can ask for them by turns. "Free" is here: at most one state. With
+    two, it fills the screen, or the user drags its edge: the log only has their number."""
     surface_of, buffer_size, asked, agreed, shown, pending, scale = {}, {}, {}, {}, {}, {}, {}
     least, is_free, is_new, is_due = {}, {}, {}, {}
     wrong = 0
+    output, output_scale = (0, 0), 1
     for sent, thing, name, values in messages(path):
+        if name == "mode" and thing.startswith("wl_output#"):
+            output = int(values[1]), int(values[2])
+        elif name == "scale" and thing.startswith("wl_output#"):
+            output_scale = int(values[0])
         if name == "get_xdg_surface":
             surface_of[new_object(values)] = values[1]
             # Numbers are used again: this one may have been another window.
@@ -57,7 +63,9 @@ def answered_with_old_picture(path):
             buffer_size[new_object(values)] = int(values[2]), int(values[3])
         elif name == "configure" and thing.startswith("xdg_toplevel#"):
             asked[surface_of[thing]] = int(values[0]), int(values[1])
-            is_free[surface_of[thing]] = values[2] in ("array[0]", "array[4]")
+            fills = tuple(side // max(output_scale, 1) for side in output)
+            is_free[surface_of[thing]] = values[2] in ("array[0]", "array[4]") or \
+                values[2] == "array[8]" and asked[surface_of[thing]] != fills
         elif name == "set_min_size":
             least[surface_of[thing]] = int(values[0]), int(values[1])
         elif name == "ack_configure":
