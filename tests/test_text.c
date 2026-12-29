@@ -762,12 +762,10 @@ static void check_resized(void)
     CHECK(tt_set_text(area, text) == 0 && tt_set_focus(area) == 0);
     settle();
     item = &tti_items[tti_item_find(area)];
-    tti_window_resized(place_of(window), 700, 300, 1);
-    settle();
+    resize_to(window, 700, 300);
     for (int i = 0; i < 31; i++)
         key(window, TT_KEY_DOWN, 0);
-    tti_window_resized(place_of(window), 250, 260, 1);
-    settle();
+    resize_to(window, 250, 260);
     {
         int line = 0;
         while (line + 1 < item->field->line_count && item->field->lines[line + 1] <= cursor(area))
@@ -776,8 +774,7 @@ static void check_resized(void)
         CHECK((line + 1) * TTI_AREA_LINE + TTI_AREA_ABOVE <= item->offset + item->seen);
     }
     tti_input_scroll_to(tti_item_find(area), 0);
-    tti_window_resized(place_of(window), 500, 300, 1);
-    settle();
+    resize_to(window, 500, 300);
     CHECK(item->offset == 0);
 }
 

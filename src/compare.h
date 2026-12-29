@@ -12,7 +12,8 @@ int tti_compare_texts(const char *a, const char *b);
 
 /* To sort many texts: each is prepared once, and then only bytes are compared. That needs
  * memory while it is being sorted. If there is not enough, or no language, there are no keys,
- * and the texts are compared as above. The order is the same. */
+ * and the texts are compared as above. The order is the same, apart from very rare texts for
+ * which the system itself has two orders (glibc: strcoll() and strxfrm()). */
 typedef struct {
     char *bytes; /* NULL: no keys */
     size_t *starts;
@@ -21,7 +22,7 @@ typedef struct {
 void tti_keys_make(tti_keys *keys, int count, const char *(*text_of)(const void *all, int number),
                    const void *all);
 void tti_keys_free(tti_keys *keys);
-/* The same result as tti_compare_texts() of both texts. */
+/* Like tti_compare_texts() of both texts. */
 int tti_keys_compare(const tti_keys *keys, int a, const char *text_a, int b, const char *text_b);
 
 /* The numbers at the beginning, with comma or point. What is no number comes last. */

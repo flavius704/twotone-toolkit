@@ -15,6 +15,7 @@
 #include <X11/Xutil.h>
 #include <locale.h>
 #include <poll.h>
+#include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -56,6 +57,8 @@ static Time last_time; /* of the last key or click: the clipboard belongs to the
 static XIM input_method;
 static int input_method_tried;
 static int input_method_gone; /* while a text field was in use, perhaps */
+static int asking_method;     /* and this is how to leave the question: */
+static sigjmp_buf way_out;
 static Window owner;  /* never seen; other programs ask it for what we copied */
 static Window asker;  /* the same for our question to them, and only for this one */
 static int in_parts;  /* the answer comes piece by piece */
@@ -90,27 +93,57 @@ static int on_io_error(Display *where)
  * Xlib has opened its lock before it calls this, and opens it again afterwards. Most systems
  * let that pass, but OpenBSD ends the program. A version that is repaired would close it in
  * between. So from here on Xlib has no lock at all: only one thread uses this connection. It
- * gets it back to be closed. */
+ * gets it back to be closed. Both parts of it: Xlib locks with one and unlocks with the other.
+ *
+ * Before 1.8.14 it also kept what it could not send any more. When that filled its buffer, some
+ * calls never returned. */
 static struct _XLockPtrs *lock_functions;
+static struct _XLockInfo *lock;
 
 static void on_lost(Display *where, void *data)
 {
     (void)data;
     lost = 1;
-    if (where->lock_fns != NULL)
+    if (where->lock_fns != NULL) {
         lock_functions = where->lock_fns;
+        lock = where->lock;
+    }
     where->lock_fns = NULL;
+    where->lock = NULL;
+    where->bufptr = where->buffer;
+    if (asking_method)
+        siglongjmp(way_out, 1);
 }
 
 static void give_lock_back(void)
 {
-    if (lock_functions != NULL)
+    if (lock_functions != NULL) {
         display->lock_fns = lock_functions;
+        display->lock = lock;
+    }
     lock_functions = NULL;
 }
 #else
 static void give_lock_back(void) {}
 #endif
+
+/* Every call that may ask an input method goes through here. Xlib waits for its answer with
+ * XIfEvent(), which never returns when the server is lost (libX11, issue 240). So on_lost()
+ * leaves the call and comes back here. The question must not call the rest of the library,
+ * which would be left in the middle of something. */
+static int ask_method(int (*question)(int window, XEvent *event), int window, XEvent *event)
+{
+    int answer;
+
+    if (sigsetjmp(way_out, 0) != 0) {
+        asking_method = 0;
+        return 0;
+    }
+    asking_method = 1;
+    answer = question(window, event);
+    asking_method = 0;
+    return answer;
+}
 
 /* The resource Xft.dpi is where desktops write the resolution of the screen. */
 static int find_scale(void)
@@ -136,11 +169,21 @@ static int find_scale(void)
     return dpi < 144 ? 1 : dpi < 240 ? 2 : 3;
 }
 
+static int close_input_method(int window, XEvent *event)
+{
+    (void)window, (void)event;
+    XCloseIM(input_method);
+    return 1;
+}
+
 static void x_disconnect(void)
 {
     /* It would wait for an answer of the server. */
     if (!lost && input_method != NULL)
-        XCloseIM(input_method);
+        ask_method(close_input_method, -1, NULL);
+    /* A loss that nobody has noticed yet is noticed here, and not when the lock is back. */
+    if (!lost)
+        XSync(display, False);
     give_lock_back();
     XFreeGC(display, pen);
     XCloseDisplay(display);
@@ -309,6 +352,7 @@ static void x_set_least(int window, int width, int height)
  * is no icon, and that is no reason not to open the window. */
 static void set_icon(Window id)
 {
+    enum { PIECE = 500 }; /* numbers of 4 bytes; the smallest buffer has 2048 */
     const tti_icon *icon = tti_icon_now();
     int longer = icon->width > icon->height ? icon->width : icon->height;
     size_t count = 0;
@@ -331,8 +375,15 @@ static void set_icon(Window id)
                 numbers[at++] = 0xFF000000 | (is_ink ? tti_scheme.ink : tti_scheme.paper);
             }
     }
-    XChangeProperty(display, id, atoms[NET_WM_ICON], XA_CARDINAL, 32, PropModeReplace,
-                    (unsigned char *)numbers, (int)count);
+    /* In pieces that fit into the smallest buffer of Xlib: if the server is lost while it
+     * sends more than that, some versions never return. */
+    for (at = 0; at < count && !lost; at += PIECE) {
+        size_t rest = count - at;
+        XChangeProperty(display, id, atoms[NET_WM_ICON], XA_CARDINAL, 32,
+                        at == 0 ? PropModeReplace : PropModeAppend,
+                        (unsigned char *)(numbers + at), rest < PIECE ? (int)rest : PIECE);
+        XFlush(display);
+    }
     free(numbers);
 }
 
@@ -411,11 +462,18 @@ static int grab_pointer(Window id)
                         CurrentTime) == GrabSuccess;
 }
 
+static int stop_typing(int window, XEvent *event)
+{
+    (void)event;
+    XDestroyIC(windows[window].typing);
+    return 1;
+}
+
 static void x_close(int window)
 {
+    if (!lost && windows[window].typing != NULL)
+        ask_method(stop_typing, window, NULL);
     if (!lost) {
-        if (windows[window].typing != NULL)
-            XDestroyIC(windows[window].typing);
         XDestroyWindow(display, windows[window].id); /* a grab ends with it */
     }
     memset(&windows[window], 0, sizeof windows[window]);
@@ -627,9 +685,23 @@ static void on_input_method_gone(XIM which, XPointer data, XPointer call)
 /* Only when the first text field gets the keyboard: a calculator needs none of this.
  * Xlib looks at the language settings of the program, and most programs leave them at
  * "C". So we set the user's for this moment. */
-static void open_input_method(void)
+static int find_input_method(int window, XEvent *event)
 {
     XIMCallback gone = {NULL, on_input_method_gone};
+
+    (void)window, (void)event;
+    if (XSupportsLocale() && XSetLocaleModifiers("") != NULL)
+        input_method = XOpenIM(display, NULL, NULL, NULL);
+    /* The one that is built into Xlib knows dead keys and the compose key. */
+    if (input_method == NULL && !lost && XSetLocaleModifiers("@im=none") != NULL)
+        input_method = XOpenIM(display, NULL, NULL, NULL);
+    if (input_method != NULL)
+        XSetIMValues(input_method, XNDestroyCallback, &gone, NULL);
+    return 1;
+}
+
+static void open_input_method(void)
+{
     const char *now = setlocale(LC_CTYPE, NULL);
     char *before = now == NULL ? NULL : malloc(strlen(now) + 1);
 
@@ -638,15 +710,45 @@ static void open_input_method(void)
         return;
     memcpy(before, now, strlen(now) + 1);
     setlocale(LC_CTYPE, "");
-    if (XSupportsLocale() && XSetLocaleModifiers("") != NULL)
-        input_method = XOpenIM(display, NULL, NULL, NULL);
-    /* The one that is built into Xlib knows dead keys and the compose key. */
-    if (input_method == NULL && !lost && XSetLocaleModifiers("@im=none") != NULL)
-        input_method = XOpenIM(display, NULL, NULL, NULL);
+    ask_method(find_input_method, -1, NULL);
     setlocale(LC_CTYPE, before);
     free(before);
-    if (input_method != NULL)
-        XSetIMValues(input_method, XNDestroyCallback, &gone, NULL);
+}
+
+/* Half a letter does not wait for the next field, which may be in this window. */
+static int forget_half_letter(int window, XEvent *event)
+{
+    char *rest = Xutf8ResetIC(windows[window].typing);
+
+    (void)event;
+    if (rest != NULL)
+        XFree(rest);
+    return 1;
+}
+
+static int start_typing(int window, XEvent *event)
+{
+    x_window *w = &windows[window];
+    long events = 0;
+    XWindowAttributes now;
+
+    (void)event;
+    w->typing = XCreateIC(input_method, XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
+                          XNClientWindow, w->id, XNFocusWindow, w->id, NULL);
+    if (w->typing != NULL && XGetICValues(w->typing, XNFilterEvents, &events, NULL) == NULL &&
+        XGetWindowAttributes(display, w->id, &now))
+        XSelectInput(display, w->id, now.your_event_mask | events);
+    return 1;
+}
+
+static int tell_who_types(int window, XEvent *event)
+{
+    (void)event;
+    if (windows[window].has_text)
+        XSetICFocus(windows[window].typing);
+    else
+        XUnsetICFocus(windows[window].typing);
+    return 1;
 }
 
 static void x_text_input(int window, int on)
@@ -655,33 +757,17 @@ static void x_text_input(int window, int on)
 
     if (lost || w->id == 0)
         return;
-    /* Half a letter does not wait for the next field, which may be in this window. */
-    if (w->typing != NULL) {
-        char *rest = Xutf8ResetIC(w->typing);
-        if (rest != NULL)
-            XFree(rest);
-    }
+    if (w->typing != NULL)
+        ask_method(forget_half_letter, window, NULL);
     if (w->has_text == on)
         return;
     w->has_text = on;
-    if (on && input_method == NULL && !input_method_tried)
+    if (on && !lost && input_method == NULL && !input_method_tried)
         open_input_method();
-    if (on && w->typing == NULL && input_method != NULL) {
-        long events = 0;
-        w->typing = XCreateIC(input_method, XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
-                              XNClientWindow, w->id, XNFocusWindow, w->id, NULL);
-        if (w->typing != NULL && XGetICValues(w->typing, XNFilterEvents, &events, NULL) == NULL) {
-            XWindowAttributes now;
-            if (XGetWindowAttributes(display, w->id, &now))
-                XSelectInput(display, w->id, now.your_event_mask | events);
-        }
-    }
-    if (w->typing == NULL)
-        return;
-    if (on)
-        XSetICFocus(w->typing);
-    else
-        XUnsetICFocus(w->typing);
+    if (on && !lost && w->typing == NULL && input_method != NULL)
+        ask_method(start_typing, window, NULL);
+    if (!lost && w->typing != NULL)
+        ask_method(tell_who_types, window, NULL);
 }
 
 /* Otherwise nobody could type more than ASCII until another item gets the keyboard. Not in
@@ -1044,6 +1130,12 @@ static void close_menus(int mode)
             tti_window_dismissed(i);
 }
 
+static int filter(int window, XEvent *event)
+{
+    (void)window;
+    return XFilterEvent(event, None);
+}
+
 /* The input method takes the keys it needs, for instance a dead key, but only while a
  * text field has the keyboard: everywhere else, and in an open menu, a key is a key. */
 static int is_filtered(XEvent *event)
@@ -1057,7 +1149,7 @@ static int is_filtered(XEvent *event)
         if (window < 0 || !windows[window].has_text || menu_is_open())
             return 0;
     }
-    return XFilterEvent(event, None);
+    return ask_method(filter, -1, event);
 }
 
 static void note_time(const XEvent *event)

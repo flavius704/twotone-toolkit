@@ -976,8 +976,7 @@ static void check_log_place(void)
     CHECK(it(log)->offset > 0 && it(log)->offset == it(log)->content - it(log)->seen);
     tti_input_scroll_to(tti_item_find(log), it(log)->content / 2);
     before = it(log)->field->lines[it(log)->offset / TTI_LOG_LINE];
-    tti_window_resized(place_of(window), 420, 420, 1);
-    settle();
+    resize_to(window, 420, 420);
     after = it(log)->field->lines[it(log)->offset / TTI_LOG_LINE];
     CHECK(after <= before && before - after < 100);
     CHECK(is_drawn_completely());

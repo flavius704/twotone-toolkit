@@ -160,12 +160,10 @@ static void check_many_keys(void)
     key(window, TT_KEY_RIGHT, 0);
     settle();
     CHECK(value_of(slider) == 1 && is_in_sight(slider, scroll));
-    tti_window_resized(place_of(window), tti_windows[place_of(window)].width,
-                       tti_windows[place_of(window)].height + 200, 1);
-    settle();
-    tti_window_resized(place_of(window), tti_windows[place_of(window)].width,
-                       tti_windows[place_of(window)].height - 200, 1);
-    settle();
+    resize_to(window, tti_windows[place_of(window)].width,
+              tti_windows[place_of(window)].height + 200);
+    resize_to(window, tti_windows[place_of(window)].width,
+              tti_windows[place_of(window)].height - 200);
     CHECK(is_in_sight(slider, scroll));
 }
 
@@ -432,8 +430,7 @@ static void check_sizes(void)
     tti_wheel(place, item_of(scroll)->rect.x + 20, item_of(scroll)->rect.y + 40, 100000, 0);
     settle();
     CHECK(item_of(scroll)->offset > 0);
-    tti_window_resized(place, tti_windows[place].width, tti_windows[place].height + 150, 1);
-    settle();
+    resize_to(window, tti_windows[place].width, tti_windows[place].height + 150);
     CHECK(item_of(scroll)->offset == item_of(scroll)->content - item_of(scroll)->seen);
 }
 
@@ -452,8 +449,7 @@ static void check_too_small(void)
     CHECK(tt_show(window) == 0);
     settle();
     for (int size = 400; size > 20; size -= 20) {
-        tti_window_resized(place_of(window), size, size * 2 / 3, 1);
-        settle();
+        resize_to(window, size, size * 2 / 3);
         CHECK(tt_set_value(check, size % 40 == 0) == 0);
         settle();
         CHECK(is_drawn_completely());

@@ -81,6 +81,7 @@ twotone_program(test_loop)
 twotone_program(test_lost)
 twotone_program(test_again)
 twotone_program(test_closed)
+twotone_program(test_cut)
 twotone_program(test_items)
 twotone_program(test_structure)
 twotone_program(test_choices)
@@ -92,7 +93,7 @@ twotone_program(test_widths)
 twotone_program(test_questions)
 twotone_program(test_mounts)
 twotone_program(random_program)
-foreach(name test_items test_structure test_choices test_text test_together test_data
+foreach(name test_cut test_items test_structure test_choices test_text test_together test_data
              test_asking test_widths test_questions test_mounts random_program)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
@@ -124,6 +125,13 @@ if(TWOTONE_X)
     target_compile_definitions(test_x PRIVATE _GNU_SOURCE) # for RTLD_NOLOAD
     target_link_libraries(test_x PRIVATE PkgConfig::X11 ${CMAKE_DL_LIBS})
     server_test(test_x x $<TARGET_FILE:test_x> ${PROJECT_SOURCE_DIR}/docs/snail.pbm)
+    twotone_program(test_method)
+    target_compile_definitions(test_method PRIVATE _GNU_SOURCE) # for RTLD_NEXT
+    target_link_libraries(test_method PRIVATE PkgConfig::X11 Threads::Threads ${CMAKE_DL_LIBS})
+    server_test(test_method x $<TARGET_FILE:test_method>)
+    # With sanitizers: complete lists of calls, so that leaks.txt finds what it names.
+    set_property(TEST test_method_x APPEND PROPERTY ENVIRONMENT
+        "ASAN_OPTIONS=fast_unwind_on_malloc=0")
     twotone_program(test_x_colours)
     target_include_directories(test_x_colours PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_link_libraries(test_x_colours PRIVATE PkgConfig::X11)
@@ -142,11 +150,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         RESULT_VARIABLE can_mount OUTPUT_QUIET ERROR_QUIET)
 endif()
 foreach(server ${servers})
-    foreach(name test_wait test_loop test_lost test_again test_closed test_items test_structure
-                 test_choices test_text
-                 test_together test_data test_asking test_widths test_questions)
+    foreach(name test_wait test_loop test_lost test_again test_closed test_cut test_items
+                 test_structure test_choices test_text test_together test_data test_asking
+                 test_widths test_questions)
         server_test(${name} ${server} $<TARGET_FILE:${name}>)
     endforeach()
+    set_property(TEST test_cut_${server} APPEND PROPERTY ENVIRONMENT
+        "ASAN_OPTIONS=fast_unwind_on_malloc=0")
     if(CMAKE_SYSTEM_NAME STREQUAL "GNU")
         # A fault of poll() on the Hurd, which a newer glibc does not have. When this is
         # reported, it is repaired there, and these lines can go.

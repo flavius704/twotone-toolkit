@@ -26,7 +26,7 @@ void tti_icon_forget(void) { own.width = 0; }
 
 int tt_set_icon(int width, int height, int stride, const void *bits)
 {
-    int row_bytes = (width - 1) / 8 + 1;
+    int row_bytes;
 
     if (tti_server == NULL)
         return TT_ERROR_NOT_STARTED;
@@ -34,8 +34,10 @@ int tt_set_icon(int width, int height, int stride, const void *bits)
         tti_icon_forget();
         return 0;
     }
-    if (width < 1 || width > TTI_ICON_MOST || height < 1 || height > TTI_ICON_MOST ||
-        stride < row_bytes)
+    if (width < 1 || width > TTI_ICON_MOST || height < 1 || height > TTI_ICON_MOST)
+        return TT_ERROR_VALUE;
+    row_bytes = (width - 1) / 8 + 1;
+    if (stride < row_bytes)
         return TT_ERROR_VALUE;
     for (int y = 0; y < height; y++)
         memcpy(own_bits + y * row_bytes, (const unsigned char *)bits + (size_t)y * (size_t)stride,

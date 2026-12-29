@@ -101,6 +101,9 @@ does every part that is disabled.
   behind. But if a text field had the keyboard, Xlib's input method keeps about 400 KB each
   time (35 KB in the language "C"): closing it would need an answer from the server that is
   gone.
+- **X: an input method that hangs.** Xlib waits for its answer without a limit, and the
+  program with it, like every program that uses Xlib for this. If the X server is lost
+  meanwhile, the wait ends.
 - **X: an open menu holds the mouse,** so that a click beside it closes it. If the program
   hangs at that moment, no other program gets clicks until it is ended. The keyboard is never
   taken.

@@ -259,8 +259,7 @@ static void check_unreachable(void)
     tt_set_size(rest, 300, 0);
     tt_set_optional(side, 1);
     settle();
-    tti_window_resized(place_of(window), 400, 300, 1);
-    settle();
+    resize_to(window, 400, 300);
     CHECK(tti_windows[place_of(window)].is_narrow);
     key(window, 'h', 0);
     CHECK(pressed() == 0);
@@ -383,8 +382,7 @@ static void check_optional(void)
     CHECK(tt_set_focus(inside) == 0);
 
     /* No gap is left where it was, and nobody can reach what is in it. */
-    tti_window_resized(place, 330, 420, 1);
-    settle();
+    resize_to(window, 330, 420);
     CHECK(tti_windows[place].is_narrow && it(middle)->rect.x == TTI_MARGIN);
     CHECK(it(last_one)->rect.x + it(last_one)->rect.width == 330 - TTI_MARGIN);
     CHECK(it(below)->rect.y > it(middle)->rect.y && it(below)->rect.width == 330 - 2 * TTI_MARGIN);
@@ -398,8 +396,7 @@ static void check_optional(void)
         key(window, TT_KEY_TAB, 0);
         CHECK(!has_frame(inside));
     }
-    tti_window_resized(place, wide, 420, 1);
-    settle();
+    resize_to(window, wide, 420);
     CHECK(!tti_windows[place].is_narrow && it(side)->rect.width == 200 && is_drawn_completely());
 }
 
@@ -422,8 +419,7 @@ static void check_optional_height(void)
     CHECK(!tti_windows[place].is_narrow && it(log)->rect.height >= 90);
     CHECK(it(side)->rect.height >= it(side)->need_height);
     /* Without it, less is enough. */
-    tti_window_resized(place, 250, 100, 1);
-    settle();
+    resize_to(own, 250, 100);
     CHECK(tti_windows[place].is_narrow && tti_windows[place].least_height < 150);
     CHECK(is_drawn_completely() && tt_close(own) == 0);
 }

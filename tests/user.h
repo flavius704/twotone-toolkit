@@ -22,6 +22,21 @@ static inline void settle(void)
         ;
 }
 
+/* The server may still answer an older question with a size of its own, so this one is set
+ * until it is the last. */
+static inline void resize_to(int window, int width, int height)
+{
+    const tti_window *w = &tti_windows[tti_window_find(window)];
+
+    for (int i = 0; i < 10; i++) {
+        tti_window_resized(tti_window_find(window), width, height, 1);
+        settle();
+        if (w->width == width && w->height == height)
+            return;
+    }
+    CHECK(!"the window did not get its size");
+}
+
 /* The item that was pressed since the last call, or 0. */
 static inline int pressed(void)
 {
