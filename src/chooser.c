@@ -71,11 +71,8 @@ static char *joined(const char *first, const char *second, const char *third)
 {
     char *text = malloc(strlen(first) + strlen(second) + strlen(third) + 1);
 
-    if (text != NULL) {
-        strcpy(text, first);
-        strcat(text, second);
-        strcat(text, third);
-    }
+    if (text != NULL)
+        tti_append(tti_append(tti_append(text, first), second), third);
     return text;
 }
 
@@ -209,7 +206,7 @@ static void write_size(int64_t size, char *text)
         tti_number_write((int)tenths, 1, text);
     else
         tti_number_write((int)in_units(size, unit), 0, text);
-    strcat(text, units[which]);
+    tti_append(text + strlen(text), units[which]);
 }
 
 static int is_same_day(const struct tm *a, const struct tm *b)
@@ -1397,8 +1394,7 @@ int tti_chooser_add_place(const char *path)
         used += strlen(at) + 1;
     larger = realloc(own_places, used + strlen(copy) + 2);
     if (larger != NULL) {
-        strcpy(larger + used, copy);
-        larger[used + strlen(copy) + 1] = '\0';
+        *(tti_append(larger + used, copy) + 1) = '\0';
         own_places = larger;
     }
     free(copy);

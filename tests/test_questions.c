@@ -714,9 +714,9 @@ static void check_fork(void)
     CHECK(tt_descriptors(ours, 2) == 2);
     list = tti_folder_list(in_root("many"));
     CHECK(list >= 0);
+    /* It rings already now, not only at its end. Otherwise both would wait for ever. */
+    CHECK(poll(&(struct pollfd){ours[1], POLLIN, 0}, 1, 10000) == 1);
     poll(NULL, 0, 200); /* it waits now: nobody has read what it has sent */
-    /* And it has rung already, not only at its end. Otherwise both would wait for ever. */
-    CHECK(poll(&(struct pollfd){ours[1], POLLIN, 0}, 1, 0) == 1);
     child = fork();
     if (child == 0) {
         sleep(20);

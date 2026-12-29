@@ -7,6 +7,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+char *tti_append(char *to, const char *text)
+{
+    size_t length = strlen(text);
+
+    memcpy(to, text, length + 1);
+    return to + length;
+}
+
 const char *tti_next_path(const char *list, const char *path)
 {
     if (list == NULL)
@@ -174,13 +182,14 @@ char *tti_config_file(const char *home, const char *name)
     const char *config = getenv("XDG_CONFIG_HOME");
     int is_set = config != NULL && config[0] == '/';
     char *path = malloc(strlen(is_set ? config : home) + sizeof "/.config" + strlen(name));
+    char *end;
 
     if (path == NULL)
         return NULL;
-    strcpy(path, is_set ? config : home);
+    end = tti_append(path, is_set ? config : home);
     if (!is_set)
-        strcat(path, "/.config");
-    strcat(path, name);
+        end = tti_append(end, "/.config");
+    tti_append(end, name);
     return path;
 }
 
@@ -288,7 +297,7 @@ static char *choose_mounts(const char *text, int (*is_meant)(const char *device,
 
     if (copy == NULL)
         return NULL;
-    strcpy(copy, text);
+    tti_append(copy, text);
     while (line != NULL && *line != '\0') {
         char *next = strchr(line, '\n');
         char *device;
@@ -353,8 +362,7 @@ static char *with_link(const char *way, size_t before, const char *target, const
         return NULL;
     memcpy(longer, way, before);
     longer[before] = '/';
-    strcpy(longer + before + 1, target);
-    strcat(longer, rest);
+    tti_append(tti_append(longer + before + 1, target), rest);
     return longer;
 }
 

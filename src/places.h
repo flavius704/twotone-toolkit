@@ -4,6 +4,8 @@
 #ifndef TTI_PLACES_H
 #define TTI_PLACES_H
 
+/* Copies the text, and returns where it ends, so that another can follow. */
+char *tti_append(char *to, const char *text);
 /* The next path in such a list, or NULL. Start with NULL. */
 const char *tti_next_path(const char *list, const char *path);
 /* Is it in the list? */

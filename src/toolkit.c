@@ -788,7 +788,7 @@ static int fill_about(int dialog, const char *product, const char *version, cons
     int item;
     int error;
 
-    strcat(title, product);
+    memcpy(title + strlen(title), product, strlen(product) + 1);
     item = tti_item_add(TTI_WINDOW, dialog, -1, title, 1);
     if (item < 0)
         return item;

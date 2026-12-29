@@ -10,7 +10,6 @@ typedef struct statvfs mounted;
 typedef struct statfs mounted;
 #endif
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -23,10 +22,14 @@ static size_t write_path(char *to, const char *path)
 
     for (; *path != '\0'; path++) {
         unsigned char c = (unsigned char)*path;
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\\')
-            length += (size_t)sprintf(to + length, "\\%03o", c);
-        else
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\\') {
+            to[length++] = '\\';
+            to[length++] = (char)('0' + c / 64);
+            to[length++] = (char)('0' + c / 8 % 8);
+            to[length++] = (char)('0' + c % 8);
+        } else {
             to[length++] = *path;
+        }
     }
     to[length++] = ' ';
     return length;

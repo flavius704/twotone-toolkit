@@ -34,17 +34,22 @@ typedef struct {
 
 /* ---- In the thread ---- */
 
-/* 0 if nobody wants it any more. */
+/* 0 if nobody wants it any more. The system may hold less than we have: 8 KB on some BSDs.
+ * So the program is told after each piece, and only then we wait for it. */
 static int send_bytes(const job *job, const char *bytes, size_t length)
 {
     size_t sent = 0;
 
     while (sent < length) {
         ssize_t count = send(job->out, bytes + sent, length - sent, MSG_NOSIGNAL);
-        if (count < 0 && errno != EINTR)
+        if (count > 0) {
+            sent += (size_t)count;
+            tti_ring(job->bell);
+        } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            poll(&(struct pollfd){job->out, POLLOUT, 0}, 1, -1);
+        } else if (errno != EINTR) {
             return 0;
-        sent += count > 0 ? (size_t)count : 0;
-        tti_ring(job->bell);
+        }
     }
     return 1;
 }
@@ -111,9 +116,7 @@ static tti_found describe_entry(int folder, const char *path, const char *name,
     whole = malloc(strlen(path) + strlen(name) + 2);
     if (whole == NULL)
         return found;
-    strcpy(whole, path);
-    strcat(whole, strcmp(path, "/") == 0 ? "" : "/");
-    strcat(whole, name);
+    tti_append(tti_append(tti_append(whole, path), strcmp(path, "/") == 0 ? "" : "/"), name);
     if (tti_has_path(distant, whole))
         found.kind = TTI_IS_FOLDER; /* hardly ever, something is mounted on a file */
     else if (fstatat(folder, name, &about, AT_SYMLINK_NOFOLLOW) != 0 ||
@@ -274,6 +277,7 @@ static int start(int what, const char *text, size_t length, int mounts)
     fcntl(ends[0], F_SETFD, FD_CLOEXEC);
     fcntl(ends[1], F_SETFD, FD_CLOEXEC);
     fcntl(ends[0], F_SETFL, O_NONBLOCK);
+    fcntl(ends[1], F_SETFL, O_NONBLOCK);
     job->what = what;
     job->out = ends[1];
     job->bell = tti_bell();
@@ -305,7 +309,7 @@ static int start_with(int what, const char *const *texts, int count)
         return TT_ERROR_MEMORY;
     length = 0;
     for (int i = 0; i < count; i++) {
-        strcpy(all + length, texts[i]);
+        tti_append(all + length, texts[i]);
         length += strlen(texts[i]) + 1;
     }
     result = start(what, all, length, -1);

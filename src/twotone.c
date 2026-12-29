@@ -54,7 +54,7 @@ int tt_set_application(const char *id)
         return TT_ERROR_NOT_STARTED;
     if (!application_acceptable(id))
         return TT_ERROR_VALUE;
-    strcpy(tti_application, id); /* the length was checked */
+    memcpy(tti_application, id, strlen(id) + 1); /* the length was checked */
     return 0;
 }
 
