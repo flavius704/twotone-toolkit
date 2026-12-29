@@ -87,3 +87,35 @@ X only, type Release if nothing else is said, from two runs of `tests/measure` e
 So the Calculator grew by 12 KB of its own since M4. The rest of what was seen before, "684 KB"
 in M4 and "950 to 1,050 KB" in M6, was the larger library: with only one program running,
 the system counts it as private. Who wants it smaller builds with `MinSizeRel`.
+
+## Other systems, 2026-12-29
+
+A Raspberry Pi 2 (four Cortex-A7 cores, 1 GB) with FreeBSD 14 for armv7, X only, type Release,
+clang 16, on Xvfb:
+
+| | |
+|---|---|
+| Start of the Calculator to visible window | 50 ms, at most 53 ms |
+| Start of the Parts Sampler to visible window | 275 ms, at most 304 ms |
+| Memory in use, Calculator (all, with shared code) | 3,432 KB |
+| of that in pages that can be written | 484 KB |
+| the same, Parts Sampler | 4,620 KB, 1,668 KB |
+| `libtwotone.so`, not stripped | 436 KB |
+
+FreeBSD does not tell own and shared memory apart as Linux does, so these numbers are not the
+same as the ones above.
+
+Without input, the Parts Sampler and the Calculator in assembler used no processor time in 60
+seconds on FreeBSD 15.2, OpenBSD 8.0 and NetBSD 11.1.
+
+## Sorting by language, 2026-12-29
+
+One column of a table with short names, in Lithuanian or English (American):
+
+| | Rows | Before | With prepared keys | Memory while it sorts |
+|---|---|---|---|---|
+| Owner's PC | 100,000 | 1.2 to 1.4 s | 0.25 s | 14.5 MB |
+| Raspberry Pi 2 | 10,000 | 1.1 s | 0.3 s | 2.2 MB |
+| Raspberry Pi 2 | 100,000 | 13.7 s | 3.3 s | 20 MB |
+
+Without enough memory for the keys it takes as long as before, with the same result.
