@@ -1,6 +1,8 @@
 """Drives a program in the headless Sway that with-server.sh started: finds its
 windows, moves the pointer, presses keys, and takes pictures of the screen."""
 import atexit
+import ctypes
+import ctypes.util
 import json
 import os
 import signal
@@ -241,3 +243,36 @@ class Program:
         except subprocess.TimeoutExpired:
             self.process.kill()
             sys.exit("The program did not end")
+
+
+def wait_for_manager():
+    """Sway 1.12 may never show a window of X that came while Sway was still getting ready to
+    manage windows, whichever program made it. No sign of being ready comes late enough, so
+    this opens windows until it shows one."""
+    x = ctypes.CDLL(ctypes.util.find_library("X11"))
+    x.XOpenDisplay.restype = ctypes.c_void_p
+    x.XDefaultRootWindow.restype = ctypes.c_ulong
+    x.XCreateSimpleWindow.restype = ctypes.c_ulong
+    x.XCreateSimpleWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, *[ctypes.c_int] * 5,
+                                      ctypes.c_ulong, ctypes.c_ulong]
+    x.XDefaultRootWindow.argtypes = x.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    x.XMapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    display = x.XOpenDisplay(None)
+    if not display:
+        sys.exit("No connection to the X server")
+    root = x.XDefaultRootWindow(display)
+
+    def shows_one():
+        x.XMapWindow(display, x.XCreateSimpleWindow(display, root, 0, 0, 9, 9, 0, 0, 0))
+        x.XSync(display, 0)
+        time.sleep(0.1)
+        return windows()
+
+    wait_until(shows_one, "a window manager for X")
+    x.XCloseDisplay(display)
+    wait_until(lambda: not windows(), "the end of the first windows")
+
+
+if "SWAYSOCK" in os.environ and "WAYLAND_DISPLAY" not in os.environ:
+    wait_for_manager()

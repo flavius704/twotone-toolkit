@@ -95,6 +95,9 @@ does every part that is disabled.
 - **X: an open menu holds the mouse,** so that a click beside it closes it. If the program
   hangs at that moment, no other program gets clicks until it is ended. The keyboard is never
   taken.
+- **Sway 1.12, programs that use X:** a window that is opened while Sway is still starting may
+  never appear. On OpenBSD this also happened later, now and then. It happens to any program
+  that uses X, so it is nothing we can repair. Under Wayland itself it does not happen.
 
 ## Where things are
 
