@@ -133,37 +133,48 @@ static void show_row(int row)
                             list->offset + rect.y + rect.height - room.y - room.height);
 }
 
-/* The next row that can be chosen, round and round. */
+/* Finds what comes before and after one of several, round and round: each of them is shown
+ * to look_at() in their order. Start with all of them -1. */
+typedef struct {
+    int first, last, before, after;
+    int passed;
+} neighbours;
+
+static void look_at(neighbours *found, int each, int here, int usable)
+{
+    if (each == here) {
+        found->passed = 1;
+    } else if (usable) {
+        if (found->first < 0)
+            found->first = each;
+        if (!found->passed)
+            found->before = each;
+        else if (found->after < 0)
+            found->after = each;
+        found->last = each;
+    }
+}
+
+/* -1 if there is no other. */
+static int neighbour(const neighbours *found, int back)
+{
+    if (back)
+        return found->before >= 0 && found->passed ? found->before : found->last;
+    return found->after >= 0 ? found->after : found->first;
+}
+
+/* The next row that can be chosen. */
 static void move_selection(int back)
 {
-    int first = -1;
-    int last = -1;
-    int before = -1;
-    int after = -1;
-    int passed = 0;
+    neighbours found = {-1, -1, -1, -1, 0};
+    int row;
 
-    for (int i = first_row(); i >= 0; i = row_after(i)) {
-        if (i == menu.selected) {
-            passed = 1;
-            continue;
-        }
-        if (is_disabled(i))
-            continue;
-        if (first < 0)
-            first = i;
-        last = i;
-        if (!passed)
-            before = i;
-        else if (after < 0)
-            after = i;
-    }
-    if (back)
-        before = before >= 0 && menu.selected >= 0 ? before : last;
-    else
-        before = after >= 0 ? after : first;
-    if (before >= 0)
-        select_row(before);
-    show_row(before);
+    for (int i = first_row(); i >= 0; i = row_after(i))
+        look_at(&found, i, menu.selected, !is_disabled(i));
+    row = neighbour(&found, back);
+    if (row >= 0)
+        select_row(row);
+    show_row(row);
 }
 
 static void open_menu(int title, int down)
@@ -249,39 +260,19 @@ void tti_menu_follow(int window)
         tti_menu_open_again();
 }
 
-/* The menu beside the open one, round and round. */
+/* The menu beside the open one. */
 static void open_menu_beside(int back)
 {
-    int first = -1;
-    int last = -1;
-    int before = -1;
-    int after = -1;
-    int passed = 0;
+    neighbours found = {-1, -1, -1, -1, 0};
     int parent = tti_items[menu.title].parent;
 
     if (tti_items[menu.title].kind == TTI_CONTEXT)
         return;
-    for (int i = tti_items[parent].first; i >= 0; i = tti_items[i].next) {
-        if (i == menu.title) {
-            passed = 1;
-            continue;
-        }
-        if (tti_items[i].kind != TTI_MENU_TITLE || tti_items[i].first < 0)
-            continue;
-        if (first < 0)
-            first = i;
-        last = i;
-        if (!passed)
-            before = i;
-        else if (after < 0)
-            after = i;
-    }
-    if (back)
-        before = before >= 0 ? before : last;
-    else
-        before = after >= 0 ? after : first;
-    if (before >= 0)
-        tti_menu_open(before, 0);
+    for (int i = tti_items[parent].first; i >= 0; i = tti_items[i].next)
+        look_at(&found, i, menu.title,
+                tti_items[i].kind == TTI_MENU_TITLE && tti_items[i].first >= 0);
+    if (neighbour(&found, back) >= 0)
+        tti_menu_open(neighbour(&found, back), 0);
 }
 
 int tti_menu_open_for(int window, int letter)

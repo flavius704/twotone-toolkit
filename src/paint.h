@@ -101,6 +101,10 @@ void tti_paint_small_button(tti_picture *picture, tti_rect rect, const char *tex
 
 /* The frame that shows where the keyboard is, around everything but buttons. */
 void tti_paint_ring(tti_picture *picture, tti_rect rect);
+/* The same inside of something that has no room around it. */
+void tti_paint_inner_ring(tti_picture *picture, tti_rect rect);
+/* Paper with a frame, dotted if it is disabled, none if it is read only, and the ring. */
+void tti_paint_box(tti_picture *picture, tti_rect rect, int state);
 /* Whole letters in the middle of the height. If they do not all fit, three dots say
  * so: "100" cut to "10" would be another number. */
 enum { TTI_AT_LEFT, TTI_IN_MIDDLE, TTI_AT_RIGHT };

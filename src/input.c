@@ -55,17 +55,19 @@ static int dialog_of(int window)
     return last;
 }
 
+static tt_event event_in(int window, int type)
+{
+    return (tt_event){.type = type, .window = tti_item_handle(tti_windows[window].item)};
+}
+
 void tti_input_close(int window)
 {
-    tt_event event = {0};
+    tt_event event = event_in(window, TT_EVENT_CLOSE);
 
-    if (tti_windows[window].ours) {
+    if (tti_windows[window].ours)
         tti_window_close(window);
-        return;
-    }
-    event.type = TT_EVENT_CLOSE;
-    event.window = tti_item_handle(tti_windows[window].item);
-    user_event(&event);
+    else
+        user_event(&event);
 }
 
 void tti_input_changed(int item)
@@ -172,14 +174,12 @@ const char *tti_input_help(int window)
 void tti_input_press(int item, int x, int y, int modifiers)
 {
     int window = tti_items[item].window;
-    tt_event event = {0};
+    tt_event event = event_in(window, TT_EVENT_PRESS);
 
     if (tti_windows[window].ours) {
         tti_window_close(window);
         return;
     }
-    event.type = TT_EVENT_PRESS;
-    event.window = tti_item_handle(tti_windows[window].item);
     event.item = tti_item_handle(item);
     event.modifiers = modifiers;
     event.x = x;
@@ -189,10 +189,8 @@ void tti_input_press(int item, int x, int y, int modifiers)
 
 void tti_input_tell(int type, int item)
 {
-    tt_event event = {0};
+    tt_event event = event_in(tti_items[item].window, type);
 
-    event.type = type;
-    event.window = tti_item_handle(tti_windows[tti_items[item].window].item);
     event.item = tti_item_handle(item);
     if (type == TT_EVENT_SIZE) /* that is not something the user says */
         tti_event_add(&event);
@@ -239,6 +237,16 @@ static int usable_option(int item, int number, int step)
     while (number >= 0 && number < entries->count && entries->table[number].disabled)
         number += step;
     return number >= 0 && number < entries->count ? number : -1;
+}
+
+/* Is it on a page that is open? */
+static int is_open(int item)
+{
+    for (int i = item; tti_items[i].parent >= 0; i = tti_items[i].parent)
+        if (tti_items[i].kind == TTI_PAGE &&
+            i != tti_item_page(tti_items[i].parent, tti_items[tti_items[i].parent].value))
+            return 0;
+    return 1;
 }
 
 /* Is it in a part that went away because the window is too narrow? */
@@ -363,8 +371,6 @@ static void focus_without_pointer(int window, int item)
         tti_field_enter(item);
 }
 
-static int is_open(int item);
-
 int tti_input_focus(int item)
 {
     if (!can_focus(item) || !is_open(item))
@@ -401,16 +407,6 @@ static void user_event(const tt_event *event)
             tti_field_finish(focus);
     }
     tti_event_add(event);
-}
-
-/* Is it on a page that is open? */
-static int is_open(int item)
-{
-    for (int i = item; tti_items[i].parent >= 0; i = tti_items[i].parent)
-        if (tti_items[i].kind == TTI_PAGE &&
-            i != tti_item_page(tti_items[i].parent, tti_items[tti_items[i].parent].value))
-            return 0;
-    return 1;
 }
 
 void tti_input_open_page(int pages, int number)
@@ -666,9 +662,20 @@ static int item_at(int window, int x, int y)
     return found;
 }
 
+/* A text area has a bar also when all of it can be seen. */
 static tti_scrolled scrolled(const tti_item *item)
 {
-    return (tti_scrolled){item->offset, item->seen, item->content};
+    return (tti_scrolled){item->offset, item->seen,
+                          item->content > item->seen ? item->content : item->seen};
+}
+
+void tti_input_draw_bar(tti_picture *picture, int item)
+{
+    const tti_item *it = &tti_items[item];
+
+    if (it->has_bar)
+        tti_paint_scroll_bar(picture, tti_layout_scroll_bar(it), scrolled(it),
+                             tti_input_scroll_part(item));
 }
 
 static void press_tab(int pages, int x, int y)
@@ -816,6 +823,12 @@ static void press_field(int item, int x, int y, int clicks)
     tti_input_changed(item);
 }
 
+static int is_near(int x, int y, int other_x, int other_y, int most)
+{
+    return x - other_x <= most && other_x - x <= most && y - other_y <= most &&
+           other_y - y <= most;
+}
+
 /* How many times the user clicked here in a short time: 1, 2 or 3. near is in logical
  * units. */
 static int count_clicks(int window, int x, int y, uint32_t time, int near)
@@ -826,8 +839,7 @@ static int count_clicks(int window, int x, int y, uint32_t time, int near)
         uint32_t time;
     } last;
     int is_same = window == last.window && time != 0 && time - last.time <= QUICK &&
-                  x - last.x <= near && last.x - x <= near && y - last.y <= near &&
-                  last.y - y <= near;
+                  is_near(x, y, last.x, last.y, near);
 
     last.count = is_same ? last.count % 3 + 1 : 1;
     last.window = window;
@@ -980,8 +992,7 @@ static int was_held_long(int window, int x, int y, uint32_t time)
 
     return is_free && pressed.window == window && pressed.time != 0 && time != 0 &&
            time - pressed.time >= LONG && time - pressed.time < INT_MAX &&
-           x - pressed.x <= NEAR && pressed.x - x <= NEAR && y - pressed.y <= NEAR &&
-           pressed.y - y <= NEAR;
+           is_near(x, y, pressed.x, pressed.y, NEAR);
 }
 
 static void item_pointer(int window, int what, int x, int y, uint32_t time)
@@ -1035,31 +1046,32 @@ static int units(int pixels, int scale)
     return pixels < 0 ? -1 - (-1 - pixels) / scale : pixels / scale;
 }
 
+/* From pixels to units. 0 if the window has no picture yet: then nothing can be meant. */
+static int to_units(int window, int *x, int *y)
+{
+    int scale = tti_windows[window].picture.scale;
+
+    if (scale == 0)
+        return 0;
+    *x = units(*x, scale);
+    *y = units(*y, scale);
+    return 1;
+}
+
 static void hover(int window, int what, int x, int y)
 {
-    tti_window *w = &tti_windows[window];
-    int item;
-
-    if (!w->has_help || dialog_of(window) >= 0)
-        return;
-    item = what == TTI_LEAVE ? -1 : item_at(window, x, y);
-    if (item == w->hovered)
-        return;
-    w->hovered = item;
+    if (tti_windows[window].has_help && dialog_of(window) < 0)
+        tti_windows[window].hovered = what == TTI_LEAVE ? -1 : item_at(window, x, y);
 }
 
 void tti_pointer(int window, int what, int x, int y, uint32_t time)
 {
-    const tti_window *w = &tti_windows[window];
-
-    if (w->picture.scale == 0)
+    if (!to_units(window, &x, &y))
         return;
-    x = units(x, w->picture.scale);
-    y = units(y, w->picture.scale);
     tti_event_time(time);
     if (what != TTI_MOVE)
         alt_alone = 0;
-    if (w->kind != TTI_MENU)
+    if (tti_windows[window].kind != TTI_MENU)
         hover(window, what, x, y);
     if (tti_menu_window() >= 0)
         tti_menu_pointer(window, what, x, y);
@@ -1072,13 +1084,10 @@ void tti_modifiers(int modifiers) { modifiers_down = modifiers; }
 
 void tti_middle(int window, int x, int y, uint32_t time)
 {
-    const tti_window *w = &tti_windows[window];
     int item;
 
-    if (w->picture.scale == 0 || tti_menu_window() >= 0 || dialog_of(window) >= 0)
+    if (tti_menu_window() >= 0 || dialog_of(window) >= 0 || !to_units(window, &x, &y))
         return;
-    x = units(x, w->picture.scale);
-    y = units(y, w->picture.scale);
     item = item_at(window, x, y);
     if (item < 0 || !tti_field_is(item) || !can_focus(item))
         return;
@@ -1092,16 +1101,11 @@ void tti_right(int window, int x, int y, uint32_t time)
 {
     const tti_window *w = &tti_windows[window];
 
-    if (w->picture.scale == 0)
+    if (!to_units(window, &x, &y) ||
+        (window == tti_menu_window() &&
+         tti_rect_contains((tti_rect){0, 0, w->width, w->height}, x, y)))
         return;
-    x = units(x, w->picture.scale);
-    y = units(y, w->picture.scale);
     tti_event_time(time);
-    if (window == tti_menu_window() &&
-        tti_rect_contains((tti_rect){0, 0, w->width, w->height}, x, y)) {
-        tti_event_time(0);
-        return;
-    }
     tti_menu_close();
     if (tti_windows[window].kind != 0 && dialog_of(window) < 0)
         open_context(window, x, y);
@@ -1110,16 +1114,15 @@ void tti_right(int window, int x, int y, uint32_t time)
 
 void tti_wheel(int window, int x, int y, int down, uint32_t time)
 {
-    const tti_window *w = &tti_windows[window];
     int item;
 
-    if (tti_menu_window() >= 0)
-        tti_menu_wheel(units(down, 1));
-    if (w->picture.scale == 0 || tti_menu_window() >= 0 || dialog_of(window) >= 0)
-        return;
-    x = units(x, w->picture.scale);
-    y = units(y, w->picture.scale);
     down = units(down, 1);
+    if (tti_menu_window() >= 0) {
+        tti_menu_wheel(down);
+        return;
+    }
+    if (dialog_of(window) >= 0 || !to_units(window, &x, &y))
+        return;
     tti_event_time(time);
     /* If the inner area is at its end, the one around it goes on. */
     for (item = item_at(window, x, y); item >= 0; item = tti_items[item].parent) {
@@ -1177,20 +1180,8 @@ void tti_key_simplify(int *key, int *modifiers)
         *modifiers &= ~TT_SHIFT;
 }
 
-/* Can the user see it, at least after scrolling? Not on a page that is closed, nor where
- * the window is too narrow for it. */
-static int is_present(int item)
-{
-    if (is_left_out(item))
-        return 0;
-    for (int page = item; page >= 0; page = tti_items[page].parent) {
-        int pages = tti_items[page].parent;
-        if (tti_items[page].kind == TTI_PAGE &&
-            page != tti_item_page(pages, tti_items[pages].value))
-            return 0;
-    }
-    return 1;
-}
+/* Can the user see it, at least after scrolling? */
+static int is_present(int item) { return !is_left_out(item) && is_open(item); }
 
 /* A context menu is where the item is that it belongs to. */
 static int owner_of(int item)
@@ -1462,7 +1453,7 @@ static void key_again(int window, int code, int key, int modifiers, const char *
 
 static void key_down(int window, int code, int key, int modifiers, const char *text)
 {
-    tt_event event = {0};
+    tt_event event;
     int plain_key = key;
     int plain_modifiers = modifiers;
     int item;
@@ -1509,8 +1500,7 @@ static void key_down(int window, int code, int key, int modifiers, const char *t
         tti_input_close(window);
         return;
     }
-    event.type = TT_EVENT_KEY;
-    event.window = tti_item_handle(tti_windows[window].item);
+    event = event_in(window, TT_EVENT_KEY);
     event.key = key;
     event.modifiers = modifiers;
     user_event(&event);

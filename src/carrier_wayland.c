@@ -343,6 +343,14 @@ static int to_pixels(int window, wl_fixed_t position)
     return units * windows[window].density;
 }
 
+/* Where the pointer is now, or the finger. */
+static void point_at(int window, int what, wl_fixed_t x, wl_fixed_t y, uint32_t time)
+{
+    pointer_x = to_pixels(window, x);
+    pointer_y = to_pixels(window, y);
+    tti_pointer(window, what, pointer_x, pointer_y, time);
+}
+
 static void pointer_enter(void *data, struct wl_pointer *which, uint32_t serial,
                           struct wl_surface *surface, wl_fixed_t x, wl_fixed_t y)
 {
@@ -353,9 +361,7 @@ static void pointer_enter(void *data, struct wl_pointer *which, uint32_t serial,
     if (pointer_window < 0)
         return;
     show_arrow(&windows[pointer_window]);
-    pointer_x = to_pixels(pointer_window, x);
-    pointer_y = to_pixels(pointer_window, y);
-    tti_pointer(pointer_window, TTI_MOVE, pointer_x, pointer_y, 0);
+    point_at(pointer_window, TTI_MOVE, x, y, 0);
 }
 
 static void pointer_leave(void *data, struct wl_pointer *which, uint32_t serial,
@@ -379,9 +385,7 @@ static void pointer_motion(void *data, struct wl_pointer *which, uint32_t time, 
     (void)which;
     if (pointer_window < 0)
         return;
-    pointer_x = to_pixels(pointer_window, x);
-    pointer_y = to_pixels(pointer_window, y);
-    tti_pointer(pointer_window, TTI_MOVE, pointer_x, pointer_y, time);
+    point_at(pointer_window, TTI_MOVE, x, y, time);
 }
 
 static void pointer_button(void *data, struct wl_pointer *which, uint32_t serial, uint32_t time,
@@ -485,9 +489,7 @@ static void touch_down(void *data, struct wl_touch *which, uint32_t serial, uint
         return;
     touch_id = id;
     note_press(serial);
-    pointer_x = to_pixels(touch_window, x);
-    pointer_y = to_pixels(touch_window, y);
-    tti_pointer(touch_window, TTI_PRESS, pointer_x, pointer_y, time);
+    point_at(touch_window, TTI_PRESS, x, y, time);
 }
 
 static void touch_up(void *data, struct wl_touch *which, uint32_t serial, uint32_t time,
@@ -511,9 +513,7 @@ static void touch_motion(void *data, struct wl_touch *which, uint32_t time, int3
     (void)which;
     if (touch_window < 0 || id != touch_id)
         return;
-    pointer_x = to_pixels(touch_window, x);
-    pointer_y = to_pixels(touch_window, y);
-    tti_pointer(touch_window, TTI_MOVE, pointer_x, pointer_y, time);
+    point_at(touch_window, TTI_MOVE, x, y, time);
 }
 
 static void touch_frame(void *data, struct wl_touch *which)

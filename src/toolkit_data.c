@@ -11,62 +11,6 @@
 
 #include <stdlib.h>
 
-enum { LOG_LINES_MOST = 100000 };
-
-/* Something with entries that the program adds. */
-static int add_with_entries(int kind, int parent, int columns)
-{
-    tti_entries *entries;
-    int item;
-
-    if (parent < 0)
-        return parent;
-    entries = tti_entries_new(columns);
-    if (entries == NULL)
-        return TT_ERROR_MEMORY;
-    item = tti_add(kind, parent, "");
-    if (item < 0) {
-        tti_entries_free(entries);
-        return item;
-    }
-    tti_items[item].entries = entries;
-    tti_items[item].value = -1;
-    tti_items[item].cursor = tti_rows_are(item) ? -1 : 0;
-    return item;
-}
-
-int tt_options(int parent, int columns)
-{
-    int place = tti_find_parent(parent);
-    int item;
-
-    if (place >= 0 && (columns < 1 || columns > TTI_COLUMNS_MOST))
-        return TT_ERROR_VALUE;
-    item = add_with_entries(TTI_OPTIONS, place, 1);
-    if (item >= 0)
-        tti_items[item].columns = columns;
-    return tti_handle_or_error(item);
-}
-
-int tt_dropdown(int parent)
-{
-    return tti_handle_or_error(add_with_entries(TTI_DROPDOWN, tti_find_parent(parent), 1));
-}
-
-int tt_list(int parent)
-{
-    return tti_handle_or_error(add_with_entries(TTI_LIST, tti_find_parent(parent), 1));
-}
-
-int tt_table(int parent, int columns)
-{
-    int place = tti_find_parent(parent);
-
-    if (place >= 0 && (columns < 1 || columns > TTI_COLUMNS_MOST))
-        return TT_ERROR_VALUE;
-    return tti_handle_or_error(add_with_entries(TTI_TABLE, place, columns));
-}
-
 /* ---- Entries ---- */
 
 static int find_with_entries(int handle)
@@ -248,17 +192,10 @@ static int find_rows(int handle)
     return item >= 0 && !tti_rows_are(item) ? TT_ERROR_HANDLE : item;
 }
 
-static int find_table(int handle)
-{
-    int item = tti_find(handle);
-
-    return item >= 0 && tti_items[item].kind != TTI_TABLE ? TT_ERROR_HANDLE : item;
-}
-
 int tt_set_column(int handle, int column, const char *heading, int flags)
 {
     enum { SORT = TT_COLUMN_SORT_TEXT | TT_COLUMN_SORT_NUMBER | TT_COLUMN_SORT_OWN };
-    int item = find_table(handle);
+    int item = tti_find_kind(handle, TTI_TABLE);
     int sort = flags & SORT;
     tti_entries *entries;
     char *copy = NULL;
@@ -284,7 +221,7 @@ int tt_set_column(int handle, int column, const char *heading, int flags)
 
 int tt_sort(int handle, int column, int descending)
 {
-    int item = find_table(handle);
+    int item = tti_find_kind(handle, TTI_TABLE);
     tti_entries *entries;
 
     if (item < 0)
@@ -300,7 +237,7 @@ int tt_sort(int handle, int column, int descending)
 
 int tt_sorted(int handle, int *descending)
 {
-    int item = find_table(handle);
+    int item = tti_find_kind(handle, TTI_TABLE);
 
     if (item < 0)
         return item;
@@ -372,65 +309,11 @@ int tt_selected(int handle, int entry)
     return item < 0 ? item : tti_rows_selected(&tti_items[item], entry);
 }
 
-/* ---- Logs ---- */
-
-int tt_log(int parent, int lines)
-{
-    int place = tti_find_parent(parent);
-    tti_field *field;
-    int item;
-
-    if (place < 0)
-        return place;
-    if (lines < 1 || lines > LOG_LINES_MOST)
-        return TT_ERROR_VALUE;
-    field = tti_field_new(TTI_LOG);
-    if (field == NULL)
-        return TT_ERROR_MEMORY;
-    item = tti_add(TTI_LOG, place, "");
-    if (item < 0) {
-        tti_field_free(field);
-        return item;
-    }
-    field->lines_most = lines;
-    tti_items[item].field = field;
-    tti_items[item].has_bar = 1;
-    return tti_item_handle(item);
-}
-
 /* ---- Pictures ---- */
-
-int tt_picture(int parent)
-{
-    int place = tti_find_parent(parent);
-    tti_image *image;
-    int item;
-
-    if (place < 0)
-        return place;
-    image = tti_image_new();
-    if (image == NULL)
-        return TT_ERROR_MEMORY;
-    item = tti_add(TTI_PICTURE, place, "");
-    if (item < 0) {
-        tti_image_free(image);
-        return item;
-    }
-    tti_items[item].image = image;
-    tti_windows[tti_items[item].window].pictures++;
-    return tti_item_handle(item);
-}
-
-static int find_picture(int handle)
-{
-    int item = tti_find(handle);
-
-    return item >= 0 && tti_items[item].kind != TTI_PICTURE ? TT_ERROR_HANDLE : item;
-}
 
 int tt_set_picture(int handle, int format, int width, int height, int stride, const void *pixels)
 {
-    int item = find_picture(handle);
+    int item = tti_find_kind(handle, TTI_PICTURE);
     int error;
 
     if (item < 0)
@@ -455,7 +338,7 @@ int tt_set_picture(int handle, int format, int width, int height, int stride, co
 
 int tt_picture_size(int handle, int *width, int *height)
 {
-    int item = find_picture(handle);
+    int item = tti_find_kind(handle, TTI_PICTURE);
 
     if (item < 0)
         return item;

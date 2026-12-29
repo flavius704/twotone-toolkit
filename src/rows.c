@@ -283,19 +283,9 @@ void tti_rows_draw(tti_picture *picture, int index, int state)
     int frame = tti_layout_frame(item);
     int height = row_height(item);
 
-    if (frame > 0) {
-        if (state & TTI_FOCUSED)
-            tti_paint_ring(picture, item->rect);
-        tti_fill(picture, item->rect, TTI_PAPER);
-        if (state & TTI_DISABLED)
-            tti_dotted_frame(picture, item->rect, 0);
-        else
-            tti_frame(picture, item->rect, frame, TTI_INK);
-    }
-    if (item->has_bar)
-        tti_paint_scroll_bar(picture, tti_layout_scroll_bar(item),
-                             (tti_scrolled){item->offset, item->seen, item->content},
-                             tti_input_scroll_part(index));
+    if (frame > 0)
+        tti_paint_box(picture, item->rect, state);
+    tti_input_draw_bar(picture, index);
     draw_headings(picture, item, (state & TTI_FOCUSED) != 0);
     picture->clip = tti_rect_common(before, tti_picture_pixels(picture, room));
     for (int i = item->offset / height; i < item->entries->count; i++) {
@@ -306,8 +296,7 @@ void tti_rows_draw(tti_picture *picture, int index, int state)
     }
     picture->clip = before;
     if (frame == 0 && (state & TTI_FOCUSED)) /* outside there is no room for it */
-        tti_frame(picture, tti_rect_grown(tti_layout_body(item), -TTI_FOCUS_GAP), TTI_FOCUS_LINE,
-                  TTI_INK);
+        tti_paint_inner_ring(picture, tti_layout_body(item));
 }
 
 /* ---- Choosing ---- */

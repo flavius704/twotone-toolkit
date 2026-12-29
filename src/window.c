@@ -10,6 +10,7 @@
 #include "menu.h"
 #include "paint.h"
 #include "rows.h"
+#include "toolkit.h"
 #include "twotone.h"
 
 #include <limits.h>
@@ -262,13 +263,9 @@ void tti_window_placed(int window, int x, int y)
 static void draw_scroll(tti_picture *picture, const tti_item *item, int state)
 {
     tti_paint_panel(picture, item->rect, item->text);
-    if (item->has_bar)
-        tti_paint_scroll_bar(picture, tti_layout_scroll_bar(item),
-                             (tti_scrolled){item->offset, item->seen, item->content},
-                             tti_input_scroll_part((int)(item - tti_items)));
+    tti_input_draw_bar(picture, (int)(item - tti_items));
     if (state & TTI_FOCUSED)
-        tti_frame(picture, tti_rect_grown(tti_layout_inside(item), -TTI_FOCUS_GAP),
-                  TTI_FOCUS_LINE, TTI_INK);
+        tti_paint_inner_ring(picture, tti_layout_inside(item));
 }
 
 /* The open tab comes last: it covers the line of the page and its neighbours. */
@@ -374,10 +371,7 @@ static void draw_list(tti_window *w, const tti_item *list)
     tti_rect rows = tti_layout_popup(list);
     tti_rect clip = w->picture.clip;
 
-    if (list->has_bar)
-        tti_paint_scroll_bar(&w->picture, tti_layout_scroll_bar(list),
-                             (tti_scrolled){list->offset, list->seen, list->content},
-                             tti_input_scroll_part(w->item));
+    tti_input_draw_bar(&w->picture, w->item);
     w->picture.clip = tti_rect_common(clip, tti_picture_pixels(&w->picture, rows));
     for (int i = list->offset / TTI_ROW_HEIGHT; i < list->entries->count; i++) {
         tti_rect rect = tti_layout_row(list, i);
@@ -554,7 +548,7 @@ static int new_window(int kind, int owner, int colours, const char *title)
 
     if (window < 0)
         return window;
-    item = tti_item_add(TTI_WINDOW, window, -1, title);
+    item = tti_item_add(TTI_WINDOW, window, -1, title, 1);
     if (item < 0) {
         tti_window_close(window);
         return item;
@@ -583,11 +577,8 @@ int tt_window(const char *title, int colours)
 /* The place in tti_windows for the handle of any window, or an error. */
 static int find_any(int handle)
 {
-    int item;
+    int item = tti_find(handle);
 
-    if (tti_server == NULL)
-        return TT_ERROR_NOT_STARTED;
-    item = tti_item_find(handle);
     if (item < 0)
         return item;
     return tti_items[item].kind == TTI_WINDOW ? tti_items[item].window : TT_ERROR_HANDLE;

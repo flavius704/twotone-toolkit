@@ -22,6 +22,22 @@ void tti_paint_ring(tti_picture *picture, tti_rect rect)
               TTI_INK);
 }
 
+void tti_paint_inner_ring(tti_picture *picture, tti_rect rect)
+{
+    tti_frame(picture, tti_rect_grown(rect, -TTI_FOCUS_GAP), TTI_FOCUS_LINE, TTI_INK);
+}
+
+void tti_paint_box(tti_picture *picture, tti_rect rect, int state)
+{
+    if (state & TTI_FOCUSED)
+        tti_paint_ring(picture, rect);
+    tti_fill(picture, rect, TTI_PAPER);
+    if (state & TTI_DISABLED)
+        tti_dotted_frame(picture, rect, 0);
+    else if (!(state & TTI_READ_ONLY))
+        tti_frame(picture, rect, TTI_BORDER, TTI_INK);
+}
+
 static tti_rect check_box(tti_rect rect)
 {
     return (tti_rect){rect.x, rect.y + (rect.height - TTI_CHECK_BOX) / 2, TTI_CHECK_BOX,
@@ -41,13 +57,7 @@ void tti_paint_check(tti_picture *picture, tti_rect rect, const char *text, int 
     tti_rect inside = tti_rect_grown(box, -TTI_BORDER);
     tti_rect before = picture->clip;
 
-    if (state & TTI_FOCUSED)
-        tti_paint_ring(picture, box);
-    tti_fill(picture, box, TTI_PAPER);
-    if (state & TTI_DISABLED)
-        tti_dotted_frame(picture, box, 0);
-    else
-        tti_frame(picture, box, TTI_BORDER, TTI_INK);
+    tti_paint_box(picture, box, state);
     if (state & TTI_CHOSEN) {
         picture->clip = tti_rect_common(before, tti_picture_pixels(picture, inside));
         for (int i = 0; i < inside.width; i++) {
@@ -105,8 +115,6 @@ void tti_paint_dropdown(tti_picture *picture, tti_rect rect, const char *text, i
     tti_rect room;
 
     rect = tti_rect_sane(rect);
-    if (state & TTI_FOCUSED)
-        tti_paint_ring(picture, rect);
     end = (tti_rect){rect.x + rect.width - TTI_BORDER - TTI_FIELD_END, rect.y, TTI_FIELD_END,
                      rect.height};
     if (end.x < rect.x) {
@@ -114,14 +122,11 @@ void tti_paint_dropdown(tti_picture *picture, tti_rect rect, const char *text, i
         end.x = rect.x;
     }
     end = tti_rect_sane(end);
-    tti_fill(picture, rect, TTI_PAPER);
-    if (disabled) {
-        tti_dotted_frame(picture, rect, 0);
+    tti_paint_box(picture, rect, state);
+    if (disabled)
         tti_dotted_line(picture, end.x, rect.y + TTI_BORDER, rect.height - 2 * TTI_BORDER, 1);
-    } else {
-        tti_frame(picture, rect, TTI_BORDER, TTI_INK);
+    else
         tti_fill(picture, end, TTI_INK);
-    }
     tti_paint_arrow(picture, end, 1, disabled ? TTI_INK : TTI_PAPER);
     room = (tti_rect){rect.x + TTI_BORDER + TTI_FIELD_PADDING, rect.y,
                       end.x - rect.x - TTI_BORDER - 2 * TTI_FIELD_PADDING, rect.height};

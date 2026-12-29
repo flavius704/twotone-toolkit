@@ -84,7 +84,7 @@ extern tti_item *tti_items;
 extern int tti_item_count;
 
 /* Returns a place in the table, or an error. parent is -1 for a window. */
-int tti_item_add(int kind, int window, int parent, const char *text);
+int tti_item_add(int kind, int window, int parent, const char *text, int columns);
 /* The next item of the same window, parents before their children; -1 at the
  * end. Start with the item of the window. */
 int tti_item_after(int item);
@@ -108,7 +108,9 @@ int tti_item_find(int handle);
 
 enum { TTI_TEXT_MOST = 10000, TTI_TITLE_MOST = 1000 }; /* bytes */
 int tti_text_acceptable(const char *text, int most);
-char *tti_text_copy(const char *text);
+char *tti_text_copy(const char *text); /* NULL if there is no memory */
+/* Puts a copy there instead of the old text. 0, or an error; then the old one stays. */
+int tti_text_replace(char **place, const char *text);
 /* Servers want valid UTF-8 in titles: anything else becomes '?'. */
 void tti_text_repair(char *text);
 

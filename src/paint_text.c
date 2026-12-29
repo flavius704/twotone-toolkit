@@ -167,13 +167,7 @@ void tti_paint_field(tti_picture *picture, tti_rect rect, int cut, int state)
     rect = tti_rect_sane(rect);
     inside = tti_rect_sane(tti_rect_grown(rect, -TTI_BORDER));
     right = inside.x + inside.width;
-    if (state & TTI_FOCUSED)
-        tti_paint_ring(picture, rect);
-    tti_fill(picture, rect, TTI_PAPER);
-    if (state & TTI_DISABLED)
-        tti_dotted_frame(picture, rect, 0);
-    else if (!(state & TTI_READ_ONLY))
-        tti_frame(picture, rect, TTI_BORDER, TTI_INK);
+    tti_paint_box(picture, rect, state);
     picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
     if (state & TTI_WITH_EYE) {
         right -= TTI_FIELD_END;

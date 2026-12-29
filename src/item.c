@@ -34,6 +34,17 @@ char *tti_text_copy(const char *text)
     return copy;
 }
 
+int tti_text_replace(char **place, const char *text)
+{
+    char *copy = tti_text_copy(text);
+
+    if (copy == NULL)
+        return TT_ERROR_MEMORY;
+    free(*place);
+    *place = copy;
+    return 0;
+}
+
 void tti_text_repair(char *text)
 {
     for (char *at = text; *at != '\0';) {
@@ -71,7 +82,57 @@ static int free_place(void)
     return first_new;
 }
 
-int tti_item_add(int kind, int window, int parent, const char *text)
+/* What some kinds have besides. 0 if there is no memory for it. */
+static int add_parts(tti_item *item)
+{
+    switch (item->kind) {
+    case TTI_NUMBER:
+    case TTI_SLIDER:
+    case TTI_PROGRESS:
+        item->most = 100;
+        item->step = 1;
+        break;
+    case TTI_LABEL: item->font = &tti_font_normal; break;
+    case TTI_AREA:
+    case TTI_LOG: item->has_bar = 1; break;
+    case TTI_LIST:
+    case TTI_TABLE: item->cursor = -1; break;
+    default: break;
+    }
+    switch (item->kind) {
+    case TTI_FIELD:
+    case TTI_NUMBER:
+    case TTI_AREA:
+    case TTI_LOG: return (item->field = tti_field_new(item->kind)) != NULL;
+    case TTI_OPTIONS:
+    case TTI_DROPDOWN:
+    case TTI_LIST:
+    case TTI_TABLE:
+        item->value = -1;
+        item->entries = tti_entries_new(item->kind == TTI_TABLE ? item->columns : 1);
+        return item->entries != NULL;
+    case TTI_PICTURE: return (item->image = tti_image_new()) != NULL;
+    default: return 1;
+    }
+}
+
+static void forget(tti_item *item)
+{
+    free(item->text);
+    item->text = NULL;
+    free(item->help);
+    item->help = NULL;
+    tti_entries_free(item->entries);
+    item->entries = NULL;
+    tti_field_free(item->field);
+    item->field = NULL;
+    tti_image_free(item->image);
+    item->image = NULL;
+    item->kind = 0;
+    item->generation++;
+}
+
+int tti_item_add(int kind, int window, int parent, const char *text, int columns)
 {
     int place = free_place();
     int generation;
@@ -89,10 +150,14 @@ int tti_item_add(int kind, int window, int parent, const char *text)
     tti_items[place].window = window;
     tti_items[place].text = copy;
     tti_items[place].font = &tti_font_bold;
-    tti_items[place].columns = 1;
+    tti_items[place].columns = columns;
     tti_items[place].span_columns = tti_items[place].span_rows = 1;
     tti_items[place].parent = parent;
     tti_items[place].first = tti_items[place].last = tti_items[place].next = -1;
+    if (!add_parts(&tti_items[place])) {
+        forget(&tti_items[place]);
+        return TT_ERROR_MEMORY;
+    }
     if (parent >= 0) {
         if (tti_items[parent].last >= 0)
             tti_items[tti_items[parent].last].next = place;
@@ -147,22 +212,6 @@ int tti_item_holds_items(int kind)
 {
     return kind == TTI_WINDOW || kind == TTI_GRID || kind == TTI_PANEL || kind == TTI_SCROLL ||
            kind == TTI_PAGE;
-}
-
-static void forget(tti_item *item)
-{
-    free(item->text);
-    item->text = NULL;
-    free(item->help);
-    item->help = NULL;
-    tti_entries_free(item->entries);
-    item->entries = NULL;
-    tti_field_free(item->field);
-    item->field = NULL;
-    tti_image_free(item->image);
-    item->image = NULL;
-    item->kind = 0;
-    item->generation++;
 }
 
 void tti_items_forget(int window)

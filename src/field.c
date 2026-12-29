@@ -433,17 +433,11 @@ static void draw_area(tti_picture *picture, const tti_item *item, int state)
     int frame = tti_layout_frame(item);
     int cursor_line = line_of(field, editor->cursor);
 
-    if (state & TTI_FOCUSED && frame > 0)
-        tti_paint_ring(picture, item->rect);
-    tti_fill(picture, item->rect, TTI_PAPER);
-    if (state & TTI_DISABLED)
-        tti_dotted_frame(picture, item->rect, 0);
-    else if (item->kind == TTI_LOG || !(state & TTI_READ_ONLY))
-        tti_frame(picture, item->rect, frame, TTI_INK);
-    tti_paint_scroll_bar(picture, tti_layout_scroll_bar(item),
-                         (tti_scrolled){item->offset, item->seen,
-                                        item->content > item->seen ? item->content : item->seen},
-                         tti_input_scroll_part((int)(item - tti_items)));
+    if (item->kind == TTI_LOG)
+        state &= ~TTI_READ_ONLY; /* it always is: that needs no sign */
+    if (frame > 0)
+        tti_paint_box(picture, item->rect, state);
+    tti_input_draw_bar(picture, (int)(item - tti_items));
     picture->clip = tti_rect_common(before, tti_picture_pixels(picture, area));
     for (int i = first > 0 ? first : 0; i < field->line_count; i++) {
         tti_rect room = {area.x + padding_of(item), area.y + first_line(item) + i * height,
@@ -463,7 +457,7 @@ static void draw_area(tti_picture *picture, const tti_item *item, int state)
     }
     picture->clip = before;
     if (frame == 0 && (state & TTI_FOCUSED)) /* outside there is no room for it */
-        tti_frame(picture, tti_rect_grown(area, -TTI_FOCUS_GAP), TTI_FOCUS_LINE, TTI_INK);
+        tti_paint_inner_ring(picture, area);
 }
 
 void tti_field_draw(tti_picture *picture, int index, int state)
