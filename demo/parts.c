@@ -47,7 +47,7 @@ static void structure_page(int page)
 
     scroll = tt_scroll(grid, "Scrolled area");
     tt_label(scroll, "When the content is taller than its place, a scroll bar appears.");
-    tt_label(scroll, "It is wide enough for a finger. The dots are the way, the black bar is "
+    tt_label(scroll, "It is wide enough for a finger. The dots are the way, the solid bar is "
                      "where you are.");
     for (int i = 1; i <= 12; i++) {
         char text[20];
