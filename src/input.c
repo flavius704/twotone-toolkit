@@ -1064,6 +1064,16 @@ static void hover(int window, int what, int x, int y)
         tti_windows[window].hovered = what == TTI_LEAVE ? -1 : item_at(window, x, y);
 }
 
+/* A press beside an open menu only closes it, unless it is on a stop button. */
+static int is_on_stop(int window, int x, int y)
+{
+    int item = tti_windows[window].kind == TTI_MENU || dialog_of(window) >= 0
+                   ? -1
+                   : item_at(window, x, y);
+
+    return item >= 0 && tti_items[item].stop && !tti_items[item].disabled;
+}
+
 void tti_pointer(int window, int what, int x, int y, uint32_t time)
 {
     if (!to_units(window, &x, &y))
@@ -1073,6 +1083,8 @@ void tti_pointer(int window, int what, int x, int y, uint32_t time)
         alt_alone = 0;
     if (tti_windows[window].kind != TTI_MENU)
         hover(window, what, x, y);
+    if (what == TTI_PRESS && tti_menu_window() >= 0 && is_on_stop(window, x, y))
+        tti_menu_close();
     if (tti_menu_window() >= 0)
         tti_menu_pointer(window, what, x, y);
     else if (!title_pointer(window, what, x, y) && dialog_of(window) < 0)
@@ -1453,6 +1465,34 @@ static void key_again(int window, int code, int key, int modifiers, const char *
     again.item = focused_handle(window); /* Tab moves on */
 }
 
+/* A stop comes first. Escape closes a menu and brings an old number back, and a menu takes all
+ * keys: but if the key belongs to a stop button, that must hear of it the first time. Only
+ * what moves and chooses in a menu stays there. */
+static int stopped_with_key(int window, int code, int key, int modifiers)
+{
+    int plain_key = key;
+    int plain_modifiers = modifiers;
+    int item;
+
+    if (tti_menu_window() >= 0) {
+        if (is_moving_key(key) || key == TT_KEY_ENTER || key == ' ')
+            return 0;
+        window = tti_items[tti_windows[tti_menu_window()].item].window;
+    } else if (key != TT_KEY_ESCAPE) {
+        return 0;
+    }
+    window = tti_window_with_keyboard(window);
+    tti_key_simplify(&plain_key, &plain_modifiers);
+    item = item_for_key(window, plain_key, plain_modifiers);
+    if (item < 0 || !tti_items[item].stop)
+        return 0;
+    tti_menu_close();
+    if (tti_windows[window].focus >= 0 && tti_field_is(tti_windows[window].focus))
+        tti_field_give_up(tti_windows[window].focus);
+    press_with_key(item, code, modifiers);
+    return 1;
+}
+
 static void key_down(int window, int code, int key, int modifiers, const char *text)
 {
     tt_event event;
@@ -1462,6 +1502,8 @@ static void key_down(int window, int code, int key, int modifiers, const char *t
 
     alt_alone = key == TTI_KEY_ALT && (modifiers & ~TT_ALT) == 0;
     if (key == TTI_KEY_ALT || (key == 0 && text[0] == '\0'))
+        return;
+    if (stopped_with_key(window, code, key, modifiers))
         return;
     if (tti_menu_window() >= 0) {
         /* Held to the side, it would run through the menus round and round. */

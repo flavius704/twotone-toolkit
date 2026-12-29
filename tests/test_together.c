@@ -688,6 +688,58 @@ static void check_menu_wider_than_screen(void)
     setenv("TT_SCALE", "1", 1);
 }
 
+static int is_pressed(int item)
+{
+    tt_event event;
+    int count = 0;
+
+    while (tt_wait(&event, 50) > 0)
+        count += event.type == TT_EVENT_PRESS && event.item == item;
+    return count == 1;
+}
+
+/* Escape closes a menu and takes back what was typed into a number. The user who wants to
+ * stop a machine must not have to press it twice. */
+static void check_stop_comes_first(void)
+{
+    int menu = tt_menu(window, "File");
+    int stop, number, list, value;
+
+    tt_menu_item(menu, "Quit");
+    stop = tt_button(window, "Stop");
+    number = tt_number(window, 0);
+    list = list_of(window, 5);
+    CHECK(tt_set_stop(stop, 1) == 0 && tt_set_key(stop, TT_KEY_ESCAPE, 0) == 0);
+    CHECK(tt_set_key(stop, 's', 0) == 0 && tt_set_focus(number) == 0 && tt_show(window) == 0);
+    settle();
+
+    tti_key(place_of(window), TTI_KEY_DOWN, 10, '7', 0, "7", 0);
+    tti_key(place_of(window), TTI_KEY_DOWN, 9, TT_KEY_ESCAPE, 0, "", 0);
+    CHECK(is_pressed(stop) && tt_value(number, &value) == 0 && value == 0);
+
+    for (int key = 0; key < 2; key++) {
+        CHECK(tti_menu_open_for(place_of(window), 0));
+        settle();
+        CHECK(tti_menu_window() >= 0);
+        tti_key(place_of(window), TTI_KEY_DOWN, 9, key ? 's' : TT_KEY_ESCAPE, 0, "", 0);
+        CHECK(tti_menu_window() < 0 && is_pressed(stop));
+    }
+
+    point(TTI_PRESS, list);
+    point(TTI_RELEASE, list);
+    settle();
+    CHECK(tti_menu_window() >= 0);
+    point(TTI_PRESS, stop);
+    point(TTI_RELEASE, stop);
+    CHECK(tti_menu_window() < 0 && is_pressed(stop));
+
+    /* All other buttons still wait their turn. */
+    CHECK(tt_set_stop(stop, 0) == 0 && tti_menu_open_for(place_of(window), 0));
+    settle();
+    tti_key(place_of(window), TTI_KEY_DOWN, 9, TT_KEY_ESCAPE, 0, "", 0);
+    CHECK(tti_menu_window() < 0 && !is_pressed(stop));
+}
+
 int main(void)
 {
     static void (*const checks[])(void) = {
@@ -696,7 +748,7 @@ int main(void)
         check_enter_in_dialog, check_no_event_lost, check_page_closes, check_high_area,
         check_long_words, check_frame_of_list, check_list_wider_than_screen, check_sizes,
         check_sight_in_both, check_too_small, check_frame_of_area, check_menu_too_wide,
-        check_menu_cuts, check_menu_wider_than_screen};
+        check_menu_cuts, check_menu_wider_than_screen, check_stop_comes_first};
 
     setenv("TT_SCALE", "1", 1);
     for (size_t i = 0; i < sizeof checks / sizeof *checks; i++) {
