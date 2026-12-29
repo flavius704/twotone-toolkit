@@ -415,7 +415,7 @@ TT_PUBLIC int tt_ask_line(int window, const char *title, const char *text);
  * "G-code (*.nc *.gcode)\nAll files (*)"; the first counts at first. NULL: all files.
  *
  * TT_FILE_SAVE asks before a file is replaced. But another program can make one of that
- * name a moment later. */
+ * name a moment later. In each of them, the user can make new folders. */
 enum { TT_FILE_OPEN = 1, TT_FILE_SAVE = 2, TT_FILE_FOLDER = 3 };
 TT_PUBLIC int tt_ask_file(int window, int what, const char *title, const char *start,
                           const char *filters);

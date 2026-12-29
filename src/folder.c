@@ -19,7 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { LIST, LOOK, PLACES, WATCH_MOUNTS };
+enum { LIST, LOOK, MAKE, PLACES, WATCH_MOUNTS };
 enum { BUFFER = 16384 };
 
 typedef struct {
@@ -137,6 +137,14 @@ static tti_found look(char *path)
     return found;
 }
 
+static tti_found make(const char *path)
+{
+    /* What others may do there is up to the umask of the user, as always. */
+    if (mkdir(path, 0777) == 0)
+        return (tti_found){TTI_IS_FOLDER, 0, 0, 0, -1, TTI_NO_DATE};
+    return (tti_found){TTI_IS_UNREADABLE, errno, 0, 0, -1, TTI_NO_DATE};
+}
+
 static void list(job *job)
 {
     const char *path = job->text;
@@ -208,8 +216,8 @@ static void *work(void *given)
 
     if (job->what == LIST) {
         list(job);
-    } else if (job->what == LOOK) {
-        tti_found found = look(job->text);
+    } else if (job->what == LOOK || job->what == MAKE) {
+        tti_found found = job->what == LOOK ? look(job->text) : make(job->text);
         add(job, &found, "");
     } else if (job->what == PLACES) {
         send_places(job);
@@ -316,6 +324,8 @@ int tti_folder_list(const char *path)
 }
 
 int tti_folder_look(const char *path) { return start_with(LOOK, &path, 1); }
+
+int tti_folder_make(const char *path) { return start_with(MAKE, &path, 1); }
 
 int tti_folder_places(const char *home, const char *file, const char *mounts)
 {

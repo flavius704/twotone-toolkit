@@ -8,10 +8,12 @@
 #include "twotone.h"
 #include "window.h"
 
+#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 
 enum { HANDLES = 200 };
@@ -99,6 +101,16 @@ static void set_any_picture(void)
     pixels[below(100 * 100)] = (uint32_t)rand();
     check(tt_set_picture(any_handle(), format, width, height, is_small ? 400 : -1,
                          below(9) ? pixels : NULL));
+}
+
+/* This stands before the one of the system, also for the library: what a random user calls
+ * "New folder" shall not be made anywhere. */
+int mkdir(const char *path, mode_t mode)
+{
+    (void)path;
+    (void)mode;
+    errno = EACCES;
+    return -1;
 }
 
 /* Folders are really read, but only near this one: something that is mounted can be the

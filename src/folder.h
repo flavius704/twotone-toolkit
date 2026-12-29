@@ -37,6 +37,8 @@ void tti_folder_stop(int descriptor);
 int tti_folder_list(const char *path);
 /* What is at this path? One answer without a name. */
 int tti_folder_look(const char *path);
+/* Makes a folder. The same kind of answer: TTI_IS_FOLDER, or TTI_IS_UNREADABLE and why. */
+int tti_folder_make(const char *path);
 /* What tti_places() finds. */
 int tti_folder_places(const char *home, const char *file, const char *mounts);
 /* A byte each time when something is mounted or removed. TT_ERROR_NOT_SUPPORTED if this

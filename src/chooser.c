@@ -16,8 +16,8 @@
 
 enum { NAME, SIZE, CHANGED, COLUMNS };
 /* Why we are looking at a path, and what a message of ours was about. */
-enum { TO_GO_THERE, TO_CHOOSE_IT };
-enum { SAID, REPLACE_IT, WAITING };
+enum { TO_GO_THERE, TO_CHOOSE_IT, TO_MAKE_IT };
+enum { SAID, REPLACE_IT, WAITING, NEW_NAME };
 
 typedef struct {
     int name; /* where it begins in names */
@@ -28,7 +28,7 @@ typedef struct {
 
 struct tti_chooser {
     int what;
-    int dialog, up, path, places, table, name, filter, hidden, cancel, confirm; /* or 0 */
+    int dialog, up, path, places, table, name, filter, hidden, make, cancel, confirm; /* or 0 */
     int message, message_means; /* a question of ours, or 0 */
 
     /* Names and paths are kept as the system has them: any bytes. Only what is shown is
@@ -799,25 +799,31 @@ void tti_chooser_focused(tti_chooser *chooser)
 
 /* ---- Choosing ---- */
 
-/* Asks what is there. The answer is for looked(). Takes the path. */
-static void look_at(tti_chooser *chooser, char *path, int means)
+/* Waits for the thread, that looks at a path or makes it. The answer is for looked().
+ * Takes the path. */
+static void wait_for(tti_chooser *chooser, char *path, int means, int descriptor)
 {
     enum { SOON_MS = 100 }; /* nobody notices that */
-    int error;
+    int error = start_reading(&chooser->look, descriptor);
 
+    replace(&chooser->chosen, path);
+    chooser->look_means = means;
+    if (error != 0)
+        say(chooser, SAID, "", tt_error_text(error), ".");
+    else if (!tti_can_read_soon(chooser->look, SOON_MS))
+        say(chooser, WAITING, "\"", last_part(path), "\" has not answered yet.");
+}
+
+/* Asks what is there. Takes the path. */
+static void look_at(tti_chooser *chooser, char *path, int means)
+{
     if (path == NULL)
         return;
     /* First tidied: "link/.." is not the same for the system, and what we have looked at
      * has to be what we go to. */
     chooser->look_for_folder = path[0] != '\0' && path[strlen(path) - 1] == '/';
     tidy_path(path);
-    replace(&chooser->chosen, path);
-    chooser->look_means = means;
-    error = start_reading(&chooser->look, tti_folder_look(path));
-    if (error != 0)
-        say(chooser, SAID, "", tt_error_text(error), ".");
-    else if (!tti_can_read_soon(chooser->look, SOON_MS))
-        say(chooser, WAITING, "\"", last_part(path), "\" has not answered yet.");
+    wait_for(chooser, path, means, tti_folder_look(path));
 }
 
 /* What the user typed: a whole path, one that begins at Home, or a name in this folder. */
@@ -856,6 +862,12 @@ static void open_entry(tti_chooser *chooser, const entry *entry)
     open_folder(chooser, path);
 }
 
+/* Where the user probably goes on. */
+static void focus_first(tti_chooser *chooser)
+{
+    tt_set_focus(chooser->what == TT_FILE_SAVE ? chooser->name : chooser->table);
+}
+
 /* Has the user typed another folder, and not gone there yet? */
 static int is_going_elsewhere(const tti_chooser *chooser)
 {
@@ -865,6 +877,50 @@ static int is_going_elsewhere(const tti_chooser *chooser)
     free(typed);
     return result;
 }
+
+/* ---- A new folder ---- */
+
+static void ask_for_name(tti_chooser *chooser)
+{
+    chooser->message = tt_ask_line(chooser->dialog, "Name of the new folder", "");
+    chooser->message_means = NEW_NAME;
+}
+
+/* In the folder that is shown. */
+static void make_folder(tti_chooser *chooser, int question)
+{
+    int length = tt_answer(question, NULL, 0);
+    char *name = length <= 0 ? NULL : malloc((size_t)length + 1);
+    char *path;
+
+    if (name == NULL)
+        return; /* without a name, there is nothing to do */
+    tt_answer(question, name, length + 1);
+    path = strchr(name, '/') == NULL ? in_folder(chooser->folder, name) : NULL;
+    if (path != NULL)
+        wait_for(chooser, path, TO_MAKE_IT, tti_folder_make(path));
+    else
+        say(chooser, SAID, "\"", name, "\" cannot be a name: there is a \"/\" in it.");
+    free(name);
+}
+
+/* The user wants to put something there. */
+static void made(tti_chooser *chooser, const tti_found *found)
+{
+    const char *path = chooser->chosen;
+
+    if (found->kind == TTI_IS_FOLDER) {
+        set_wanted(chooser, NULL);
+        open_folder(chooser, tti_text_copy(path));
+        focus_first(chooser);
+    } else if (found->error == EEXIST) {
+        say(chooser, SAID, "There is a \"", last_part(path), "\" already.");
+    } else {
+        say(chooser, SAID, "The folder cannot be made: ", strerror(found->error), ".");
+    }
+}
+
+/* ---- What was chosen ---- */
 
 /* The button at the lower right. */
 static void take_chosen(tti_chooser *chooser)
@@ -957,7 +1013,9 @@ static int looked(tti_chooser *chooser)
     }
     if (count != (ssize_t)sizeof found)
         return TTI_NOT_YET;
-    if (found.kind == TTI_IS_UNREADABLE) {
+    if (chooser->look_means == TO_MAKE_IT) {
+        made(chooser, &found);
+    } else if (found.kind == TTI_IS_UNREADABLE) {
         say(chooser, SAID, "This cannot be opened: ", strerror(found.error), ".");
     } else if (found.kind == TTI_IS_FOLDER) {
         if (chooser->what == TT_FILE_FOLDER && chooser->look_means == TO_CHOOSE_IT)
@@ -1062,6 +1120,8 @@ int tti_chooser_event(tti_chooser *chooser, const tt_event *event)
         chooser->message = 0;
         if (chooser->message_means == WAITING)
             stop_reading(&chooser->look);
+        if (chooser->message_means == NEW_NAME && event->value == 1)
+            make_folder(chooser, event->item);
         return chooser->message_means == REPLACE_IT && event->value == 1 ? choose(chooser)
                                                                          : TTI_NOT_YET;
     case TT_EVENT_SORT: sort_table(chooser); return TTI_NOT_YET;
@@ -1077,6 +1137,8 @@ int tti_chooser_event(tti_chooser *chooser, const tt_event *event)
         return TTI_GIVEN_UP;
     else if (event->type == TT_EVENT_PRESS && event->item == chooser->up)
         go_up(chooser);
+    else if (event->type == TT_EVENT_PRESS && event->item == chooser->make)
+        ask_for_name(chooser);
     else if (event->type == TT_EVENT_PRESS && event->item == chooser->confirm)
         confirm(chooser);
     return TTI_NOT_YET;
@@ -1158,9 +1220,10 @@ static int make_name(tti_chooser *chooser)
 static int make_buttons(tti_chooser *chooser)
 {
     static const char *const names[] = {"", "Open", "Save", "Choose"};
-    int line = tt_grid(chooser->dialog, 3);
+    int line = tt_grid(chooser->dialog, 4);
 
     chooser->hidden = tt_check(line, "Show hidden files");
+    chooser->make = tt_button(line, "New folder");
     chooser->cancel = tt_button(line, "Cancel");
     chooser->confirm = tt_button(line, names[chooser->what]);
     if (chooser->confirm < 0)
@@ -1254,7 +1317,7 @@ static int make(tti_chooser *chooser, int window, const char *title, const char 
         offer_name(chooser, chooser->wanted);
     open_folder(chooser, folder);
     tt_set_size(chooser->dialog, WIDTH, HEIGHT);
-    tt_set_focus(chooser->what == TT_FILE_SAVE ? chooser->name : chooser->table);
+    focus_first(chooser);
     return tt_show(chooser->dialog);
 }
 

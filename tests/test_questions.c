@@ -257,6 +257,9 @@ static int message_of(int question)
     return 0;
 }
 
+/* The buttons of a file chooser, in their order. */
+enum { UP, NEW_FOLDER, CANCEL, CONFIRM };
+
 static void check_opening(void)
 {
     static const char filters[] = "Programs (*.nc *.gcode)\nPictures (*.pbm)\nAll files (*)";
@@ -323,7 +326,7 @@ static void check_opening(void)
     CHECK(shows(question, "[ archive ]|[ Kitchen ]|snail.pbm"));
     CHECK(value(table_of(question)) == row_of(question, "snail.pbm"));
     CHECK(has(part(question, TTI_FIELD, 1), "snail.pbm"));
-    click(part(question, TTI_BUTTON, 2));
+    click(part(question, TTI_BUTTON, CONFIRM));
     CHECK(is_answered() && is_path(in_root("snail.pbm")));
     CHECK(answer.window == window && answer.age == -1);
     settle();
@@ -347,7 +350,7 @@ static void check_names(void)
         CHECK(tt_cell(table_of(question), 0, 0, text, sizeof text) > 0);
         CHECK(strncmp(text, "This folder cannot be read: ", 28) == 0);
         tt_set_value(table_of(question), 0);
-        click(part(question, TTI_BUTTON, 2));
+        click(part(question, TTI_BUTTON, CONFIRM));
         CHECK(!is_answered());
     }
     key(question, TT_KEY_ESCAPE, 0);
@@ -389,7 +392,7 @@ static void check_strange_names(void)
         CHECK(shows(question, "a.nc|a?.nc|b?.nc|c?.nc"));
         press_row(question, seen[i], i % 2 + 1);
         if (i % 2 == 0)
-            click(part(question, TTI_BUTTON, 2));
+            click(part(question, TTI_BUTTON, CONFIRM));
         snprintf(path, sizeof path, "strange/%s", names[i]);
         CHECK(is_answered() && is_path(in_root(path)));
         settle();
@@ -452,6 +455,103 @@ static void check_nowhere(void)
     }
 }
 
+/* Answers the question for the name of a new folder. */
+static void name_folder(int question, const char *name)
+{
+    int line;
+
+    click(part(question, TTI_BUTTON, NEW_FOLDER));
+    line = message_of(question);
+    CHECK(line > 0 && has_frame(part(line, TTI_FIELD, 0)));
+    CHECK(tt_set_text(part(line, TTI_FIELD, 0), name) == 0);
+    key(line, TT_KEY_ENTER, 0);
+    settle();
+    CHECK(!is_open(line));
+}
+
+/* The message says this, and goes. */
+static int is_told(int question, const char *part_of_it)
+{
+    int message = message_of(question);
+    char text[600] = "";
+
+    if (message == 0)
+        return 0;
+    tt_text(part(message, TTI_LABEL, 0), text, sizeof text);
+    key(message, TT_KEY_ENTER, 0);
+    settle();
+    return strstr(text, part_of_it) != NULL && message_of(question) == 0;
+}
+
+static void check_new_folder(void)
+{
+    static const char *const starts[] = {"", "new/", "new/K\xC4\x97 2/"};
+    static const char *const made[] = {"new", "new/K\xC4\x97 2", "new/K\xC4\x97 2/..."};
+    static const int kinds[] = {TT_FILE_OPEN, TT_FILE_SAVE, TT_FILE_FOLDER};
+
+    for (int i = 0; i < 3; i++) {
+        struct stat about;
+        int question = tt_ask_file(window, kinds[i], "Ask", in_root(starts[i]), NULL);
+        wait_for_rows(question);
+        if (kinds[i] == TT_FILE_SAVE)
+            tt_set_text(part(question, TTI_FIELD, 1), "part.nc");
+        name_folder(question, strrchr(in_root(made[i]), '/') + 1);
+        CHECK(message_of(question) == 0 && !is_answered());
+        CHECK(stat(in_root(made[i]), &about) == 0 && S_ISDIR(about.st_mode));
+        /* The user is in it now, and goes on. */
+        CHECK(shows(question, ""));
+        CHECK(is_drawn_completely());
+        if (kinds[i] == TT_FILE_SAVE) {
+            CHECK(has_frame(part(question, TTI_FIELD, 1)));
+            CHECK(has(part(question, TTI_FIELD, 1), "part.nc"));
+            key(question, TT_KEY_ENTER, 0);
+            CHECK(is_answered() && is_path(in_root("new/K\xC4\x97 2/part.nc")));
+        } else if (kinds[i] == TT_FILE_FOLDER) {
+            click(part(question, TTI_BUTTON, CONFIRM));
+            CHECK(is_answered() && is_path(in_root(made[i])));
+        } else {
+            /* What cannot be made. Nothing else happens then. */
+            key(question, TT_KEY_UP, TT_ALT);
+            name_folder(question, "new");
+            CHECK(is_told(question, "There is a \"new\" already."));
+            name_folder(question, "edge.nc");
+            CHECK(is_told(question, "There is a \"edge.nc\" already."));
+            name_folder(question, "..");
+            CHECK(is_told(question, "already"));
+            name_folder(question, "a/b");
+            CHECK(is_told(question, "cannot be a name"));
+            name_folder(question, "");
+            CHECK(message_of(question) == 0);
+            click(part(question, TTI_BUTTON, NEW_FOLDER));
+            key(message_of(question), 'x', 0);
+            key(message_of(question), TT_KEY_ESCAPE, 0);
+            settle();
+            CHECK(message_of(question) == 0 && stat(in_root("x"), &about) != 0);
+            if (geteuid() != 0) { /* nothing is locked for root */
+                CHECK(chmod(in_root("new"), 0500) == 0);
+                press_row(question, "[ new ]", 2);
+                wait_for_rows(question);
+                name_folder(question, "x");
+                CHECK(is_told(question, "The folder cannot be made: "));
+                CHECK(chmod(in_root("new"), 0700) == 0);
+            }
+            /* The folder goes away while the name is typed. */
+            tt_set_text(part(question, TTI_FIELD, 0), in_root("new"));
+            tt_set_focus(part(question, TTI_FIELD, 0));
+            key(question, TT_KEY_ENTER, 0);
+            wait_for_rows(question);
+            CHECK(rename(in_root("new"), in_root("old")) == 0);
+            name_folder(question, "x");
+            CHECK(is_told(question, "The folder cannot be made: "));
+            CHECK(rename(in_root("old"), in_root("new")) == 0);
+            tt_close(question);
+        }
+        settle();
+    }
+    for (int i = 2; i >= 0; i--)
+        CHECK(rmdir(in_root(made[i])) == 0);
+}
+
 /* The line for the folder says something else than what is shown: first it goes there. */
 static void check_line_for_folder(void)
 {
@@ -464,12 +564,12 @@ static void check_line_for_folder(void)
         if (kinds[i] == TT_FILE_OPEN)
             make_file("archive/part.nc", 0);
         tt_set_text(part(question, TTI_FIELD, 0), in_root("archive"));
-        click(part(question, TTI_BUTTON, 2));
+        click(part(question, TTI_BUTTON, CONFIRM));
         CHECK(!is_answered() && message_of(question) == 0);
         CHECK(has(part(question, TTI_FIELD, 0), in_root("archive/")));
         if (kinds[i] == TT_FILE_OPEN)
             press_row(question, "part.nc", 1);
-        click(part(question, TTI_BUTTON, 2));
+        click(part(question, TTI_BUTTON, CONFIRM));
         CHECK(is_answered() && is_path(in_root(answers[i])));
         settle();
     }
@@ -726,7 +826,7 @@ static void check_saving(void)
     press_row(question, "[ archive ]", 2);
     wait_for_rows(question);
     CHECK(has(part(question, TTI_FIELD, 1), "new.nc"));
-    click(part(question, TTI_BUTTON, 2));
+    click(part(question, TTI_BUTTON, CONFIRM));
     CHECK(is_answered() && is_path(in_root("archive/new.nc")));
     settle();
 }
@@ -738,13 +838,13 @@ static void check_folders(void)
     CHECK(shows(question, "[ .hidden ]|[ archive ]|[ Kitchen ]|[ locked ]"));
     CHECK(part(question, TTI_FIELD, 1) == 0);
     press_row(question, "[ archive ]", 1);
-    click(part(question, TTI_BUTTON, 2));
+    click(part(question, TTI_BUTTON, CONFIRM));
     CHECK(is_answered() && is_path(in_root("archive")));
     settle();
     /* Without a chosen row, it is the one that is open. */
     question = tt_ask_file(window, TT_FILE_FOLDER, "Folder", in_root("Kitchen/"), NULL);
     wait_for_rows(question);
-    click(part(question, TTI_BUTTON, 2));
+    click(part(question, TTI_BUTTON, CONFIRM));
     CHECK(is_answered() && is_path(in_root("Kitchen")));
     settle();
 }
@@ -881,6 +981,7 @@ int main(void)
     check_strange_names();
     check_links();
     check_saving();
+    check_new_folder();
     check_nowhere();
     check_line_for_folder();
     check_row_and_line();
