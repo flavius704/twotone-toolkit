@@ -90,6 +90,23 @@ A program that declared a window in full colour can show pictures in it, and giv
 parts a pair of their own, such as a red button. The rest stays as you have chosen, and so
 does every part that is disabled.
 
+## Where it runs
+
+All tests were run on these systems, in December 2026:
+
+| System | Compiler | X | Wayland |
+|---|---|---|---|
+| Linux (Gentoo), x86-64 | gcc 15, clang | yes | yes, Sway 1.11 |
+| FreeBSD 15.2, x86-64 | clang 21 | yes | yes, Sway 1.12 |
+| OpenBSD 8.0, x86-64 | clang 22 | yes | yes, Sway 1.12 |
+| NetBSD 11.1, x86-64 | gcc 12 | yes | not tried |
+| FreeBSD 14.0, armv7 (Raspberry Pi 2) | clang 16 | yes, without a screen | not tried |
+| GNU/Hurd (Debian), x86-64 | gcc 15 | yes, apart from the limit below | not tried |
+
+The four systems on x86-64 that are not Linux were virtual machines, and there the samples were
+also used by hand on the real X server, with twm, fvwm, ctwm and IceWM. For 32-bit x86 the
+library was only compiled. 64-bit ARM and screens with one bit per pixel were not tried.
+
 ## Known limits
 
 - **The Hurd: a watched file that was closed.** If a program closes a descriptor without
