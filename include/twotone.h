@@ -408,9 +408,10 @@ TT_PUBLIC int tt_set_key(int item, int key, int modifiers);
 enum { TT_COLOUR_OF_USER = -1 };
 TT_PUBLIC int tt_set_colours(int item, int background, int text);
 /* For buttons only. A stop button is filled with ink at rest, so that it is found at once.
- * Its key and a click on it count the first time, also while a menu is open or a number is
- * being typed: with other buttons, that only closes the menu or takes the number back. But a
- * letter goes into a field that has the keyboard: take Escape or a function key.
+ * A click on it and its key, if that is Escape or a function key, count the first time, also
+ * while a menu is open or a number is being typed: with other buttons, that only closes the
+ * menu or takes the number back. All other keys may be needed by what has the keyboard, for
+ * instance letters, Space and Enter in a field.
  * It is not an emergency stop: that is a switch on the machine, which cuts the
  * power and works without any software. Do not call a button that. */
 TT_PUBLIC int tt_set_stop(int item, int stop);

@@ -30,11 +30,12 @@ class Text:
         self.process.stdin.flush()
         words = self.process.stdout.readline().split(" ")
         found = {}
-        while len(words) >= 3:
+        while len(words) > 3:
             found[words[0]] = (int(words[1]), bytes.fromhex(words[2]).decode())
             words = words[3:]
         if len(found) != 3:
             sys.exit("the program has ended")
+        self.keys = int(words[1])
         return found
 
     def text(self, item="field"):
@@ -102,6 +103,12 @@ def typing():
     dead = keyboard(XKB_DEFAULT_LAYOUT="cz")
     dead.do("key dead_caron", "key c", "key dead_caron", "key S", "key a")
     program.expect("čŠa", "dead keys")
+    program.empty()
+    # Escape and the function keys may stop a machine, so they are never a part of a letter.
+    dead.do("key dead_caron", "key Escape", "key dead_caron", "key F5", "key dead_caron", "key c")
+    program.expect("č", "a dead key before another key")
+    if program.keys != 2:
+        sys.exit(f"Escape and F5 after a dead key: {program.keys} keys and not 2")
     program.empty()
     # Half a letter does not wait in the next field.
     x, y = window("Text test")[1:3]

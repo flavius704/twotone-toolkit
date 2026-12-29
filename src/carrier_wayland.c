@@ -696,8 +696,11 @@ static int compose(xkb_keysym_t *keysym, char *text, int size)
     }
     if (status != XKB_COMPOSE_COMPOSING)
         xkb_compose_state_reset(composing);
-    /* If the two keys make no letter, both are dropped, as X does it. */
-    return status == XKB_COMPOSE_COMPOSED;
+    /* If the two keys make no letter, both are dropped, as X does it. But Escape and the
+     * function keys may belong to a stop button. */
+    return status == XKB_COMPOSE_COMPOSED ||
+           (status == XKB_COMPOSE_CANCELLED &&
+            (*keysym == XKB_KEY_Escape || (*keysym >= XKB_KEY_F1 && *keysym <= XKB_KEY_F12)));
 }
 
 static int modifiers_now(void)

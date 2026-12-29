@@ -1,5 +1,5 @@
 /* A window with a field, an area and a password. For each line that it reads, it says
- * what is in them: so the test also sees that the program is alive. */
+ * what is in them, and how many keys nothing used: so the test also sees that the program is alive. */
 #include "twotone.h"
 
 #include <stdio.h>
@@ -22,6 +22,7 @@ static void say(const char *name, int item)
 int main(void)
 {
     int items[4];
+    int keys = 0; /* that nothing used */
     int result;
     tt_event event;
     char command[64];
@@ -40,17 +41,20 @@ int main(void)
     while (result >= 0 && (result = tt_wait(&event, -1)) == 1) {
         if (event.type == TT_EVENT_CLOSE)
             break;
+        keys += event.type == TT_EVENT_KEY;
         if (event.type != TT_EVENT_DESCRIPTOR)
             continue;
         if (read(STDIN_FILENO, command, sizeof command) <= 0)
             break;
-        if (command[0] == 'e')
+        if (command[0] == 'e') {
+            keys = 0;
             for (int i = 1; i < 4; i++)
                 tt_set_text(items[i], "");
+        }
         say("field", items[1]);
         say("area", items[2]);
         say("password", items[3]);
-        putchar('\n');
+        printf("keys %d \n", keys);
         fflush(stdout);
     }
     tt_quit();

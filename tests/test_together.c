@@ -718,26 +718,30 @@ static int is_pressed(int item)
  * stop a machine must not have to press it twice. */
 static void check_stop_comes_first(void)
 {
+    static const int keys[] = {TT_KEY_ESCAPE, 's', ' ', TT_KEY_ENTER};
     int menu = tt_menu(window, "File");
     int stop, number, list, value;
 
-    tt_menu_item(menu, "Quit");
+    /* It has the same key, and comes first. */
+    CHECK(tt_set_key(tt_menu_item(menu, "Stop"), TT_KEY_ESCAPE, 0) == 0);
     stop = tt_button(window, "Stop");
     number = tt_number(window, 0);
     list = list_of(window, 5);
     CHECK(tt_set_stop(stop, 1) == 0 && tt_set_key(stop, TT_KEY_ESCAPE, 0) == 0);
-    CHECK(tt_set_key(stop, 's', 0) == 0 && tt_set_focus(number) == 0 && tt_show(window) == 0);
+    for (int i = 1; i < 4; i++)
+        CHECK(tt_set_key(stop, keys[i], 0) == 0);
+    CHECK(tt_set_focus(number) == 0 && tt_show(window) == 0);
     settle();
 
     tti_key(place_of(window), TTI_KEY_DOWN, 10, '7', 0, "7", 0);
     tti_key(place_of(window), TTI_KEY_DOWN, 9, TT_KEY_ESCAPE, 0, "", 0);
     CHECK(is_pressed(stop) && tt_value(number, &value) == 0 && value == 0);
 
-    for (int key = 0; key < 2; key++) {
+    for (int i = 0; i < 4; i++) {
         CHECK(tti_menu_open_for(place_of(window), 0));
         settle();
         CHECK(tti_menu_window() >= 0);
-        tti_key(place_of(window), TTI_KEY_DOWN, 9, key ? 's' : TT_KEY_ESCAPE, 0, "", 0);
+        tti_key(place_of(window), TTI_KEY_DOWN, 9, keys[i], 0, "", 0);
         CHECK(tti_menu_window() < 0 && is_pressed(stop));
     }
 

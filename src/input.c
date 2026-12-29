@@ -1207,14 +1207,28 @@ static int owner_of(int item)
 }
 
 /* The item in this window that has this key, and can be pressed. */
+static int has_key(const tti_item *item, int key, int modifiers)
+{
+    for (int k = 0; k < TTI_KEYS_MOST; k++)
+        if (item->keys[k].key == key && item->keys[k].modifiers == modifiers)
+            return 1;
+    return 0;
+}
+
+/* The first with this key, but a stop button before all others: an entry of a menu may have
+ * the same key. */
 static int item_for_key(int window, int key, int modifiers)
 {
+    int found = -1;
+
     for (int i = tti_item_after_open(tti_windows[window].item); i >= 0; i = tti_item_after_open(i))
-        for (int k = 0; k < TTI_KEYS_MOST; k++)
-            if (tti_items[i].keys[k].key == key && tti_items[i].keys[k].modifiers == modifiers &&
-                !tti_items[i].disabled && is_present(owner_of(i)))
-                return i;
-    return -1;
+        if ((found < 0 || tti_items[i].stop) && has_key(&tti_items[i], key, modifiers) &&
+            !tti_items[i].disabled && is_present(owner_of(i))) {
+            found = i;
+            if (tti_items[i].stop)
+                break;
+        }
+    return found;
 }
 
 static void let_key_go(void)
@@ -1467,7 +1481,7 @@ static void key_again(int window, int code, int key, int modifiers, const char *
 
 /* A stop comes first. Escape closes a menu and brings an old number back, and a menu takes all
  * keys: but if the key belongs to a stop button, that must hear of it the first time. Only
- * what moves and chooses in a menu stays there. */
+ * what moves in a menu stays there. */
 static int stopped_with_key(int window, int code, int key, int modifiers)
 {
     int plain_key = key;
@@ -1475,7 +1489,7 @@ static int stopped_with_key(int window, int code, int key, int modifiers)
     int item;
 
     if (tti_menu_window() >= 0) {
-        if (is_moving_key(key) || key == TT_KEY_ENTER || key == ' ')
+        if (is_moving_key(key))
             return 0;
         window = tti_items[tti_windows[tti_menu_window()].item].window;
     } else if (key != TT_KEY_ESCAPE) {

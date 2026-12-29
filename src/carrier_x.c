@@ -1142,6 +1142,19 @@ static int filter(int window, XEvent *event)
     return XFilterEvent(event, None);
 }
 
+/* After a dead key, Xlib itself also takes the next key away if both give no letter. That may
+ * be the key of a stop button. A program for typing (ibus, for instance) is different: it
+ * needs Escape, or sends it back to us. */
+static int is_swallowed(XKeyEvent *event)
+{
+    const char *modifiers = XSetLocaleModifiers(NULL);
+    KeySym key = XLookupKeysym(event, 0);
+
+    return (key == XK_Escape || (key >= XK_F1 && key <= XK_F12)) &&
+           (modifiers == NULL || strstr(modifiers, "@im=") == NULL ||
+            strstr(modifiers, "@im=none") != NULL || strstr(modifiers, "@im=local") != NULL);
+}
+
 /* The input method takes the keys it needs, for instance a dead key, but only while a
  * text field has the keyboard: everywhere else, and in an open menu, a key is a key. */
 static int is_filtered(XEvent *event)
@@ -1155,7 +1168,8 @@ static int is_filtered(XEvent *event)
         if (window < 0 || !windows[window].has_text || menu_is_open())
             return 0;
     }
-    return ask_method(filter, -1, event);
+    return ask_method(filter, -1, event) &&
+           (lost || event->type != KeyPress || !is_swallowed(&event->xkey));
 }
 
 static void note_time(const XEvent *event)
