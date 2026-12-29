@@ -3,7 +3,7 @@
 Usage: drive_parts.py PROGRAM"""
 import sys
 
-from sway import at_rest, Program, Screen, User, wait_shown, wait_until, window
+from sway import at_rest, open_menu, Program, Screen, User, wait_shown, wait_until, window
 
 user = User()
 program = Program(sys.argv[1])
@@ -23,6 +23,14 @@ def changes(area, what, *actions):
     before = part(*area)
     user.do(*actions)
     wait_until(lambda: part(*area) != before, what)
+    at_rest()
+
+
+def opens(area, what, *actions):
+    """The same, if a menu or a list opens there."""
+    at_rest()
+    before = part(*area)
+    open_menu(user, lambda: part(*area) != before, what, *actions)
     at_rest()
 
 
@@ -74,14 +82,14 @@ def choices():
     changes((44, 256, 100, 28), "an option", *click(57, 270))
     # Two clicks, and then one long pull from the field to the row.
     chosen = part(*tool)
-    changes((548, 200, 260, 160), "the open list", *click(696, 172))
+    opens((548, 200, 260, 160), "the open list", *click(696, 172))
     changes(tool, "another tool", f"move {left + 640} {top + 281}", *click(641, 282))
-    changes((548, 200, 260, 160), "the list again", f"move {left + 696} {top + 172}", "down")
+    opens((548, 200, 260, 160), "the list again", f"move {left + 696} {top + 172}", "down")
     user.do(f"move {left + 650} {top + 230}", f"move {left + 650} {top + 246}", "up")
     wait_until(lambda: part(*tool) == chosen, "the first tool again")
     # The long list: the wheel, the handle of its scroll bar, and the keyboard.
     first_rows = (548, 252, 260, 200)
-    changes(first_rows, "the long list", *click(696, 224))
+    opens(first_rows, "the long list", *click(696, 224))
     changes(first_rows, "the wheel in it", f"move {left + 640} {top + 300}", "wheel 3")
     changes(first_rows, "its end", "key End")
     changes(first_rows, "a letter", "key p")
@@ -121,7 +129,7 @@ def asking():
             f"move {x + width - 50} {y + height - 36}", "down", "up")
     wait_until(lambda: not window("Choose a folder"), "the end of the chooser")
     # The context menu: the second row is chosen first, and "Play" is the first entry.
-    changes((236, 200, 612, 210), "the context menu", f"move {left + 300} {top + 260}", "right")
+    opens((236, 200, 612, 210), "the context menu", f"move {left + 300} {top + 260}", "right")
     changes(answers, "Play", *click(330, 278))
 
 

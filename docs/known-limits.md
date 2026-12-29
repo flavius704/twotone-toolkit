@@ -45,8 +45,9 @@ These are not our faults, but a program that uses TT/AT can meet them.
   (once in 34 cases), going to another window and back does. A program cannot ask for the
   keyboard. We have seen the same once with a single window, when one menu followed another at
   once. In KWin 6.6 the same test never lost it.
-- **Sway 1.12, programs that use X:** now and then Sway does not show a window that is there,
-  whichever program opened it. Two faults of wlroots, both repaired since, but not in every
+- **Sway 1.11 and 1.12, programs that use X:** now and then, above all when the computer is busy,
+  Sway does not show a window or a menu that is there, whichever program opened it. Escape closes
+  such a menu. Two faults of wlroots, both repaired since, but not in every
   release: [Sway issue 9316](https://github.com/swaywm/sway/issues/9316), repaired in
   [commit 08a9f9f1](https://gitlab.freedesktop.org/wlroots/wlroots/-/commit/08a9f9f14fc8fd173d1768588699d2e152b6cde6),
   which we met on OpenBSD; and while Sway is starting,

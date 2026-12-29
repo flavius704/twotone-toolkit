@@ -70,13 +70,67 @@ def processor_time(process):
     return seconds if answer else None
 
 
-def wait_until(condition, what, seconds=5):
+def comes(condition, seconds):
     end = clock() + seconds
     while clock() < end:
         value = condition()
         if value:
             return value
         time.sleep(0.02)
+    return None
+
+
+def wait_until(condition, what, seconds=5):
+    return comes(condition, seconds) or sys.exit(f"Waited in vain: {what}")
+
+
+class XAttributes(ctypes.Structure):
+    """XWindowAttributes"""
+    _fields_ = [(name, ctypes.c_int) for name in ("x", "y", "width", "height", "border", "depth")]
+    _fields_ += [("visual", ctypes.c_void_p), ("root", ctypes.c_ulong)]
+    _fields_ += [(name, ctypes.c_int) for name in ("kind", "bits", "place", "store")]
+    _fields_ += [("planes", ctypes.c_ulong), ("pixel", ctypes.c_ulong), ("under", ctypes.c_int),
+                 ("colours", ctypes.c_ulong), ("installed", ctypes.c_int), ("state", ctypes.c_int),
+                 ("all", ctypes.c_long), ("ours", ctypes.c_long), ("not_up", ctypes.c_long),
+                 ("override_redirect", ctypes.c_int), ("screen", ctypes.c_void_p)]
+
+
+def menus_in_x():
+    """How many menus and lists are open, if one asks the X server and not Sway."""
+    x = ctypes.CDLL(ctypes.util.find_library("X11"))
+    pointer, number = ctypes.c_void_p, ctypes.c_ulong
+    x.XOpenDisplay.restype, x.XDefaultRootWindow.restype = pointer, number
+    display = pointer(x.XOpenDisplay(None))
+    root, parent, windows_there, count = number(), number(), ctypes.POINTER(number)(), \
+        ctypes.c_uint()
+    # A window may go while we ask for it. That is no reason to end.
+    ignore = ctypes.CFUNCTYPE(ctypes.c_int, pointer, pointer)(lambda *_: 0)
+    x.XSetErrorHandler(ignore)
+    x.XQueryTree(display, number(x.XDefaultRootWindow(display)), ctypes.byref(root),
+                 ctypes.byref(parent), ctypes.byref(windows_there), ctypes.byref(count))
+    found = 0
+    for i in range(count.value):
+        about = XAttributes()
+        if x.XGetWindowAttributes(display, number(windows_there[i]), ctypes.byref(about)):
+            found += about.state == 2 and about.override_redirect and about.width > 10
+    x.XCloseDisplay(display)
+    return found
+
+
+def open_menu(user, is_seen, what, *actions):
+    """Does something that opens a menu or a list, and waits until it is seen. If Sway is
+    slow, it sometimes never shows a window of X that is there: docs/known-limits.md. That is
+    not the fault of our program, but only if the X server says that the window is open."""
+    for _ in range(3):
+        user.do(*actions)
+        if comes(is_seen, 5):
+            return
+        if "WAYLAND_DISPLAY" in os.environ or not menus_in_x():
+            break
+        print(f"Open in X, but not shown by Sway: {what}. Once more", flush=True)
+        user.do("up", "key Escape")
+        wait_until(lambda: not menus_in_x(), f"the end of {what}")
+        at_rest()
     sys.exit(f"Waited in vain: {what}")
 
 

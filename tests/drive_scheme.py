@@ -3,7 +3,7 @@
 Usage: drive_scheme.py PARTS_SAMPLER"""
 import sys
 
-from sway import at_rest, Program, Screen, User, wait_until, window
+from sway import at_rest, open_menu, Program, Screen, User, wait_until, window
 
 TITLE = "TwoTone Parts (Sampler)"
 BLACK, WHITE = (0, 0, 0), (255, 255, 255)
@@ -45,8 +45,8 @@ def use(scheme, ink, paper):
     whole = pixels(0, 0, 900, 716)
     assert colours(whole) == {ink, paper}, f"{scheme}: {colours(whole)}"
     page = [[each == ink for each in row] for row in whole]
-    user.do(*click(30, 16))
-    wait_until(lambda: pixels(4, 40, 40, 20) != [[ink] * 40] * 20, "the menu")
+    open_menu(user, lambda: pixels(4, 40, 40, 20) != [[ink] * 40] * 20, "the menu",
+              *click(30, 16))
     at_rest()
     menu = pixels(0, 0, 200, 90)
     assert colours(menu) == {ink, paper}, colours(menu)
