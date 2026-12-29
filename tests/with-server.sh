@@ -15,6 +15,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/twotone.XXXXXX")
 server=
 command=
 watcher=
+claim=
 end() { # process number: asks, and after 5 seconds no longer asks
     kill "$1" 2> /dev/null || return 0
     (
@@ -34,6 +35,7 @@ clean() {
     if [ -n "$number" ] && [ "$(tr -d ' ' 2> /dev/null < "/tmp/.X$number-lock")" = "$server" ]; then
         rm -f "/tmp/.X$number-lock" "/tmp/.X11-unix/X$number"
     fi
+    [ -z "$claim" ] || rmdir "$claim" 2> /dev/null || true
     rm -rf "$work"
 }
 finish() {
@@ -82,12 +84,21 @@ wait_for() { # file
 
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK TT_SCALE TT_BACKEND TT_COLOURS || true
 DISPLAY=
+if [ "$kind" = x ]; then
+    # Some servers would all take the number 0, and each the place of the one before.
+    number=100
+    until claim=/tmp/twotone-display-$number && [ ! -e "/tmp/.X11-unix/X$number" ] &&
+        [ ! -e "/tmp/.X$number-lock" ] && mkdir "$claim" 2> /dev/null; do
+        number=$((number + 1))
+        [ $number -lt 1000 ] || { echo "No number is free for a server"; exit 1; }
+    done
+fi
 watch > /dev/null 2>&1 < /dev/null &
 watcher=$!
 
 if [ "$kind" = x ]; then
     command -v Xvfb > /dev/null || exit 77
-    Xvfb -displayfd 3 -screen 0 "${TEST_SCREEN:-1280x800x24}" -nolisten tcp -noreset \
+    Xvfb ":$number" -displayfd 3 -screen 0 "${TEST_SCREEN:-1280x800x24}" -nolisten tcp -noreset \
         3> "$work/ready" > "$work/log" 2>&1 &
     server=$!
     echo $server > "$work/server"

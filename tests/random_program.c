@@ -4,6 +4,7 @@
  * Usage: random_program SEED SECONDS */
 #include "input.h"
 #include "item.h"
+#include "random.h"
 #include "redraw.h"
 #include "twotone.h"
 #include "window.h"
@@ -23,7 +24,7 @@ static char long_text[TTI_TEXT_MOST + 2];
 
 static char copied[200];
 
-static int below(int most) { return rand() % most; }
+static int below(int most) { return next_number() % most; }
 
 static int any_number(void)
 {
@@ -98,7 +99,7 @@ static void set_any_picture(void)
     int format = below(9) ? 1 + below(3) : any_number();
     int is_small = width <= 100 && height <= 100;
 
-    pixels[below(100 * 100)] = (uint32_t)rand();
+    pixels[below(100 * 100)] = (uint32_t)next_number() << 15 ^ (uint32_t)next_number();
     check(tt_set_picture(any_handle(), format, width, height, is_small ? 400 : -1,
                          below(9) ? pixels : NULL));
 }
@@ -322,7 +323,7 @@ int main(int count, char **arguments)
     if (count != 3)
         return 2;
     setenv("HOME", "/usr/include", 1);
-    srand((unsigned)atoi(arguments[1]));
+    random_state = (unsigned)atoi(arguments[1]);
     setenv("TT_COLOURS", schemes[below(4)], 1);
     memset(long_text, 'W', sizeof long_text - 1);
     end = time(NULL) + atoi(arguments[2]);

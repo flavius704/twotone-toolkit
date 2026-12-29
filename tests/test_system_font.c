@@ -189,7 +189,8 @@ static void run_damaged(const char *program)
 
     snprintf(command, sizeof command,
              "d=$(mktemp -d) && f=$(fc-match -f '%%{file}' sans:scalable=true) && "
-             "head -c $(($(wc -c < \"$f\") / 2)) \"$f\" > \"$d/cut.ttf\" && "
+             "dd if=\"$f\" of=\"$d/cut.ttf\" bs=1024 count=$(($(wc -c < \"$f\") / 2048)) 2> "
+             "/dev/null && "
              "printf '<fontconfig><dir>%%s</dir><cachedir>%%s</cachedir></fontconfig>' "
              "\"$d\" \"$d\" > \"$d/fonts.conf\" && "
              "FONTCONFIG_FILE=\"$d/fonts.conf\" '%s' --damaged; r=$?; rm -r \"$d\"; exit $r",

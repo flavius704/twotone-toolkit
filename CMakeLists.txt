@@ -55,7 +55,8 @@ set(sources
     src/paint.c
     src/paint_choices.c
     src/paint_text.c)
-set(definitions _POSIX_C_SOURCE=200809L)
+# NetBSD shows nl_langinfo_l() and dirfd(), which are in POSIX, only with the second.
+set(definitions _POSIX_C_SOURCE=200809L _NETBSD_SOURCE)
 set(private_packages "")
 
 # The file chooser reads folders in a thread of its own.

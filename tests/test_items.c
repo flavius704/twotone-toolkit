@@ -2,6 +2,7 @@
  * the pointer and the keyboard do is told to the library directly here;
  * drive_calculator.py does the same with real ones. */
 #include "menu.h"
+#include "random.h"
 #include "user.h"
 
 #ifdef TWOTONE_TRUETYPE
@@ -214,19 +215,19 @@ static void check_children(int parent)
 static void fill(int grid, int columns, int depth)
 {
     static const char *const words[] = {"", "1", "Stop", "A longer label", "Žvirblis"};
-    int count = 1 + rand() % 8;
+    int count = 1 + next_number() % 8;
 
     for (int i = 0; i < count; i++) {
-        int what = rand() % 10;
+        int what = next_number() % 10;
         int item;
         if (what == 0 && depth < 3) {
-            int inner = 1 + rand() % 4;
+            int inner = 1 + next_number() % 4;
             item = tt_grid(grid, inner);
             fill(item, inner, depth + 1);
         } else {
-            item = what == 1 ? tt_display(grid, "1") : tt_button(grid, words[rand() % 5]);
+            item = what == 1 ? tt_display(grid, "1") : tt_button(grid, words[next_number() % 5]);
         }
-        CHECK(tt_span(item, 1 + rand() % columns, 1 + rand() % 3) == 0);
+        CHECK(tt_span(item, 1 + next_number() % columns, 1 + next_number() % 3) == 0);
     }
 }
 
@@ -237,7 +238,7 @@ static void check_layout(void)
 
     CHECK(tt_init(TT_API_1) == 0);
     for (int round = 0; round < 300; round++) {
-        int columns = 1 + rand() % 6;
+        int columns = 1 + next_number() % 6;
         int window = tt_window("Layout", 2);
         int grid = tt_grid(window, columns);
         int place = place_of(window);
@@ -255,7 +256,8 @@ static void check_layout(void)
             check_children(item);
         }
         /* Too small: ugly, but nothing worse. */
-        tti_layout_place(tti_items[item].parent, (tti_rect){0, 0, rand() % 50, rand() % 50});
+        tti_layout_place(tti_items[item].parent,
+                         (tti_rect){0, 0, next_number() % 50, next_number() % 50});
         CHECK(place == place_of(window));
         CHECK(tt_close(window) == 0);
     }
@@ -650,7 +652,7 @@ static void check_far_pointer(void)
 int main(void)
 {
     setenv("TT_SCALE", "1", 1);
-    srand(1);
+    random_state = 1;
     check_wrong_calls();
     check_layout();
     check_focus();
