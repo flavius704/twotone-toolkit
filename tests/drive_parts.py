@@ -9,7 +9,7 @@ user = User()
 program = Program(sys.argv[1])
 TITLE = "TwoTone Parts (Sampler)"
 wait_until(lambda: window(TITLE), "the window")
-wait_until(lambda: window(TITLE)[3:5] == (900, 620), f"its size: {window(TITLE)}")
+wait_until(lambda: window(TITLE)[3:5] == (900, 682), f"its size: {window(TITLE)}")
 left, top = window(TITLE)[1:3]
 
 
@@ -88,13 +88,13 @@ def choices():
     user.do("key Escape")
     at_rest()
     # The slider: its handle, the way beside it, and the arrows.
-    number = (782, 388, 60, 20)
-    user.do(f"move {left + 446} {top + 396}", f"move {left + 447} {top + 397}", "down")
-    changes(number, "the handle", f"move {left + 550} {top + 380}", f"move {left + 551} {top + 380}")
+    number = (782, 419, 60, 20)
+    user.do(f"move {left + 446} {top + 427}", f"move {left + 447} {top + 428}", "down")
+    changes(number, "the handle", f"move {left + 550} {top + 411}", f"move {left + 551} {top + 411}")
     user.do("up")
-    changes(number, "the way beside it", *click(200, 397))
+    changes(number, "the way beside it", *click(200, 428))
     changes(number, "an arrow key", "key Tab", "key Tab shift", "key Right")
-    changes((154, 480, 620, 26), "the progress", *click(816, 540))
+    changes((154, 511, 620, 26), "the progress", *click(816, 570))
 
 
 structure()
