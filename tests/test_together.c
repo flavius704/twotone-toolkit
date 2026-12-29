@@ -1,5 +1,6 @@
 /* What only goes wrong when several things come together: the program changes something
  * while the user holds it, or many keys arrive before anything is drawn. */
+#include "field.h"
 #include "menu.h"
 #include "redraw.h"
 #include "user.h"
@@ -688,6 +689,21 @@ static void check_menu_wider_than_screen(void)
     setenv("TT_SCALE", "1", 1);
 }
 
+/* A field holds 10,000 bytes, and its end can be seen, too. */
+static void check_full_field(void)
+{
+    static char text[10001];
+    int field;
+
+    memset(text, 'a', 9990);
+    field = tt_field(window, text);
+    CHECK(tt_set_focus(field) == 0 && tt_show(window) == 0);
+    settle();
+    tti_key(place_of(window), TTI_KEY_DOWN, 10, TT_KEY_END, 0, "", 0);
+    settle();
+    CHECK(item_of(field)->field->shift + item_of(field)->rect.width >= 9990 * 8);
+}
+
 static int is_pressed(int item)
 {
     tt_event event;
@@ -748,7 +764,8 @@ int main(void)
         check_enter_in_dialog, check_no_event_lost, check_page_closes, check_high_area,
         check_long_words, check_frame_of_list, check_list_wider_than_screen, check_sizes,
         check_sight_in_both, check_too_small, check_frame_of_area, check_menu_too_wide,
-        check_menu_cuts, check_menu_wider_than_screen, check_stop_comes_first};
+        check_menu_cuts, check_menu_wider_than_screen, check_stop_comes_first,
+        check_full_field};
 
     setenv("TT_SCALE", "1", 1);
     for (size_t i = 0; i < sizeof checks / sizeof *checks; i++) {

@@ -13,14 +13,16 @@ static int advance_of(int32_t code, int secret)
     return code == '\t' ? TTI_TAB_LETTERS * font->width : tti_letter_width(font, code);
 }
 
+/* Without the limit that labels have: the cursor stands after a text of any length. An int is
+ * enough for the 1,000,000 bytes of an area, even if all of them are tabs. */
 int tti_edited_width(const char *text, int length, int secret)
 {
     const char *end = text + length;
     int width = 0;
 
-    while (text < end && width < TTI_TEXT_WIDTH_MOST)
+    while (text < end)
         width += advance_of(tti_next_character(&text), secret);
-    return width < TTI_TEXT_WIDTH_MOST ? width : TTI_TEXT_WIDTH_MOST;
+    return width;
 }
 
 int tti_edited_place(const char *text, int length, int secret, int x)
