@@ -44,7 +44,7 @@ is only for x86-64. Where fasm does not run, assemble on Linux and link there:
     fasm demo/calculator.asm calculator.o
     cc -o calculator-fasm calculator.o -ltwotone
 
-Its own code is 2126 bytes, and its texts and the table of buttons are 828 bytes. The
+Its own code is 2158 bytes, and its texts, its icon and the table of buttons are 956 bytes. The
 finished file is larger, 14 to 16 KB. The rest is what every program for a shared
 library needs, and empty space that keeps code and data on separate pages.
 
@@ -59,6 +59,14 @@ To install it for yourself, with the two samplers, their icons and entries in th
     cmake --install build --prefix ~/.local
 
 The entries in the menu work only if `~/.local/bin` is in the `PATH` of the desktop.
+
+## The icon of a program
+
+On X a program gives its windows an icon with `tt_set_icon()`: a picture of two colours, which
+is shown in the colours of the user. Without one, it is the snail, the mascot of TwoTone
+(`docs/snail.pbm`). Under Wayland, windows have no icons of their own: there the desktop takes
+it from the file `ID.desktop`, with the ID from `tt_set_application()`. So a program for both
+needs that file, too. The two in `demo/` are examples.
 
 The checks that run before every merge: `tools/check-all.sh`
 

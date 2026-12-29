@@ -98,6 +98,8 @@ watcher=$!
 
 if [ "$kind" = x ]; then
     command -v Xvfb > /dev/null || exit 77
+    # If two servers make this at the same time, one of them gives up.
+    mkdir -m 1777 /tmp/.X11-unix 2> /dev/null || true
     Xvfb ":$number" -displayfd 3 -screen 0 "${TEST_SCREEN:-1280x800x24}" -nolisten tcp -noreset \
         3> "$work/ready" > "$work/log" 2>&1 &
     server=$!
