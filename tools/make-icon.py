@@ -93,7 +93,7 @@ def write_bits(rows):
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "demo",
                         "calculator_icon.h")
     with open(path, "w", encoding="ascii") as file:
-        file.write("/* 32 x 32, made by tools/make-icon.py. calculator.asm has the same. */\n"
+        file.write("/* 32 x 32, made by tools/make-icon.py. The Calculator for fasm has the same. */\n"
                    "static const unsigned char icon[] = {\n")
         for row in rows:
             number = int("".join("1" if dot == BLACK else "0" for dot in row), 2)

@@ -1,4 +1,4 @@
-/* 32 x 32, made by tools/make-icon.py. calculator.asm has the same. */
+/* 32 x 32, made by tools/make-icon.py. The Calculator for fasm has the same. */
 static const unsigned char icon[] = {
     0x00, 0x00, 0x00, 0x00,
     0x1F, 0xFF, 0xFF, 0xF0,
