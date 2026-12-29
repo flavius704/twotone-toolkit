@@ -1,0 +1,64 @@
+/* Text fields, number fields and text areas: what the user does with them. */
+#ifndef TTI_FIELD_H
+#define TTI_FIELD_H
+
+#include "editor.h"
+#include "picture.h"
+
+/* Bytes. A text area holds a machine program of some size, but not everything that
+ * another program may leave on the clipboard. */
+enum { TTI_FIELD_MOST = 10000, TTI_AREA_MOST = 1000000, TTI_PLACES_MOST = 9 };
+
+typedef struct tti_field {
+    tti_editor editor;
+    int read_only;
+    int wrong;      /* the program says that the text is not valid */
+    int places;     /* of a number: digits after the comma */
+    int is_changed; /* a number that is being typed, and does not count yet */
+    int shift;      /* of one line: how far it is scrolled, logical units */
+    int *lines;     /* of an area: where each line starts */
+    int line_count, line_room;
+    int width;      /* that the lines were broken for */
+    int wish_x;     /* Up and Down stay in the same column; -1: none yet */
+} tti_field;
+
+/* NULL if there is no memory. */
+tti_field *tti_field_new(int kind);
+void tti_field_free(tti_field *field); /* NULL is allowed */
+
+int tti_field_is(int item); /* is this item one of these? */
+/* The program sets the text, or a number. 0, or an error. */
+int tti_field_set(int item, const char *text);
+int tti_field_set_number(int item, int value);
+/* The item may have another width now. */
+void tti_field_fit(int item);
+
+void tti_field_draw(tti_picture *picture, int item, int state);
+
+/* 1 if the field used the key. text is what the key types, or "". */
+int tti_field_key(int item, int key, int modifiers, const char *text);
+/* The user has come here with the keyboard. */
+void tti_field_enter(int item);
+/* The user goes elsewhere: what was typed into a number counts now. */
+void tti_field_leave(int item);
+/* The pointer. clicks is 1, 2 or 3. */
+void tti_field_press(int item, int x, int y, int clicks);
+void tti_field_drag(int item, int x, int y);
+void tti_field_release(int item);
+/* The middle button: puts in what was selected last. */
+void tti_field_middle(int item, int x, int y);
+/* What comes from the clipboard. The bytes are changed. */
+void tti_field_paste(int item, char *bytes, int length);
+
+/* TTI_BELOW and TTI_ABOVE for the buttons beside a number, or TTI_NOWHERE. */
+int tti_field_button_at(int item, int x, int y);
+/* One step up or down. */
+void tti_field_step(int item, int up);
+
+/* "19,5" from 195 with one place. */
+enum { TTI_NUMBER_SIZE = 24 };
+void tti_number_write(int value, int places, char *text);
+/* Understands comma and point. 1 if it is a number that fits. */
+int tti_number_read(const char *text, int places, int *value);
+
+#endif

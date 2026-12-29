@@ -454,7 +454,7 @@ static void check_ages(void)
     CHECK(tti_event_age(4000000000u, 5000) == -1);
     CHECK(tt_show(window) == 0);
     settle();
-    tti_key(place_of(window), 1, 50, 'x', 0, 0);
+    tti_key(place_of(window), 1, 50, 'x', 0, "", 0);
     CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_KEY && event.age == -1);
     CHECK(tt_close(window) == 0);
 }

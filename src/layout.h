@@ -18,6 +18,8 @@ int tti_layout_place(int window_item, tti_rect inside);
 tti_rect tti_layout_inside(const tti_item *item);
 tti_rect tti_layout_tab(int page);
 tti_rect tti_layout_scroll_bar(const tti_item *item);
+/* What is inside the frame of a text area, without its scroll bar. */
+tti_rect tti_layout_area(const tti_item *item);
 /* One of several options. */
 tti_rect tti_layout_option(const tti_item *item, int number);
 /* In the window of the open list: the rows that can be seen, and one of them. */

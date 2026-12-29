@@ -1,0 +1,167 @@
+/* Text fields, number fields and text areas. */
+#include "look.h"
+#include "paint.h"
+
+static const tti_font *const font = &tti_font_normal;
+
+/* ---- One line ---- */
+
+static int advance_of(int32_t code, int secret)
+{
+    if (secret)
+        return TTI_SECRET_DOT;
+    return code == '\t' ? TTI_TAB_LETTERS * font->width : tti_letter_width(font, code);
+}
+
+int tti_edited_width(const char *text, int length, int secret)
+{
+    const char *end = text + length;
+    int width = 0;
+
+    while (text < end && width < TTI_TEXT_WIDTH_MOST)
+        width += advance_of(tti_next_character(&text), secret);
+    return width < TTI_TEXT_WIDTH_MOST ? width : TTI_TEXT_WIDTH_MOST;
+}
+
+int tti_edited_place(const char *text, int length, int secret, int x)
+{
+    const char *at = text;
+    int width = 0;
+
+    while (at < text + length) {
+        const char *next = at;
+        int advance = advance_of(tti_next_character(&next), secret);
+        if (x < width + (advance + 1) / 2)
+            break;
+        width += advance;
+        at = next;
+    }
+    return (int)(at - text);
+}
+
+static void secret_dot(tti_picture *picture, int x, int y, int colour)
+{
+    static const int insets[] = {4, 2, 1, 1, 0, 0};
+
+    tti_fill_round(picture, (tti_rect){x, y, TTI_SECRET_DOT, TTI_SECRET_DOT}, insets,
+                   TTI_SECRET_DOT / 2, colour);
+}
+
+/* Letters without tabs are drawn together. */
+static void letters(tti_picture *picture, tti_rect rect, int x, const tti_edited *line, int colour)
+{
+    const char *at = line->text;
+    const char *end = line->text + line->length;
+    int y = rect.y + (rect.height - font->height) / 2;
+
+    while (at < end && x < rect.x + rect.width) {
+        const char *next = at;
+        int width = 0;
+        if (line->secret) {
+            tti_next_character(&next);
+            secret_dot(picture, x, rect.y + (rect.height - TTI_SECRET_DOT) / 2, colour);
+            width = TTI_SECRET_DOT;
+        } else if (*at == '\t') {
+            next++;
+            width = advance_of('\t', 0);
+        } else {
+            while (next < end && *next != '\t' && x + width < rect.x + rect.width)
+                width += advance_of(tti_next_character(&next), 0);
+            if (x + width > rect.x)
+                tti_text_part(picture, font, x, y, at, (int)(next - at), colour);
+        }
+        x += width;
+        at = next;
+    }
+}
+
+void tti_paint_edited(tti_picture *picture, tti_rect rect, int x, const tti_edited *line)
+{
+    tti_rect before = picture->clip;
+    tti_rect mark = {0, 0, 0, TTI_SELECTION_HEIGHT};
+
+    rect = tti_rect_sane(rect);
+    mark.y = rect.y + (rect.height - TTI_SELECTION_HEIGHT) / 2;
+    picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
+    letters(picture, rect, x, line, TTI_INK);
+    if (line->from < line->to) {
+        tti_rect clip = picture->clip;
+        mark.x = x + tti_edited_width(line->text, line->from, line->secret);
+        mark.width = tti_edited_width(line->text + line->from, line->to - line->from,
+                                      line->secret);
+        picture->clip = tti_rect_common(clip, tti_picture_pixels(picture, mark));
+        tti_fill(picture, mark, TTI_INK);
+        letters(picture, rect, x, line, TTI_PAPER);
+        picture->clip = clip;
+    }
+    if (line->cursor >= 0) {
+        mark.x = x + tti_edited_width(line->text, line->cursor, line->secret);
+        mark.width = TTI_CARET;
+        tti_fill(picture, mark, TTI_INK);
+    }
+    picture->clip = before;
+}
+
+/* ---- Fields ---- */
+
+tti_rect tti_field_room(tti_rect rect, int cut, int state)
+{
+    int left = TTI_BORDER + TTI_FIELD_PADDING;
+    int right = left;
+
+    if (cut & TTI_CUT_LEFT)
+        left = TTI_BORDER + TTI_CUT_WIDTH + TTI_CUT_GAP;
+    if (cut & TTI_CUT_RIGHT)
+        right = TTI_BORDER + TTI_CUT_WIDTH + TTI_CUT_GAP;
+    if (state & TTI_WRONG)
+        right += TTI_FIELD_END;
+    rect.x += left;
+    rect.width -= left + right;
+    return tti_rect_sane(rect);
+}
+
+static void black_sign(tti_picture *picture, tti_rect rect, const tti_font *sign_font,
+                       const char *sign)
+{
+    tti_fill(picture, rect, TTI_INK);
+    tti_text(picture, sign_font, rect.x + (rect.width - sign_font->width) / 2,
+             rect.y + (rect.height - sign_font->height) / 2, sign, TTI_PAPER);
+}
+
+void tti_paint_field(tti_picture *picture, tti_rect rect, int cut, int state)
+{
+    tti_rect before = picture->clip;
+    tti_rect inside;
+    int right;
+
+    rect = tti_rect_sane(rect);
+    inside = tti_rect_sane(tti_rect_grown(rect, -TTI_BORDER));
+    right = inside.x + inside.width;
+    if (state & TTI_FOCUSED)
+        tti_paint_ring(picture, rect);
+    tti_fill(picture, rect, TTI_PAPER);
+    if (state & TTI_DISABLED)
+        tti_dotted_frame(picture, rect, 0);
+    else if (!(state & TTI_READ_ONLY))
+        tti_frame(picture, rect, TTI_BORDER, TTI_INK);
+    picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
+    if (state & TTI_WRONG) {
+        right -= TTI_FIELD_END;
+        black_sign(picture, (tti_rect){right, inside.y, TTI_FIELD_END, inside.height},
+                   &tti_font_large, "!");
+    }
+    if (cut & TTI_CUT_LEFT)
+        black_sign(picture, (tti_rect){inside.x, inside.y, TTI_CUT_WIDTH, inside.height}, font,
+                   "<");
+    if (cut & TTI_CUT_RIGHT)
+        black_sign(picture,
+                   (tti_rect){right - TTI_CUT_WIDTH, inside.y, TTI_CUT_WIDTH, inside.height},
+                   font, ">");
+    picture->clip = before;
+}
+
+void tti_paint_small_button(tti_picture *picture, tti_rect rect, const char *text, int state)
+{
+    tti_paint_button(picture, rect, &tti_font_bold, text,
+                     state & (TTI_PRESSED | TTI_DISABLED));
+}

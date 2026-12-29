@@ -3,12 +3,14 @@
  * It keeps to the conventions of the ICCCM and of the EWMH, so that window
  * managers treat our windows like any others. */
 #include "carrier.h"
+#include "clipboard.h"
 #include "twotone.h"
 
 #include <X11/XKBlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <locale.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -17,19 +19,22 @@ typedef struct {
     Window id; /* 0: not open */
     int kind, one_size;
     int width, height; /* pixels, as last reported by the server */
+    XIC typing;        /* turns keys into text here, or NULL */
+    int has_text;      /* a text field has the keyboard */
 } x_window;
 
 enum {
     WM_PROTOCOLS, WM_DELETE_WINDOW, NET_WM_PING, NET_WM_PID, NET_WM_NAME,
     UTF8_STRING, NET_WM_WINDOW_TYPE, NET_WM_WINDOW_TYPE_NORMAL, NET_WM_WINDOW_TYPE_DIALOG,
-    NET_WM_WINDOW_TYPE_DROPDOWN_MENU, NET_WM_STATE, NET_WM_STATE_MODAL, ATOMS
+    NET_WM_WINDOW_TYPE_DROPDOWN_MENU, NET_WM_STATE, NET_WM_STATE_MODAL,
+    CLIPBOARD, TARGETS, TIMESTAMP, INCR, ANSWER, ATOMS
 };
 
 static char *atom_names[ATOMS] = {
     "WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "_NET_WM_PID",
     "_NET_WM_NAME", "UTF8_STRING", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_NORMAL",
     "_NET_WM_WINDOW_TYPE_DIALOG", "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU", "_NET_WM_STATE",
-    "_NET_WM_STATE_MODAL",
+    "_NET_WM_STATE_MODAL", "CLIPBOARD", "TARGETS", "TIMESTAMP", "INCR", "TWOTONE_ANSWER",
 };
 
 static Display *display;
@@ -40,6 +45,13 @@ static Atom atoms[ATOMS];
 static x_window windows[TTI_WINDOWS_MOST];
 static unsigned char keys_down[256 / 8];
 static int focus_is_new; /* it came from another window, not from a grab */
+static Time last_time; /* of the last key or click: the clipboard belongs to the newest */
+static XIM input_method;
+static int input_method_tried;
+static Window owner;  /* never seen; other programs ask it for what we copied */
+static Window asker;  /* the same for our question to them, and only for this one */
+static int in_parts;  /* the answer comes piece by piece */
+static Time owned_since[TTI_CLIPBOARDS];
 static XErrorHandler other_error_handler;
 static XIOErrorHandler other_io_handler;
 
@@ -96,8 +108,11 @@ static int find_scale(void)
 
 static void x_disconnect(void)
 {
-    if (!lost)
+    if (!lost) {
+        if (input_method != NULL)
+            XCloseIM(input_method);
         XFreeGC(display, pen);
+    }
     XCloseDisplay(display);
     XSetErrorHandler(other_error_handler);
     XSetIOErrorHandler(other_io_handler);
@@ -115,6 +130,10 @@ static int x_connect(void)
     memset(windows, 0, sizeof windows);
     memset(keys_down, 0, sizeof keys_down);
     focus_is_new = 0;
+    last_time = CurrentTime;
+    input_method = NULL;
+    input_method_tried = 0;
+    owner = asker = None;
     other_error_handler = XSetErrorHandler(on_error);
     other_io_handler = XSetIOErrorHandler(on_io_error);
 #ifdef TWOTONE_X_EXIT_HANDLER
@@ -255,8 +274,11 @@ static int grab(Window id)
 
 static void x_close(int window)
 {
-    if (!lost)
+    if (!lost) {
+        if (windows[window].typing != NULL)
+            XDestroyIC(windows[window].typing);
         XDestroyWindow(display, windows[window].id); /* a grab ends with it */
+    }
     memset(&windows[window], 0, sizeof windows[window]);
 }
 
@@ -334,12 +356,294 @@ static int x_send(int window, const tti_picture *picture, tti_rect pixels)
     return 1;
 }
 
+/* ---- Text ---- */
+
+/* The program that helps with typing has ended, and Xlib has forgotten all of it. */
+static void on_input_method_gone(XIM which, XPointer data, XPointer call)
+{
+    (void)which;
+    (void)data;
+    (void)call;
+    input_method = NULL;
+    input_method_tried = 0;
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        windows[i].typing = NULL;
+}
+
+/* Only when the first text field gets the keyboard: a calculator needs none of this.
+ * Xlib looks at the language settings of the program, and most programs leave them at
+ * "C". So we set the user's for this moment. */
+static void open_input_method(void)
+{
+    XIMCallback gone = {NULL, on_input_method_gone};
+    const char *now = setlocale(LC_CTYPE, NULL);
+    char *before = now == NULL ? NULL : malloc(strlen(now) + 1);
+
+    input_method_tried = 1;
+    if (before == NULL)
+        return;
+    strcpy(before, now);
+    setlocale(LC_CTYPE, "");
+    if (XSupportsLocale() && XSetLocaleModifiers("") != NULL)
+        input_method = XOpenIM(display, NULL, NULL, NULL);
+    /* The one that is built into Xlib knows dead keys and the compose key. */
+    if (input_method == NULL && !lost && XSetLocaleModifiers("@im=none") != NULL)
+        input_method = XOpenIM(display, NULL, NULL, NULL);
+    setlocale(LC_CTYPE, before);
+    free(before);
+    if (input_method != NULL)
+        XSetIMValues(input_method, XNDestroyCallback, &gone, NULL);
+}
+
+static void x_text_input(int window, int on)
+{
+    x_window *w = &windows[window];
+
+    if (lost || w->id == 0)
+        return;
+    /* Half a letter does not wait for the next field, which may be in this window. */
+    if (w->typing != NULL) {
+        char *rest = Xutf8ResetIC(w->typing);
+        if (rest != NULL)
+            XFree(rest);
+    }
+    if (w->has_text == on)
+        return;
+    w->has_text = on;
+    if (on && input_method == NULL && !input_method_tried)
+        open_input_method();
+    if (on && w->typing == NULL && input_method != NULL) {
+        long events = 0;
+        w->typing = XCreateIC(input_method, XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
+                              XNClientWindow, w->id, XNFocusWindow, w->id, NULL);
+        if (w->typing != NULL && XGetICValues(w->typing, XNFilterEvents, &events, NULL) == NULL) {
+            XWindowAttributes now;
+            if (XGetWindowAttributes(display, w->id, &now))
+                XSelectInput(display, w->id, now.your_event_mask | events);
+        }
+    }
+    if (w->typing == NULL)
+        return;
+    if (on)
+        XSetICFocus(w->typing);
+    else
+        XUnsetICFocus(w->typing);
+}
+
+/* What the key types, in UTF-8. Uses the buffer, or returns memory in *more. */
+static const char *typed_text(int window, XKeyEvent *event, char *buffer, int size,
+                              KeySym *keysym, char **more)
+{
+    XIC typing = windows[window].typing;
+    Status status = XLookupNone;
+    char *text = buffer;
+    int length;
+
+    *more = NULL;
+    length = Xutf8LookupString(typing, event, buffer, size - 1, keysym, &status);
+    if (status == XBufferOverflow && length > 0) {
+        *more = malloc((size_t)length + 1);
+        if (*more == NULL)
+            return "";
+        text = *more;
+        length = Xutf8LookupString(typing, event, text, length, keysym, &status);
+    }
+    if (status != XLookupKeySym && status != XLookupBoth)
+        *keysym = NoSymbol;
+    if ((status != XLookupChars && status != XLookupBoth) || length < 0)
+        length = 0;
+    text[length] = '\0';
+    return text;
+}
+
+/* ---- The clipboard ---- */
+
+static Atom selection_name(int which)
+{
+    return which == TTI_CLIPBOARD ? atoms[CLIPBOARD] : XA_PRIMARY;
+}
+
+static Window hidden_window(void)
+{
+    XSetWindowAttributes attributes = {0};
+
+    attributes.event_mask = PropertyChangeMask;
+    return XCreateWindow(display, DefaultRootWindow(display), -1, -1, 1, 1, 0, 0, InputOnly,
+                         CopyFromParent, CWEventMask, &attributes);
+}
+
+static int x_own(int which)
+{
+    if (lost)
+        return TT_ERROR_SERVER_LOST;
+    if (owner == None)
+        owner = hidden_window();
+    owned_since[which] = last_time;
+    XSetSelectionOwner(display, selection_name(which), owner, last_time);
+    return XGetSelectionOwner(display, selection_name(which)) == owner ? 0 : TT_ERROR_SYSTEM;
+}
+
+static void stop_asking(void)
+{
+    if (asker != None)
+        XDestroyWindow(display, asker);
+    asker = None;
+}
+
+/* Every question has a window of its own. What comes too late then finds none. */
+static int x_ask(int which, int window)
+{
+    (void)window;
+    if (lost)
+        return TT_ERROR_SERVER_LOST;
+    stop_asking();
+    asker = hidden_window();
+    in_parts = 0;
+    XConvertSelection(display, selection_name(which), atoms[UTF8_STRING], atoms[ANSWER], asker,
+                      last_time);
+    return 0;
+}
+
+/* Reads what the other program has put at our window, and takes it away: that is the
+ * sign for the next part. Returns how much there was, or -1 if no more is wanted. */
+static long read_answer(void)
+{
+    enum { WORDS = 16384 };
+    long offset = 0;
+    long length = 0;
+    unsigned long count;
+    unsigned long left = 0;
+
+    do {
+        unsigned char *bytes = NULL;
+        Atom type = None;
+        int format = 0;
+        int wanted = 1;
+        if (XGetWindowProperty(display, asker, atoms[ANSWER], offset, WORDS, False,
+                               AnyPropertyType, &type, &format, &count, &left, &bytes) != Success)
+            return -1;
+        if (type == atoms[INCR] && !in_parts) {
+            in_parts = 1;
+            length = 1; /* only says that parts will come */
+            left = 0;
+        } else if (type == atoms[UTF8_STRING] && format == 8 && count > 0) {
+            wanted = tti_clipboard_part((const char *)bytes, (int)count);
+            length += (long)count;
+            offset += WORDS;
+        } else {
+            left = 0;
+        }
+        if (bytes != NULL)
+            XFree(bytes);
+        if (!wanted)
+            return -1;
+    } while (left > 0 && !lost);
+    XDeleteProperty(display, asker, atoms[ANSWER]);
+    return length;
+}
+
+static void handle_answer(const XSelectionEvent *event)
+{
+    long length;
+
+    if (event->property == None) {
+        tti_clipboard_end(0);
+        stop_asking();
+        return;
+    }
+    length = read_answer();
+    if (in_parts && length >= 0)
+        return;
+    tti_clipboard_end(1);
+    stop_asking();
+}
+
+static void handle_part(const XPropertyEvent *event)
+{
+    if (!in_parts || event->state != PropertyNewValue || event->atom != atoms[ANSWER])
+        return;
+    if (read_answer() > 0)
+        return;
+    tti_clipboard_end(1); /* an empty part is the end */
+    stop_asking();
+}
+
+/* Another program wants what we have. */
+static void answer_request(const XSelectionRequestEvent *request)
+{
+    /* Room for the request itself. A text of this size never gets near it with any
+     * server of this century. */
+    long most = (XExtendedMaxRequestSize(display) > 0 ? XExtendedMaxRequestSize(display)
+                                                      : XMaxRequestSize(display)) * 4 - 100;
+    int which = request->selection == atoms[CLIPBOARD] ? TTI_CLIPBOARD : TTI_SELECTED;
+    Atom property = request->property != None ? request->property : request->target;
+    int length = 0;
+    const char *text = tti_clipboard_text(which, &length);
+    XEvent answer = {0};
+
+    answer.xselection.type = SelectionNotify;
+    answer.xselection.requestor = request->requestor;
+    answer.xselection.selection = request->selection;
+    answer.xselection.target = request->target;
+    answer.xselection.time = request->time;
+    answer.xselection.property = property;
+    if (text == NULL || request->selection != selection_name(which)) {
+        answer.xselection.property = None;
+    } else if (request->target == atoms[TARGETS]) {
+        Atom targets[] = {atoms[TARGETS], atoms[TIMESTAMP], atoms[UTF8_STRING]};
+        XChangeProperty(display, request->requestor, property, XA_ATOM, 32, PropModeReplace,
+                        (unsigned char *)targets, 3);
+    } else if (request->target == atoms[TIMESTAMP]) {
+        long since = (long)owned_since[which];
+        XChangeProperty(display, request->requestor, property, XA_INTEGER, 32, PropModeReplace,
+                        (unsigned char *)&since, 1);
+    } else if (request->target == atoms[UTF8_STRING] && length <= most) {
+        XChangeProperty(display, request->requestor, property, atoms[UTF8_STRING], 8,
+                        PropModeReplace, (const unsigned char *)text, length);
+    } else {
+        answer.xselection.property = None;
+    }
+    XSendEvent(display, request->requestor, False, NoEventMask, &answer);
+}
+
+/* 1 if the event was about the clipboard. */
+static int handle_clipboard(const XEvent *event)
+{
+    if (event->type == SelectionRequest) {
+        if (event->xselectionrequest.owner == owner)
+            answer_request(&event->xselectionrequest);
+        return 1;
+    }
+    if (event->type == SelectionClear) {
+        int which = event->xselectionclear.selection == atoms[CLIPBOARD] ? TTI_CLIPBOARD
+                                                                         : TTI_SELECTED;
+        /* We may have copied again since that happened. The numbers can start again at 0. */
+        if ((int32_t)(uint32_t)(event->xselectionclear.time - owned_since[which]) >= 0)
+            tti_clipboard_lost(which);
+        return 1;
+    }
+    if (event->type == SelectionNotify) {
+        if (asker != None && event->xselection.requestor == asker)
+            handle_answer(&event->xselection);
+        return 1;
+    }
+    if (event->type == PropertyNotify) {
+        if (asker != None && event->xproperty.window == asker)
+            handle_part(&event->xproperty);
+        return 1;
+    }
+    return 0;
+}
+
+/* ---- Events ---- */
+
 /* Notes that the key went down or up. Returns 0 if it only repeats. */
 static int note_key(const XKeyEvent *event)
 {
     unsigned code = event->keycode % 256;
     int bit = 1 << (code % 8);
-    int was_down = (keys_down[code / 8] & bit) != 0;
+    /* Text from an input method comes as key 0, which nobody ever lets go. */
+    int was_down = code != 0 && (keys_down[code / 8] & bit) != 0;
 
     if (event->type == KeyPress)
         keys_down[code / 8] = (unsigned char)(keys_down[code / 8] | bit);
@@ -362,13 +666,28 @@ static void note_all_keys(const unsigned char *down)
     focus_is_new = 0;
 }
 
-static void handle_key(int window, XKeyEvent *event)
+/* A program that was busy finds many repeats waiting. The cursor would run on after the
+ * key was let go. So only the last one counts. */
+static int is_followed_by_repeat(const XKeyEvent *event)
 {
-    unsigned code = event->keycode % 256;
-    int down = event->type == KeyPress;
+    XEvent next;
+
+    if (XEventsQueued(display, QueuedAlready) == 0)
+        return 0;
+    XPeekEvent(display, &next);
+    return next.type == KeyPress && next.xkey.keycode == event->keycode &&
+           next.xkey.window == event->window;
+}
+
+static void handle_key(int window, XKeyEvent *event, int is_repeat)
+{
+    int what = event->type == KeyRelease ? TTI_KEY_UP : is_repeat ? TTI_KEY_AGAIN : TTI_KEY_DOWN;
     int modifiers = 0;
+    int key;
     KeySym keysym = NoSymbol;
-    char text[8];
+    char buffer[64];
+    char *more = NULL;
+    const char *text = "";
 
     if (event->state & ShiftMask)
         modifiers |= TT_SHIFT;
@@ -376,13 +695,20 @@ static void handle_key(int window, XKeyEvent *event)
         modifiers |= TT_CTRL;
     if (event->state & Mod1Mask)
         modifiers |= TT_ALT;
-    /* Knows about Shift, Num Lock and the layout. */
-    XLookupString(event, text, sizeof text, &keysym, NULL);
-    if (keysym == XK_Alt_L)
-        tti_key(window, down, (int)code, TTI_KEY_ALT, modifiers, (uint32_t)event->time);
-    else
-        tti_key(window, down, (int)code, tti_key_from_keysym((uint32_t)keysym), modifiers,
-                (uint32_t)event->time);
+    if (what != TTI_KEY_UP && windows[window].has_text && windows[window].typing != NULL)
+        text = typed_text(window, event, buffer, sizeof buffer, &keysym, &more);
+    else /* knows about Shift, Num Lock and the layout */
+        XLookupString(event, buffer, sizeof buffer, &keysym, NULL);
+    key = keysym == XK_Alt_L ? TTI_KEY_ALT : tti_key_from_keysym((uint32_t)keysym);
+    /* Without an input method, plain letters still work. */
+    if (windows[window].typing == NULL && key >= ' ' && key < 0x7F) {
+        buffer[0] = (char)key;
+        buffer[1] = '\0';
+        text = buffer;
+    }
+    tti_key(window, what, (int)(event->keycode % 256), key, modifiers, text,
+            (uint32_t)event->time);
+    free(more);
 }
 
 static void handle_message(int window, XClientMessageEvent *event)
@@ -408,9 +734,38 @@ static int menu_is_open(void)
     return 0;
 }
 
+/* The input method takes the keys it needs, for instance a dead key, but only while a
+ * text field has the keyboard: everywhere else, a key is a key. */
+static int is_filtered(XEvent *event)
+{
+    int window;
+
+    if (input_method == NULL)
+        return 0;
+    if (event->type == KeyPress || event->type == KeyRelease) {
+        window = find_window(event->xkey.window);
+        if (window < 0 || !windows[window].has_text)
+            return 0;
+    }
+    return XFilterEvent(event, None);
+}
+
+static void note_time(const XEvent *event)
+{
+    if (event->type == KeyPress || event->type == KeyRelease)
+        last_time = event->xkey.time;
+    if (event->type == ButtonPress || event->type == ButtonRelease)
+        last_time = event->xbutton.time;
+}
+
 static void handle(XEvent *event)
 {
     int window;
+    int is_repeat = 0;
+
+    note_time(event);
+    if (is_filtered(event) || handle_clipboard(event))
+        return;
 
     if (event->type == MappingNotify) {
         XRefreshKeyboardMapping(&event->xmapping);
@@ -424,7 +779,9 @@ static void handle(XEvent *event)
         focus_is_new = event->xfocus.mode == NotifyNormal ||
                        event->xfocus.mode == NotifyWhileGrabbed;
     /* Also for a window that is closed by now. */
-    if ((event->type == KeyPress || event->type == KeyRelease) && !note_key(&event->xkey))
+    if (event->type == KeyPress || event->type == KeyRelease)
+        is_repeat = !note_key(&event->xkey);
+    if (is_repeat && is_followed_by_repeat(&event->xkey))
         return;
     window = find_window(event->xany.window);
     if (window < 0)
@@ -452,12 +809,15 @@ static void handle(XEvent *event)
         break;
     case ClientMessage: handle_message(window, &event->xclient); break;
     case KeyPress:
-    case KeyRelease: handle_key(window, &event->xkey); break;
+    case KeyRelease: handle_key(window, &event->xkey, is_repeat); break;
     case ButtonPress:
     case ButtonRelease:
         if (event->xbutton.button == Button1)
             tti_pointer(window, event->type == ButtonPress ? TTI_PRESS : TTI_RELEASE,
                         event->xbutton.x, event->xbutton.y, (uint32_t)event->xbutton.time);
+        else if (event->type == ButtonPress && event->xbutton.button == Button2)
+            tti_middle(window, event->xbutton.x, event->xbutton.y,
+                       (uint32_t)event->xbutton.time);
         else if (event->type == ButtonPress &&
                  (event->xbutton.button == Button4 || event->xbutton.button == Button5))
             tti_wheel(window, event->xbutton.x, event->xbutton.y,
@@ -511,5 +871,8 @@ const tti_carrier tti_carrier_x = {
     .set_least = x_set_least,
     .send = x_send,
     .receive = x_receive,
+    .text_input = x_text_input,
+    .own = x_own,
+    .ask = x_ask,
     .drag = x_drag,
 };

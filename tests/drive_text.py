@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Types into text fields on Sway, with several keyboards, and copies to and from other
+programs. Usage: drive_text.py PROGRAM"""
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+from sway import at_rest, start, User, wait_until, window
+
+installed = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.lower()
+LANGUAGE = next((name for name in ("lt_LT.UTF-8", "en_US.UTF-8", "C.UTF-8")
+                 if name.lower().replace("-", "") in installed), "C")
+FOREIGN = dict(os.environ, WAYLAND_DISPLAY=os.environ["TEST_WAYLAND"])
+IS_X = "WAYLAND_DISPLAY" not in os.environ
+
+
+class Text:
+    def __init__(self, path):
+        self.process = start([path], stdin=subprocess.PIPE,
+                             env=dict(os.environ, LC_ALL=LANGUAGE))
+        wait_until(lambda: window("Text test") and window("Text test").focused, "the window")
+        at_rest()
+
+    def ask(self, command="say"):
+        self.process.stdin.write(command + "\n")
+        self.process.stdin.flush()
+        words = self.process.stdout.readline().split(" ")
+        found = {}
+        while len(words) >= 3:
+            found[words[0]] = (int(words[1]), bytes.fromhex(words[2]).decode())
+            words = words[3:]
+        if len(found) != 3:
+            sys.exit("the program has ended")
+        return found
+
+    def text(self, item="field"):
+        return self.ask()[item][1]
+
+    def expect(self, wanted, what, item="field", seconds=5):
+        end = time.monotonic() + seconds
+        while (found := self.text(item)) != wanted:
+            if time.monotonic() > end:
+                sys.exit(f"{what}: {found!r} and not {wanted!r}")
+            time.sleep(0.02)
+
+    def empty(self):
+        self.ask("empty")
+
+
+def keyboard(**layout):
+    """Xwayland loses the first keys of a new keyboard. So we begin when one arrives."""
+    user = User(**layout)
+
+    def arrives():
+        user.do("key KP_0")
+        time.sleep(0.05)
+        return program.text() != ""
+
+    wait_until(arrives, "the new keyboard")
+    time.sleep(0.2)
+    program.empty()
+    return user
+
+
+def paste_into(selected, data, wait=True):
+    """Another program copies this."""
+    command = ["wl-copy", "--foreground", "--type", "text/plain;charset=utf-8"]
+    process = start(command + (["--primary"] if selected else []), stdin=subprocess.PIPE,
+                    env=FOREIGN)
+    try:
+        process.stdin.buffer.write(data)
+        process.stdin.close()
+    except BrokenPipeError:
+        pass
+    if wait:
+        listed = ["wl-paste", "--list-types"] + (["--primary"] if selected else [])
+        wait_until(lambda: "text/plain" in subprocess.run(
+            listed, env=FOREIGN, capture_output=True, text=True).stdout, "wl-copy")
+        time.sleep(0.2)  # until Xwayland has heard of it, too
+    return process
+
+
+def copied(selected=False):
+    command = ["wl-paste", "--no-newline"] + (["--primary"] if selected else [])
+    return subprocess.run(command, env=FOREIGN, capture_output=True, timeout=10).stdout.decode()
+
+
+def typing():
+    lithuanian = keyboard(XKB_DEFAULT_LAYOUT="lt")
+    lithuanian.do(*("key " + name for name in ("aogonek", "ccaron", "eogonek", "eabovedot",
+                                               "iogonek", "scaron", "uogonek", "umacron",
+                                               "zcaron", "Scaron")))
+    program.expect("ąčęėįšųūžŠ", "a Lithuanian keyboard")
+    lithuanian.do("key BackSpace", "key Home", "key Delete")
+    program.expect("čęėįšųūž", "whole letters are deleted")
+    program.empty()
+
+    dead = keyboard(XKB_DEFAULT_LAYOUT="cz")
+    dead.do("key dead_caron", "key c", "key dead_caron", "key S", "key a")
+    program.expect("čŠa", "dead keys")
+    program.empty()
+    # Half a letter does not wait in the next field.
+    x, y = window("Text test")[1:3]
+    dead.do("key dead_caron", f"move {x + 60} {y + 100}", "down", "up", "key c")
+    program.expect("c", "a dead key and a click elsewhere", "area")
+    program.expect("", "a dead key and a click elsewhere")
+    dead.do("key Tab shift")
+    program.empty()
+
+    compose = keyboard(XKB_DEFAULT_LAYOUT="us", XKB_DEFAULT_OPTIONS="compose:ralt")
+    compose.do("key Multi_key", "key less", "key c", "key Multi_key", "key s", "key s", "key x")
+    program.expect("čßx", "the compose key")
+    program.empty()
+    return compose
+
+
+def repeating(user):
+    user.do("key x", "keydown a")
+    time.sleep(1.2)
+    user.do("keyup a")
+    text = program.text()
+    if not (5 <= len(text) <= 60 and text == "x" + "a" * (len(text) - 1)):
+        sys.exit(f"a key that was held for 1.2 seconds: {text!r}")
+    time.sleep(0.3)
+    program.expect(text, "a key that was let go", seconds=0)
+    program.empty()
+
+
+def copying(user):
+    user.do("key a", "key b", "key Multi_key", "key less", "key c", "key a ctrl", "key c ctrl")
+    wait_until(lambda: copied() == "abč", "our text in another program")
+    user.do("key Home", "key Right shift")
+    wait_until(lambda: copied(True) == "a", "our selection in another program")
+    assert copied() == "abč"
+    program.empty()
+
+    source = paste_into(False, "iš kitur\r\nir\0 dar\x1b".encode() + b"\xff.")
+    user.do("key v ctrl")
+    program.expect("iš kitur ir dar?.", "text of another program")
+    source.kill()
+    program.empty()
+    source = paste_into(True, "vidurinis".encode())
+    x, y = window("Text test")[1:3]
+    user.do(f"move {x + 60} {y + 40}", "middle")
+    program.expect("vidurinis", "the middle button")
+    source.kill()
+    program.empty()
+
+
+def passwords(user):
+    source = paste_into(False, b"before")
+    user.do("key Tab shift", "key s", "key e", "key c", "key a ctrl", "key c ctrl", "key x ctrl")
+    program.expect("sec", "a password", "password")
+    time.sleep(0.3)
+    assert copied() == "before", "a password was copied"
+    source.kill()
+    user.do("key Tab")
+    program.empty()
+
+
+def alive(limit, what):
+    """The program answers all the time."""
+    asked = time.monotonic()
+    found = program.ask()
+    took = time.monotonic() - asked
+    if took > limit:
+        sys.exit(f"{what}: no answer for {took:.2f} s")
+    return found
+
+
+def much(user):
+    """100 MB on the clipboard. The area takes its first 1,000,000 bytes."""
+    source = paste_into(False, b"0123456789 abcdefghi\n" * 5000000)
+    user.do("key Tab", "key v ctrl")
+    end = time.monotonic() + 25
+    while (found := alive(1.5, "a large text"))["area"][0] == 0:
+        if time.monotonic() > end:
+            sys.exit("the large text never came")
+        time.sleep(0.02)
+    if not 990000 <= found["area"][0] <= 1000000:
+        sys.exit(f"of the large text came {found['area'][0]} bytes")
+    user.do("key End ctrl", "key x")
+    alive(1.5, "typing in a large text")
+    user.do("key a ctrl", "key c ctrl")
+    wait_until(lambda: len(copied()) == program.ask()["area"][0], "a large text of ours", 15)
+    source.kill()
+    user.do("key Tab shift")
+    program.empty()
+
+
+def never(user):
+    """Another program has the clipboard, but does not answer."""
+    source = paste_into(False, b"never")
+    os.kill(source.pid, signal.SIGSTOP)
+    user.do("key v ctrl", "key a")
+    program.expect("a", "typing goes on")
+    alive(0.5, "a program that does not answer")
+    # It comes too late: the user has gone on.
+    os.kill(source.pid, signal.SIGCONT)
+    time.sleep(0.5)
+    program.expect("a", "a late answer", seconds=0)
+    # Asked again, it answers.
+    user.do("key v ctrl")
+    program.expect("anever", "a program that answers again")
+    source.kill()
+    program.empty()
+
+
+program = Text(sys.argv[1])
+american = typing()
+repeating(american)
+if shutil.which("wl-copy") and shutil.which("wl-paste"):
+    copying(american)
+    passwords(american)
+    never(american)
+    much(american)
+else:
+    print("Not tested, because wl-clipboard is not installed: the clipboard")

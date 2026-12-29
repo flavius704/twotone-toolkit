@@ -31,5 +31,7 @@ void tti_menu_key(int key, int modifiers);
  * and perhaps needs another size. */
 void tti_menu_arrange(int title);
 void tti_menu_open_again(void);
+/* What it hangs from may have moved in this window. */
+void tti_menu_follow(int window);
 
 #endif

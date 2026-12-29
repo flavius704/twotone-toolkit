@@ -163,7 +163,7 @@ static void check_options(void)
     key(window, TT_KEY_TAB, 1);
     CHECK(has_frame(options) && item_of(options)->cursor == 3);
     key(window, TT_KEY_LEFT, 0);
-    CHECK(has_frame(button) || item_of(options)->cursor == 3);
+    CHECK(has_frame(options) && item_of(options)->cursor == 1); /* on to the row above */
     CHECK(tt_set_value(options, 4) == 0);
     key(window, TT_KEY_TAB, 1);
     while (!has_frame(options))

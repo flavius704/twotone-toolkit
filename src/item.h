@@ -19,6 +19,9 @@ enum {
     TTI_DROPDOWN,
     TTI_SLIDER,
     TTI_PROGRESS,
+    TTI_FIELD,
+    TTI_NUMBER,
+    TTI_AREA,
     TTI_PANEL,
     TTI_SCROLL, /* a panel that can be smaller than what is in it */
     TTI_PAGES,
@@ -33,7 +36,7 @@ typedef struct {
     int kind;       /* 0: this place is free */
     int generation;
     int window;     /* place in tti_windows */
-    char *text;     /* never NULL while the place is in use */
+    char *text;     /* never NULL while the place is in use; of a field, the hint */
 
     /* Places in the table, or -1. Children keep the order they were made in. */
     int parent, first, last, next;
@@ -49,10 +52,11 @@ typedef struct {
     tti_rect view; /* the part of the window where it can be seen */
 
     int value;              /* see tt_set_value() */
-    int least, most, step;  /* of a slider or a progress bar */
+    int least, most, step;  /* of a slider, a progress bar or a number */
     int cursor;             /* of options: the one with the focus */
     int block;              /* of a progress bar without an end: how often it moved */
     tti_entries *entries;   /* of options and of a drop-down list, or NULL */
+    struct tti_field *field; /* of everything with a text cursor, or NULL */
     int has_bar;               /* of a scrolled area or an open list, and these: */
     int offset, seen, content; /* in logical units, from the top */
 

@@ -3,6 +3,7 @@
  *
  *   move X Y          the pointer, in pixels of the 1280 x 800 screen
  *   down | up         the left button
+ *   middle            the middle button, pressed and let go
  *   key NAME [ctrl] [alt] [shift]    press and release, xkb name of the key
  *   keydown NAME | keyup NAME
  *
@@ -70,13 +71,15 @@ static const struct wl_registry_listener listener = {on_global, on_remove};
 static void send_keymap(void)
 {
     struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-    struct xkb_rule_names names = {.layout = "us", .variant = "altgr-intl"};
+    /* Another layout comes from the variables that xkbcommon knows. */
+    struct xkb_rule_names usual = {.layout = "us", .variant = "altgr-intl"};
+    const struct xkb_rule_names *names = getenv("XKB_DEFAULT_LAYOUT") == NULL ? &usual : NULL;
     char name[] = "/tmp/twotone-keymap-XXXXXX";
     char *text;
     size_t size;
     int fd;
 
-    keymap = xkb_keymap_new_from_names(context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+    keymap = xkb_keymap_new_from_names(context, names, XKB_KEYMAP_COMPILE_NO_FLAGS);
     if (keymap == NULL)
         fail("no keymap");
     state = xkb_state_new(keymap);
@@ -172,6 +175,11 @@ static void obey(char *line)
     } else if (strcmp(line, "down\n") == 0 || strcmp(line, "up\n") == 0) {
         zwlr_virtual_pointer_v1_button(pointer, milliseconds(), 0x110, line[0] == 'd' ? 1 : 0);
         zwlr_virtual_pointer_v1_frame(pointer);
+    } else if (strcmp(line, "middle\n") == 0) {
+        for (uint32_t down = 2; down-- > 0;) {
+            zwlr_virtual_pointer_v1_button(pointer, milliseconds(), 0x112, down);
+            zwlr_virtual_pointer_v1_frame(pointer);
+        }
     } else if (sscanf(line, "wheel %d", &y) == 1) { /* steps, down is positive */
         zwlr_virtual_pointer_v1_axis_source(pointer, WL_POINTER_AXIS_SOURCE_WHEEL);
         zwlr_virtual_pointer_v1_axis_discrete(pointer, milliseconds(), 0,

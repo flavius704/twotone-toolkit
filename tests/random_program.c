@@ -4,6 +4,7 @@
  * Usage: random_program SEED SECONDS */
 #include "input.h"
 #include "item.h"
+#include "redraw.h"
 #include "twotone.h"
 #include "window.h"
 
@@ -17,6 +18,8 @@ enum { HANDLES = 200 };
 
 static int handles[HANDLES]; /* some of them stale by now */
 static char long_text[TTI_TEXT_MOST + 2];
+
+static char copied[200];
 
 static int below(int most) { return rand() % most; }
 
@@ -70,7 +73,7 @@ static void call_something(void)
 {
     int descriptors[4];
 
-    switch (below(50)) {
+    switch (below(62)) {
     case 0: keep(tt_window(any_text(), below(20) ? 2 : any_number())); break;
     case 1: if (below(8) == 0) check(tt_close(any_handle())); break;
     case 2: check(tt_show(any_handle())); break;
@@ -130,6 +133,19 @@ static void call_something(void)
         for (int i = 0; i < 30; i++)
             check(tt_add(descriptors[0], any_text()));
         break;
+    case 50:
+    case 51: keep(tt_field(any_handle(), any_text())); break;
+    case 52: keep(tt_password(any_handle())); break;
+    case 53:
+    case 54: keep(tt_area(any_handle(), any_text())); break;
+    case 55:
+    case 56: keep(tt_number(any_handle(), below(4) ? below(4) : any_number())); break;
+    case 57: check(tt_text(any_handle(), copied, below(5) ? below(200) : any_number() % 200));
+             break;
+    case 58: check(tt_set_read_only(any_handle(), below(4) == 0)); break;
+    case 59: check(tt_set_valid(any_handle(), below(2))); break;
+    case 60: check(tt_set_hint(any_handle(), any_text())); break;
+    case 61: check(tt_set_focus(any_handle())); break;
     default: break;
     }
 }
@@ -137,6 +153,7 @@ static void call_something(void)
 /* As a carrier would report it, for a window that is open. */
 static void invent_input(void)
 {
+    static const char *const typed[] = {"", "", "a", "7", "\n", "\xC4\x8D", "two words", "\xFF\x80"};
     static const int keys[] = {TT_KEY_TAB, TT_KEY_ENTER, TT_KEY_ESCAPE, TT_KEY_LEFT, TT_KEY_UP,
                                TT_KEY_DOWN, TT_KEY_RIGHT, ' ', TT_KEY_F1 + 9, TTI_KEY_ALT,
                                TT_KEY_PAGE_UP, TT_KEY_PAGE_DOWN, TT_KEY_HOME, TT_KEY_END};
@@ -149,7 +166,8 @@ static void invent_input(void)
     }
     if (!w->open)
         return;
-    switch (below(7)) {
+    switch (below(8)) {
+    case 7: tti_middle(window, below(w->wanted_width + 1), below(w->wanted_height + 1), 0); break;
     case 6:
         tti_wheel(window, below(w->wanted_width + 1), below(w->wanted_height + 1),
                   below(2) ? below(200) - 100 : any_number(), 0);
@@ -162,8 +180,8 @@ static void invent_input(void)
     case 2: tti_pointer(window, 1 + below(4), any_number(), any_number(), 0); break;
     case 3:
     case 4:
-        tti_key(window, below(2), below(5), below(3) ? keys[below(14)] : 32 + below(100),
-                below(3) ? 0 : below(8), 0);
+        tti_key(window, below(3), below(5), below(3) ? keys[below(14)] : 32 + below(100),
+                below(3) ? 0 : below(8), typed[below(8)], 0);
         break;
     default:
         if (below(20) == 0)
@@ -199,6 +217,9 @@ int main(int count, char **arguments)
                 check(tt_close(event.window));
         }
         check(result);
+        if (below(8) == 0)
+            if (!is_drawn_completely())
+                exit(4);
         /* Many windows cost much time and find little. All of them, not only
          * those whose handles we still know. */
         if (below(150) == 0)

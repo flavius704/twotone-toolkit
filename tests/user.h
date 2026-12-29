@@ -35,10 +35,27 @@ static int pressed(void)
 
 static int place_of(int window) { return tti_window_find(window); }
 
+/* What the key types, in UTF-8. */
+static const char *typed_text(int symbol)
+{
+    static char text[5];
+    int count = symbol < 0x80 ? 1 : symbol < 0x800 ? 2 : symbol < 0x10000 ? 3 : 4;
+
+    memset(text, 0, sizeof text);
+    if (symbol < ' ' || symbol >= 0x110000)
+        return text;
+    text[0] = (char)symbol;
+    for (int i = count - 1; i > 0; i--, symbol >>= 6)
+        text[i] = (char)(0x80 | (symbol & 0x3F));
+    if (count > 1)
+        text[0] = (char)((0xF00 >> count & 0xFF) | symbol);
+    return text;
+}
+
 static void key(int window, int symbol, int modifiers)
 {
-    tti_key(place_of(window), 1, 50, symbol, modifiers, 0);
-    tti_key(place_of(window), 0, 50, symbol, modifiers, 0);
+    tti_key(place_of(window), 1, 50, symbol, modifiers, typed_text(symbol), 0);
+    tti_key(place_of(window), 0, 50, symbol, modifiers, "", 0);
 }
 
 static void point(int what, int item)

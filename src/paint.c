@@ -100,12 +100,12 @@ static int label_step(const tti_font *font, int centred)
     return font->height + (centred ? 0 : TTI_LABEL_LINE_GAP);
 }
 
-/* Of the widest line, if none may be wider than this. */
+/* Of the widest line, if only those with a single long word may be wider than this. */
 int tti_label_width(const tti_font *font, const char *text, int most)
 {
     int widest = 0;
 
-    while (text != NULL && widest < most) {
+    while (text != NULL && widest < TTI_LABEL_WIDTH_MOST) {
         int bytes;
         const char *line = text;
         int width;
@@ -113,7 +113,7 @@ int tti_label_width(const tti_font *font, const char *text, int most)
         width = tti_part_width(font, line, bytes);
         widest = width > widest ? width : widest;
     }
-    return widest > most ? most : widest;
+    return widest > TTI_LABEL_WIDTH_MOST ? TTI_LABEL_WIDTH_MOST : widest;
 }
 
 static int label_padding(int centred) { return centred ? TTI_ABOUT_PADDING : TTI_LABEL_PADDING; }
@@ -130,6 +130,17 @@ int tti_label_height(const tti_font *font, const char *text, int width, int cent
     return height;
 }
 
+static void draw_cut(tti_picture *picture, const tti_font *font, int x, int y, const char *text,
+                     int room)
+{
+    int dots = tti_letter_width(font, 0x2026);
+    int bytes = room > dots ? tti_fitting_bytes(font, text, room - dots) : 0;
+
+    tti_text_part(picture, font, x, y, text, bytes, TTI_INK);
+    tti_text(picture, font, x + tti_drawn_width(font, text, bytes, picture->scale), y,
+             "\xE2\x80\xA6", TTI_INK);
+}
+
 void tti_paint_label(tti_picture *picture, tti_rect rect, const tti_font *font,
                      const char *text, int centred)
 {
@@ -144,9 +155,17 @@ void tti_paint_label(tti_picture *picture, tti_rect rect, const tti_font *font,
         const char *line = text;
         int x = rect.x;
         text = tti_line(font, text, rect.width, &bytes);
-        if (centred)
-            x += (rect.width - tti_part_width(font, line, bytes)) / 2;
-        tti_text_part(picture, font, x, y, line, bytes, TTI_INK);
+        while (bytes > 0 && line[bytes - 1] == ' ')
+            bytes--;
+        if (tti_part_width(font, line, bytes) > rect.width) {
+            /* One word, too long even for its own line. Half a number without a sign
+             * would look like another number. */
+            draw_cut(picture, font, x, y, line, rect.width);
+        } else {
+            if (centred)
+                x += (rect.width - tti_part_width(font, line, bytes)) / 2;
+            tti_text_part(picture, font, x, y, line, bytes, TTI_INK);
+        }
         y += label_step(font, centred);
     }
     picture->clip = before;

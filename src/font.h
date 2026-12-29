@@ -46,6 +46,9 @@ int tti_text_length(const char *text);
 /* In logical units, and never more than TTI_TEXT_WIDTH_MOST: longer text is cut
  * anyway. */
 enum { TTI_TEXT_WIDTH_MOST = 32767 };
+/* An accent that belongs to the letter before it, such as U+030C. File names often have
+ * them. If the font has the accent, it takes no room of its own. */
+int tti_is_mark(int32_t code);
 int tti_letter_width(const tti_font *font, int32_t code);
 int tti_text_width(const tti_font *font, const char *text);
 /* How many bytes from the beginning fit into this room. */

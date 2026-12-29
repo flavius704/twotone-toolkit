@@ -71,9 +71,19 @@ int tti_text_length(const char *text)
     return length;
 }
 
+int tti_is_mark(int32_t code)
+{
+    return code >= 0x300 &&
+           (code <= 0x36F || (code >= 0x483 && code <= 0x489) ||
+            (code >= 0x1AB0 && code <= 0x1AFF) || (code >= 0x1DC0 && code <= 0x1DFF) ||
+            (code >= 0x20D0 && code <= 0x20FF) || (code >= 0xFE20 && code <= 0xFE2F));
+}
+
 int tti_letter_width(const tti_font *font, int32_t code)
 {
-    return font->outlines == NULL ? font->width : tti_system_letter_width(font, code);
+    if (font->outlines != NULL)
+        return tti_system_letter_width(font, code);
+    return tti_is_mark(code) && tti_font_letter(font, code) != NULL ? 0 : font->width;
 }
 
 int tti_fitting_bytes(const tti_font *font, const char *text, int room)
@@ -108,7 +118,7 @@ int tti_drawn_width(const tti_font *font, const char *text, int bytes, int scale
 
     while (pixels < TTI_TEXT_WIDTH_MOST && text < end) {
         int32_t code = tti_next_character(&text);
-        pixels += font->outlines == NULL ? font->width * scale
+        pixels += font->outlines == NULL ? tti_letter_width(font, code) * scale
                                          : tti_system_letter(font, code, scale)->advance;
     }
     return (pixels + scale - 1) / scale;

@@ -105,8 +105,8 @@ for number in (signal.SIGTERM, signal.SIGHUP):
 
 
 class User:
-    def __init__(self):
-        self.process = start([INJECT], stdin=subprocess.PIPE)
+    def __init__(self, **keyboard):
+        self.process = start([INJECT], stdin=subprocess.PIPE, env=dict(os.environ, **keyboard))
         assert self.process.stdout.readline() == "ok\n"
 
     def do(self, *lines):

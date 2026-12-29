@@ -1,5 +1,6 @@
 /* The public functions for items, and the About box. */
 #include "event.h"
+#include "field.h"
 #include "input.h"
 #include "item.h"
 #include "layout.h"
@@ -158,6 +159,64 @@ static int add_with_range(int kind, int parent)
 int tt_slider(int parent) { return add_with_range(TTI_SLIDER, find_parent(parent)); }
 int tt_progress(int parent) { return add_with_range(TTI_PROGRESS, find_parent(parent)); }
 
+/* text is NULL if the program gives none. */
+static int add_field(int kind, int parent, const char *text)
+{
+    tti_field *field;
+    int item;
+
+    if (parent < 0)
+        return parent;
+    if (!tti_text_acceptable(text, kind == TTI_AREA ? TTI_AREA_MOST : TTI_FIELD_MOST))
+        return TT_ERROR_VALUE;
+    field = tti_field_new(kind);
+    if (field == NULL)
+        return TT_ERROR_MEMORY;
+    item = add(kind, parent, "");
+    if (item < 0) {
+        tti_field_free(field);
+        return item;
+    }
+    tti_items[item].field = field;
+    tti_items[item].has_bar = kind == TTI_AREA;
+    return tti_field_set(item, text) == 0 ? item : TT_ERROR_MEMORY;
+}
+
+int tt_field(int parent, const char *text)
+{
+    return handle_or_error(add_field(TTI_FIELD, find_parent(parent), text));
+}
+
+int tt_password(int parent)
+{
+    int item = add_field(TTI_FIELD, find_parent(parent), "");
+
+    if (item >= 0)
+        tti_items[item].field->editor.secret = 1;
+    return handle_or_error(item);
+}
+
+int tt_area(int parent, const char *text)
+{
+    return handle_or_error(add_field(TTI_AREA, find_parent(parent), text));
+}
+
+int tt_number(int parent, int places)
+{
+    int place = find_parent(parent);
+    int item;
+
+    if (place >= 0 && (places < 0 || places > TTI_PLACES_MOST))
+        return TT_ERROR_VALUE;
+    item = add_field(TTI_NUMBER, place, "");
+    if (item < 0)
+        return item;
+    tti_items[item].field->places = places;
+    tti_items[item].most = 100;
+    tti_items[item].step = 1;
+    return tti_field_set_number(item, 0) == 0 ? tti_item_handle(item) : TT_ERROR_MEMORY;
+}
+
 /* Something that holds other items. */
 static int add_holder(int kind, int parent, const char *text)
 {
@@ -269,6 +328,7 @@ static int has_text(int kind)
     case TTI_OPTIONS:
     case TTI_DROPDOWN:
     case TTI_SLIDER:
+    case TTI_NUMBER:
     case TTI_PROGRESS: return 0;
     default: return 1;
     }
@@ -286,9 +346,14 @@ int tt_set_text(int handle, const char *text)
     it = &tti_items[item];
     if (!has_text(it->kind) || is_ours(item))
         return TT_ERROR_HANDLE;
-    most = it->kind == TTI_WINDOW ? TTI_TITLE_MOST : TTI_TEXT_MOST;
+    most = it->kind == TTI_WINDOW  ? TTI_TITLE_MOST
+           : it->kind == TTI_FIELD ? TTI_FIELD_MOST
+           : it->kind == TTI_AREA  ? TTI_AREA_MOST
+                                   : TTI_TEXT_MOST;
     if (!tti_text_acceptable(text, most))
         return TT_ERROR_VALUE;
+    if (it->field != NULL)
+        return tti_field_set(item, text);
     if (strcmp(it->text, text) == 0)
         return 0;
     copy = tti_text_copy(text);
@@ -311,6 +376,83 @@ int tt_set_text(int handle, const char *text)
     return 0;
 }
 
+int tt_text(int handle, char *buffer, int size)
+{
+    int item = find(handle);
+    const char *text;
+    int length;
+    int kept;
+
+    if (item < 0)
+        return item;
+    if ((!has_text(tti_items[item].kind) && tti_items[item].field == NULL) || is_ours(item))
+        return TT_ERROR_HANDLE;
+    if (size < 0 || (buffer == NULL && size > 0))
+        return TT_ERROR_VALUE;
+    text = tti_items[item].field != NULL ? tti_editor_text(&tti_items[item].field->editor)
+                                         : tti_items[item].text;
+    length = (int)strlen(text);
+    if (size == 0)
+        return length;
+    kept = length < size ? length : size - 1;
+    while (kept < length && kept > 0 && (text[kept] & 0xC0) == 0x80)
+        kept--; /* no half letters */
+    memcpy(buffer, text, (size_t)kept);
+    buffer[kept] = '\0';
+    return length;
+}
+
+static int find_field(int handle)
+{
+    int item = find(handle);
+
+    return item >= 0 && tti_items[item].field == NULL ? TT_ERROR_HANDLE : item;
+}
+
+int tt_set_read_only(int handle, int read_only)
+{
+    int item = find_field(handle);
+
+    if (item < 0)
+        return item;
+    tti_items[item].field->read_only = read_only != 0;
+    tti_input_changed(item);
+    return 0;
+}
+
+int tt_set_valid(int handle, int valid)
+{
+    int item = find_field(handle);
+
+    if (item < 0)
+        return item;
+    if (tti_items[item].kind != TTI_FIELD)
+        return TT_ERROR_HANDLE; /* a number knows it by itself */
+    tti_items[item].field->wrong = !valid;
+    tti_input_changed(item);
+    return 0;
+}
+
+int tt_set_hint(int handle, const char *hint)
+{
+    int item = find_field(handle);
+    char *copy;
+
+    if (item < 0)
+        return item;
+    if (tti_items[item].kind != TTI_FIELD)
+        return TT_ERROR_HANDLE;
+    if (!tti_text_acceptable(hint, TTI_TEXT_MOST))
+        return TT_ERROR_VALUE;
+    copy = tti_text_copy(hint);
+    if (copy == NULL)
+        return TT_ERROR_MEMORY;
+    free(tti_items[item].text);
+    tti_items[item].text = copy;
+    tti_input_changed(item);
+    return 0;
+}
+
 /* The place of a button, checkbox or menu item, or an error. */
 static int find_pressable(int handle)
 {
@@ -330,7 +472,8 @@ int tt_set_enabled(int handle, int enabled)
     int item = find(handle);
     int kind = item < 0 ? 0 : tti_items[item].kind;
 
-    if (kind != TTI_PAGE && kind != TTI_OPTIONS && kind != TTI_DROPDOWN && kind != TTI_SLIDER)
+    if (kind != TTI_PAGE && kind != TTI_OPTIONS && kind != TTI_DROPDOWN && kind != TTI_SLIDER &&
+        kind != TTI_FIELD && kind != TTI_NUMBER && kind != TTI_AREA)
         item = find_pressable(handle);
     if (item < 0)
         return item;
@@ -341,6 +484,17 @@ int tt_set_enabled(int handle, int enabled)
         tti_input_disabled(item);
     tti_input_changed(kind == TTI_PAGE ? tti_items[item].parent : item);
     return 0;
+}
+
+int tt_set_focus(int handle)
+{
+    int item = find(handle);
+
+    if (item < 0)
+        return item;
+    if (is_ours(item))
+        return TT_ERROR_HANDLE;
+    return tti_input_focus(item) ? 0 : TT_ERROR_VALUE;
 }
 
 /* ---- Entries ---- */
@@ -420,6 +574,7 @@ static int value_range(const tti_item *item, int *least, int *most)
         *most = item->entries->count - 1;
         return 1;
     case TTI_SLIDER:
+    case TTI_NUMBER:
         *least = item->least;
         *most = item->most;
         return 1;
@@ -447,6 +602,8 @@ int tt_set_value(int handle, int value)
         tti_input_open_page(item, value);
         return 0;
     }
+    if (tti_items[item].kind == TTI_NUMBER)
+        return tti_field_set_number(item, value);
     if (tti_items[item].kind == TTI_PROGRESS && value < 0)
         tti_items[item].block = (tti_items[item].block + 1) % 1000000;
     else if (tti_items[item].value == value)
@@ -479,7 +636,7 @@ int tt_set_range(int handle, int least, int most, int step)
     if (item < 0)
         return item;
     it = &tti_items[item];
-    if (it->kind != TTI_SLIDER && it->kind != TTI_PROGRESS)
+    if (it->kind != TTI_SLIDER && it->kind != TTI_PROGRESS && it->kind != TTI_NUMBER)
         return TT_ERROR_HANDLE;
     if (least > most || step < 1 || (it->kind == TTI_PROGRESS && least != 0))
         return TT_ERROR_VALUE;
@@ -488,10 +645,10 @@ int tt_set_range(int handle, int least, int most, int step)
     it->step = step;
     if (it->value > most)
         it->value = most;
-    if (it->value < least && it->kind == TTI_SLIDER)
+    if (it->value < least && it->kind != TTI_PROGRESS)
         it->value = least;
     tti_input_changed(item);
-    return 0;
+    return it->kind == TTI_NUMBER ? tti_field_set_number(item, it->value) : 0;
 }
 
 int tt_set_stop(int handle, int stop)

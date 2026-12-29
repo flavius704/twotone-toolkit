@@ -31,6 +31,9 @@ set(sources
     src/input.c
     src/item.c
     src/entries.c
+    src/editor.c
+    src/field.c
+    src/clipboard.c
     src/layout.c
     src/menu.c
     src/toolkit.c
@@ -40,7 +43,8 @@ set(sources
     src/picture.c
     src/system_font.c
     src/paint.c
-    src/paint_choices.c)
+    src/paint_choices.c
+    src/paint_text.c)
 set(definitions _POSIX_C_SOURCE=200809L)
 set(private_packages "")
 
@@ -80,7 +84,9 @@ if(TWOTONE_WAYLAND)
     wayland_protocol(xdg-shell ${protocols}/stable/xdg-shell/xdg-shell.xml)
     wayland_protocol(xdg-decoration
         ${protocols}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml)
-    list(APPEND sources ${xdg-shell_files} ${xdg-decoration_files})
+    wayland_protocol(primary-selection
+        ${protocols}/unstable/primary-selection/primary-selection-unstable-v1.xml)
+    list(APPEND sources ${xdg-shell_files} ${xdg-decoration_files} ${primary-selection_files})
     list(APPEND definitions TWOTONE_WAYLAND)
     list(APPEND libraries PkgConfig::WAYLAND)
     list(APPEND private_packages wayland-client xkbcommon)

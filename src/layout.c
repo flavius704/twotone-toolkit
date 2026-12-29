@@ -1,4 +1,5 @@
 #include "layout.h"
+#include "field.h"
 #include "input.h"
 #include "look.h"
 #include "paint.h"
@@ -10,7 +11,7 @@
 
 /* Three times SIZE_MOST still fits in a picture. The contents of a scrolled area
  * can be higher than any window. */
-enum { SIZE_MOST = 10000, ROOM_MOST = TTI_PICTURE_SIDE_MOST };
+enum { SIZE_MOST = 10000, ROOM_MOST = TTI_FAR };
 
 /* Everything is worked out across first and then down, by the same functions:
  * only when a label has its width, it is known how many lines it needs. */
@@ -28,9 +29,9 @@ static int text_width(const tti_font *font, const char *text)
     return limited(tti_text_width(font, text));
 }
 
-/* Fills the grid row by row, in the order the items were made. A window or a
- * panel is a grid with one column. An item that
- * reaches over several rows leaves no room below itself. */
+/* Fills the grid row by row, in the order the items were made. A window or a panel is a
+ * grid with one column. An item that reaches over several rows leaves no room below
+ * itself. */
 static void fill_grid(int grid)
 {
     int columns = tti_items[grid].columns;
@@ -88,6 +89,7 @@ static int stretches(int index)
     switch (tti_items[index].kind) {
     case TTI_PANEL:
     case TTI_SCROLL:
+    case TTI_AREA:
     case TTI_PAGES: return 1;
     case TTI_GRID:
         for (int i = tti_items[index].first; i >= 0; i = tti_items[i].next)
@@ -313,6 +315,14 @@ static int need_leaf(const tti_item *item, int axis)
                                2 * TTI_BORDER));
     case TTI_SLIDER: return axis == DOWN ? TTI_FIELD_HEIGHT : TTI_SLIDER_WIDTH;
     case TTI_PROGRESS: return axis == DOWN ? TTI_PROGRESS_HEIGHT : TTI_SLIDER_WIDTH;
+    case TTI_FIELD: return axis == DOWN ? TTI_FIELD_HEIGHT : TTI_FIELD_WIDTH;
+    case TTI_NUMBER:
+        return axis == DOWN ? TTI_FIELD_HEIGHT
+                            : TTI_NUMBER_WIDTH + 2 * (TTI_SMALL_BUTTON + TTI_SMALL_GAP);
+    case TTI_AREA:
+        return axis == DOWN ? TTI_AREA_LINES_LEAST * TTI_AREA_LINE + 2 * TTI_AREA_ABOVE +
+                                  2 * TTI_BORDER
+                            : TTI_FIELD_WIDTH + TTI_SCROLL_WIDTH;
     case TTI_LABEL:
         if (axis == DOWN)
             return limited(tti_label_height(item->font, item->text, item->rect.width,
@@ -405,7 +415,8 @@ static void put(int index, int axis, int start, int length);
 static int has_one_height(int kind)
 {
     return kind == TTI_CHECK || kind == TTI_OPTIONS || kind == TTI_DROPDOWN ||
-           kind == TTI_SLIDER || kind == TTI_PROGRESS;
+           kind == TTI_SLIDER || kind == TTI_PROGRESS || kind == TTI_FIELD ||
+           kind == TTI_NUMBER;
 }
 
 static void put_inside(int index, int axis, int start, int length)
@@ -486,6 +497,8 @@ static void put(int index, int axis, int start, int length)
         put_scroll(index, start, length);
     else if (tti_item_holds_items(item->kind))
         put_inside(index, axis, start, length);
+    else if (item->field != NULL && axis == DOWN)
+        tti_field_fit(index);
 }
 
 /* The part of the window where an item can be seen. */
@@ -523,11 +536,21 @@ tti_rect tti_layout_inside(const tti_item *item)
 
 tti_rect tti_layout_scroll_bar(const tti_item *item)
 {
-    tti_rect rect = item->kind == TTI_DROPDOWN ? tti_layout_popup(item) : tti_layout_inside(item);
+    tti_rect rect = item->kind == TTI_DROPDOWN ? tti_layout_popup(item)
+                    : item->kind == TTI_AREA   ? tti_layout_area(item)
+                                               : tti_layout_inside(item);
 
     rect.x += rect.width;
     rect.width = item->has_bar ? TTI_SCROLL_WIDTH : 0;
     return rect;
+}
+
+tti_rect tti_layout_area(const tti_item *item)
+{
+    tti_rect rect = tti_rect_grown(item->rect, -TTI_BORDER);
+
+    rect.width -= TTI_SCROLL_WIDTH;
+    return tti_rect_sane(rect);
 }
 
 tti_rect tti_layout_popup(const tti_item *list)

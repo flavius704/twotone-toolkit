@@ -68,6 +68,11 @@ drawn, everything is sent, and nothing is left in memory. Nothing is left half
 done either, so the program may wait with `poll`, `epoll`, `kqueue` or anything
 else, for level or for edge.
 
+There is one exception, on Wayland only: while a copied text of more than about 64 KB
+goes to another program, and all our windows are hidden, nothing wakes the loop.
+`tt_wait()` with a time limit looks after it by itself. In another loop, the rest of
+the text goes on when a window is seen again or anything else happens.
+
 If the server is slow to take what is sent, `tt_wait()` waits until it does,
 even with a timeout of 0. The program never has to wait for "can be written".
 

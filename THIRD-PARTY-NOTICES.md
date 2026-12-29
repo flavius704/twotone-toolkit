@@ -27,8 +27,8 @@ Everything in this repository or in our binaries that somebody else made.
 
 ## Wayland protocol descriptions
 
-Four descriptions of protocols, in XML. `wayland-scanner` turns them into C code
-while building. All four have the same licence (MIT), printed below.
+Five descriptions of protocols, in XML. `wayland-scanner` turns them into C code
+while building. All five have the same licence (MIT), printed below.
 
 **In our binaries, when `TWOTONE_WAYLAND` is on.** The XML files are not in this
 repository; they come from the `wayland-protocols` package of the system,
@@ -47,6 +47,10 @@ https://gitlab.freedesktop.org/wayland/wayland-protocols
 
   > Copyright © 2018 Simon Ser
 
+- `primary-selection-unstable-v1.xml`: what the middle button puts in.
+
+  > Copyright © 2015, 2016 Red Hat
+
 **In the repository, for tests only.** Not in the library.
 
 - `tests/protocols/virtual-keyboard-unstable-v1.xml`, unchanged, from wlroots,
@@ -62,7 +66,7 @@ https://gitlab.freedesktop.org/wayland/wayland-protocols
 
   > Copyright © 2019 Josef Gajdusek
 
-The licence of all four:
+The licence of all five:
 
 > Permission is hereby granted, free of charge, to any person obtaining a
 > copy of this software and associated documentation files (the "Software"),

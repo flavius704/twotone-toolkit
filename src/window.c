@@ -1,5 +1,6 @@
 #include "window.h"
 #include "event.h"
+#include "field.h"
 #include "input.h"
 #include "item.h"
 #include "layout.h"
@@ -16,6 +17,7 @@ tti_window tti_windows[TTI_WINDOWS_MOST];
 static const tti_rect nothing = {0, 0, 0, 0};
 
 static int greater(int a, int b) { return a > b ? a : b; }
+static int lesser(int a, int b) { return a < b ? a : b; }
 static int is_empty(tti_rect rect) { return rect.width <= 0 || rect.height <= 0; }
 
 int tti_window_add(int kind, int owner)
@@ -75,6 +77,8 @@ static int arrange(int window)
         add_frame(w, &width, &height);
         if (error == 0)
             error = tti_layout_place(w->item, inside);
+        width = lesser(width, TTI_PICTURE_SIDE_MOST);
+        height = lesser(height, TTI_PICTURE_SIDE_MOST);
     }
     if (width != w->least_width || height != w->least_height) {
         w->least_width = width;
@@ -87,6 +91,15 @@ static int arrange(int window)
 }
 
 void tti_window_arrange(int window) { tti_windows[window].arrange = 1; }
+
+void tti_window_settle(int window)
+{
+    tti_window *w = &tti_windows[window];
+
+    /* If there is no memory, the next round tries again, and says so. */
+    if (w->arrange && w->picture.bits != NULL && arrange(window) != 0)
+        w->arrange = 1;
+}
 
 char tti_application[TTI_APPLICATION_MOST + 1];
 
@@ -114,9 +127,10 @@ static int first_size(int window)
 
     if (width == 0)
         error = tti_layout_need(w->item, 0, 1, &width, &height);
-    w->first_width = greater(width, w->least_width);
+    w->first_width = lesser(greater(width, w->least_width), TTI_PICTURE_SIDE_MOST);
     if (error == 0)
         error = tti_layout_need(w->item, w->first_width, 0, &unused, &w->least_height);
+    w->least_height = lesser(w->least_height, TTI_PICTURE_SIDE_MOST);
     w->first_height = greater(item->wish_height, w->least_height);
     return error;
 }
@@ -149,6 +163,8 @@ int tti_window_open(int window, tti_rect anchor)
     error = tti_server->open(window, &opening);
     if (error != 0)
         w->open = 0;
+    else
+        tti_input_opened(window);
     return error;
 }
 
@@ -252,14 +268,19 @@ static void draw_pages(tti_picture *picture, const tti_item *item, int state)
 static void draw_options(tti_picture *picture, const tti_item *item, int state)
 {
     for (int i = 0; i < item->entries->count; i++) {
+        tti_rect rect = tti_layout_option(item, i);
         int one = state & TTI_DISABLED;
+        /* There can be thousands in a scrolled area. */
+        if (is_empty(tti_rect_common(
+                tti_picture_pixels(picture, tti_rect_grown(rect, TTI_REACH)), picture->clip)))
+            continue;
         if (item->entries->table[i].disabled)
             one |= TTI_DISABLED;
         if (i == item->value)
             one |= TTI_CHOSEN;
         if (i == item->cursor)
             one |= state & TTI_FOCUSED;
-        tti_paint_option(picture, tti_layout_option(item, i), tti_entries_text(item->entries, i),
+        tti_paint_option(picture, rect, tti_entries_text(item->entries, i),
                          one);
     }
 }
@@ -291,6 +312,9 @@ static void draw_item(tti_picture *picture, const tti_item *item, int state)
         tti_paint_check(picture, item->rect, item->text,
                         state | (item->value ? TTI_CHOSEN : 0));
         break;
+    case TTI_FIELD:
+    case TTI_NUMBER:
+    case TTI_AREA: tti_field_draw(picture, (int)(item - tti_items), state); break;
     case TTI_OPTIONS: draw_options(picture, item, state); break;
     case TTI_DROPDOWN: draw_dropdown(picture, item, state); break;
     case TTI_SLIDER:
@@ -356,7 +380,9 @@ static void draw_items(tti_window *w)
         tti_rect seen = tti_rect_common(tti_rect_grown(it->rect, TTI_REACH), it->view);
         if (it->kind == TTI_MENU_ENTRY || is_empty(tti_rect_common(seen, w->changed)))
             continue;
-        w->picture.clip = tti_rect_common(clip, tti_picture_pixels(&w->picture, it->view));
+        /* In a window that is too small, some would paint beyond their own place, and
+         * nobody would clean up there. */
+        w->picture.clip = tti_rect_common(clip, tti_picture_pixels(&w->picture, seen));
         draw_item(&w->picture, it, tti_input_state(i));
     }
     w->picture.clip = clip;
@@ -407,6 +433,7 @@ static int update(int window)
         int error = arrange(window);
         if (error != 0)
             return error;
+        tti_menu_follow(window);
         if (w->kind == TTI_MENU && (w->least_width != width || w->least_height != height)) {
             tti_menu_open_again(); /* and is drawn in the next round */
             return 0;
@@ -429,6 +456,8 @@ static int update(int window)
         /* Labels may need another height in the new width. */
         if (w->kind != TTI_MENU && (error = arrange(window)) != 0)
             return error;
+        tti_input_resized(window);
+        tti_menu_follow(window);
     }
     if (w->picture.bits == NULL)
         return 0;

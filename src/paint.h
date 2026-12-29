@@ -10,7 +10,9 @@ enum {
     TTI_FOCUSED = 4,
     TTI_STOP = 8,
     TTI_OPEN = 16, /* a tab */
-    TTI_CHOSEN = 32 /* ticked; or the chosen row while the focus is elsewhere */
+    TTI_CHOSEN = 32, /* ticked; or the chosen row while the focus is elsewhere */
+    TTI_WRONG = 64,
+    TTI_READ_ONLY = 128
 };
 
 void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
@@ -59,6 +61,27 @@ tti_rect tti_slider_handle(tti_rect rect, tti_measure measure);
 int tti_slider_value(tti_rect rect, tti_measure measure, int x);
 /* step says where the block is if value is -1: then the end is not known. */
 void tti_paint_progress(tti_picture *picture, tti_rect rect, tti_measure measure, int step);
+
+/* One line of a text that can be edited. Places are bytes from its beginning. */
+typedef struct {
+    const char *text;
+    int length;
+    int from, to;  /* the selection */
+    int cursor;    /* or -1 */
+    int secret;    /* shows dots instead of letters */
+} tti_edited;
+/* The text begins at x; only what is in rect is drawn. */
+void tti_paint_edited(tti_picture *picture, tti_rect rect, int x, const tti_edited *line);
+int tti_edited_width(const char *text, int length, int secret);
+/* The place between two letters that is nearest to x. */
+int tti_edited_place(const char *text, int length, int secret, int x);
+
+enum { TTI_CUT_LEFT = 1, TTI_CUT_RIGHT = 2 }; /* the text goes on there */
+/* The frame of a field, and the marks. TTI_WRONG shows that the text is not valid. */
+void tti_paint_field(tti_picture *picture, tti_rect rect, int cut, int state);
+/* Where its text is. */
+tti_rect tti_field_room(tti_rect rect, int cut, int state);
+void tti_paint_small_button(tti_picture *picture, tti_rect rect, const char *text, int state);
 
 /* The frame that shows where the keyboard is, around everything but buttons. */
 void tti_paint_ring(tti_picture *picture, tti_rect rect);

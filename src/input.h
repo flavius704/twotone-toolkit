@@ -29,6 +29,16 @@ void tti_input_drag_bar(int item, int y);
 void tti_input_press(int item, int x, int y, int modifiers);
 /* The user gave an item another value: the program hears of it. */
 void tti_input_user_value(int item, int value);
+/* The user changed what is in an item. */
+void tti_input_tell_change(int item);
+/* Gives an item the keyboard. 0 if it cannot have it now. */
+int tti_input_focus(int item);
+/* The window has another size: what has the keyboard stays in sight. */
+void tti_input_resized(int window);
+/* The window can be seen, and the carrier knows it. */
+void tti_input_opened(int window);
+/* Does the keyboard go to this item? */
+int tti_input_has_focus(int item);
 /* The program disabled this item, or took its entries away: nobody holds it. */
 void tti_input_disabled(int item);
 

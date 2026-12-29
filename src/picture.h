@@ -21,6 +21,9 @@ typedef struct {
 } tti_picture;
 
 enum { TTI_PICTURE_SIDE_MOST = 32767 }; /* X cannot do more */
+/* Places and sizes in a window go up to here. A scrolled area can hold much more than a
+ * picture: 65,535 items of a usual height. Three times this, in pixels, fits an int. */
+enum { TTI_FAR = 4000000 };
 
 tti_rect tti_rect_common(tti_rect a, tti_rect b);
 tti_rect tti_rect_around(tti_rect a, tti_rect b);

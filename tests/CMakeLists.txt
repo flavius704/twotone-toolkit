@@ -16,6 +16,7 @@ endfunction()
 
 twotone_test(test_start)
 twotone_test(test_font)
+twotone_test(test_editor)
 twotone_test(test_picture)
 
 # Compares with the stored pictures. What it drew is left in the build
@@ -80,14 +81,17 @@ twotone_program(test_lost)
 twotone_program(test_items)
 twotone_program(test_structure)
 twotone_program(test_choices)
+twotone_program(test_text)
+twotone_program(test_together)
 twotone_program(random_program)
-foreach(name test_items test_structure test_choices random_program)
+foreach(name test_items test_structure test_choices test_text test_together random_program)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
 if(TWOTONE_TRUETYPE)
     target_compile_definitions(test_items PRIVATE TWOTONE_TRUETYPE)
 endif()
 twotone_program(window_program)
+twotone_program(text_program)
 
 if(TWOTONE_WAYLAND)
     set(servers wayland)
@@ -111,7 +115,8 @@ if(TWOTONE_X)
     target_link_libraries(measure PRIVATE PkgConfig::X11)
 endif()
 foreach(server ${servers})
-    foreach(name test_wait test_loop test_lost test_items test_structure test_choices)
+    foreach(name test_wait test_loop test_lost test_items test_structure test_choices test_text
+                 test_together)
         server_test(${name} ${server} $<TARGET_FILE:${name}>)
     endforeach()
     # A short taste. For a milestone it runs for an hour: tools/check-random.sh
@@ -122,6 +127,8 @@ if(TWOTONE_WAYLAND AND PYTHON3)
     foreach(server ${drivable})
         server_test(drive_window ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_window.py
             $<TARGET_FILE:window_program>)
+        server_test(drive_text ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_text.py
+            $<TARGET_FILE:text_program>)
         foreach(calculator ${calculators})
             foreach(situation idle menu)
                 server_test(lose_server_${situation}_${calculator} ${server} ${PYTHON3}

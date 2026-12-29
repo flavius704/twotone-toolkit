@@ -11,6 +11,7 @@ static struct {
     int question, yes, no, answer;   /* the dialog, and where its answer is shown */
     int coolant, cut, tool;          /* the page "Choices" */
     int speed, speed_text, progress, busy, more;
+    int measure;                     /* the page "Text" */
 } parts;
 
 static void structure_page(int page)
@@ -130,6 +131,81 @@ static void choices_page(int page)
     parts.more = tt_button(grid, "Go on");
 }
 
+static int named_field(int grid, const char *name, const char *text)
+{
+    int field;
+
+    name_beside(grid, name);
+    field = tt_field(grid, text);
+    tt_weight(field, 1, 0);
+    return field;
+}
+
+/* A field for something like 18,5: digits, and one comma or point among them. */
+static int is_measure(const char *text)
+{
+    int commas = 0;
+    int digits = 0;
+
+    for (; *text != '\0'; text++) {
+        if (*text == ',' || *text == '.')
+            commas++;
+        else if (*text >= '0' && *text <= '9')
+            digits++;
+        else
+            return 0;
+    }
+    return digits > 0 && commas <= 1;
+}
+
+static int check_measure(void)
+{
+    char text[100];
+
+    tt_text(parts.measure, text, sizeof text);
+    return tt_set_valid(parts.measure, is_measure(text));
+}
+
+static void text_page(int page)
+{
+    int grid = tt_grid(tt_panel(page, "Text field"), 4);
+    int item;
+
+    named_field(grid, "Normal", "\xC5\xA0onas, kair\xC4\x97");
+    named_field(grid, "Too long", "Virtuv\xC4\x97s fasadai, de\xC5\xA1in\xC4\x97 pus\xC4\x97, "
+                                  "antras variantas, su skyl\xC4\x97mis vyriams");
+    tt_set_enabled(named_field(grid, "Disabled", "\xC5\xA0onas, kair\xC4\x97"), 0);
+    tt_set_read_only(named_field(grid, "Read only", "\xC5\xA0onas, kair\xC4\x97"), 1);
+    name_beside(grid, "Password");
+    item = tt_password(grid);
+    tt_weight(item, 1, 0);
+    tt_set_text(item, "password");
+    parts.measure = named_field(grid, "Only a measure", "18,5,2");
+    tt_set_valid(parts.measure, 0);
+    tt_set_hint(named_field(grid, "Hint", ""), "(name of the job)");
+
+    grid = tt_grid(tt_panel(page, "Number field"), 4);
+    name_beside(grid, "Depth, mm");
+    item = tt_number(grid, 1);
+    tt_weight(item, 1, 0);
+    tt_set_range(item, 0, 500, 5);
+    tt_set_value(item, 195);
+    name_beside(grid, "Disabled");
+    item = tt_number(grid, 1);
+    tt_weight(item, 1, 0);
+    tt_set_range(item, 0, 500, 5);
+    tt_set_value(item, 195);
+    tt_set_enabled(item, 0);
+
+    grid = tt_panel(page, "Text area");
+    tt_weight(grid, 1, 1);
+    tt_area(grid, "Pirma frezuoti skyles, tada kont\xC5\xABr\xC4\x85.\n"
+                  "Plok\xC5\xA1t\xC4\x97 18 mm, perpjauti 1,5 mm giliau.\n"
+                  "Klausimai: Flavius\n\nSecond side tomorrow.\n\n"
+                  "A long line is broken at words, and it is broken again when the window gets "
+                  "another size. Nothing is added to the text for that.\n\nThe end.");
+}
+
 static int show_speed(void)
 {
     char text[20];
@@ -191,6 +267,7 @@ static int build(void)
     pages = tt_pages(parts.window);
     structure_page(tt_page(pages, "Structure"));
     choices_page(tt_page(pages, "Choices"));
+    text_page(tt_page(pages, "Text"));
     return tt_show(parts.window);
 }
 
@@ -245,6 +322,8 @@ static int run(void)
             result = press(event.item);
         if (event.type == TT_EVENT_CHANGE && event.item == parts.speed)
             result = show_speed();
+        if (event.type == TT_EVENT_CHANGE && event.item == parts.measure)
+            result = check_measure();
     }
     return result;
 }

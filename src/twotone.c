@@ -1,5 +1,6 @@
 /* Starting, stopping, and the text for each error. */
 #include "twotone.h"
+#include "clipboard.h"
 #include "event.h"
 #include "item.h"
 #include "system_font.h"
@@ -62,6 +63,7 @@ void tt_quit(void)
         if (tti_windows[i].kind != 0)
             tti_window_close(i);
     tti_items_forget_all();
+    tti_clipboard_stop();
     tti_system_fonts_forget();
     tti_server->disconnect();
     tti_server = NULL;
@@ -83,7 +85,7 @@ const char *tt_error_text(int error)
     case TT_ERROR_NOT_SUPPORTED: return "Not supported yet";
     case TT_ERROR_SYSTEM: return "The operating system refused a request";
     case TT_ERROR_STARTED: return "The toolkit is already started";
-    case TT_ERROR_FULL: return "Too many windows, items or descriptors";
+    case TT_ERROR_FULL: return "Too many windows, items, entries, fonts or descriptors";
     default: return "Unknown error";
     }
 }

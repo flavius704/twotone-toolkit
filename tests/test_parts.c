@@ -123,7 +123,7 @@ static void draw_choices(void)
 
     start(&picture, 800, 940, 1);
     tti_paint_ground(&picture, (tti_rect){0, 0, 800, 940});
-    heading(&picture, 116, "Choices");
+    heading(&picture, 144, "Choices");
     panel(&picture, 74, 259, "Checkbox and options");
     for (int row = 0; row < 4; row++)
         label(&picture, 32, 155 + 44 * row, 120, rows[row]);
@@ -200,6 +200,116 @@ static void draw_choices_details(int scale)
     tti_picture_free(&picture);
 }
 
+static void field(tti_picture *picture, tti_rect rect, const char *text, int cursor, int from,
+                  int to, int state)
+{
+    tti_edited line = {text, (int)strlen(text), from, to, cursor, 0};
+
+    tti_paint_field(picture, rect, 0, state);
+    tti_paint_edited(picture, tti_field_room(rect, 0, state), rect.x + 12, &line);
+}
+
+static void number(tti_picture *picture, int x, int state)
+{
+    tti_rect rect = {x, 448, 134, TTI_FIELD_HEIGHT};
+
+    field(picture, rect, "", -1, 0, 0, state);
+    tti_paint_text(picture, tti_field_room(rect, 0, 0), &tti_font_normal, "19,5", TTI_AT_RIGHT,
+                   TTI_INK);
+    tti_paint_small_button(picture, (tti_rect){x + 142, 448, 40, 40}, "-", state);
+    tti_paint_small_button(picture, (tti_rect){x + 190, 448, 40, 40}, "+", state);
+}
+
+static void draw_text(void)
+{
+    tti_rect room;
+    static const char *const left[] = {"Normal", "Typing", "Disabled", "Password", "Try it"};
+    static const char *const right[] = {"Selected", "Too long", "Read only", "Not valid", "Hint"};
+    static const char *const lines[] = {"Pirma frezuoti skyles, tada kont\xC5\xABr\xC4\x85.",
+                                        "Plok\xC5\xA1t\xC4\x97 18 mm, perpjauti 1,5 mm giliau.",
+                                        "Klausimai: Flavius", "", "Second side tomorrow."};
+    static const char name[] = "\xC5\xA0onas, kair\xC4\x97";
+    static const char kitchen[] = "virtuv\xC4\x97s fasadai, de\xC5\xA1in\xC4\x97";
+    tti_picture picture = {0};
+    tti_rect rect = {536, 172, 230, TTI_FIELD_HEIGHT};
+    tti_edited line = {kitchen, sizeof kitchen - 1, 0, 0, sizeof kitchen - 1, 0};
+
+    start(&picture, 800, 780, 1);
+    tti_paint_ground(&picture, (tti_rect){0, 0, 800, 780});
+    heading(&picture, 96, "Text");
+    panel(&picture, 74, 319, "Text field");
+    for (int i = 0; i < 5; i++) {
+        label(&picture, 32, 130 + 54 * i, 100, left[i]);
+        label(&picture, 407, 130 + 54 * i, 100, right[i]);
+    }
+    field(&picture, (tti_rect){160, 118, 230, 40}, name, -1, 0, 0, 0);
+    field(&picture, (tti_rect){536, 118, 230, 40}, name, -1, 0, 6, TTI_FOCUSED);
+    field(&picture, (tti_rect){160, 172, 230, 40}, "\xC5\xA0onas, kai", 11, 0, 0, TTI_FOCUSED);
+    tti_paint_field(&picture, rect, TTI_CUT_LEFT, TTI_FOCUSED);
+    room = tti_field_room(rect, TTI_CUT_LEFT, 0);
+    room.width += TTI_CARET; /* for the cursor after the last letter */
+    tti_paint_edited(&picture, room, 562, &line);
+    field(&picture, (tti_rect){160, 226, 230, 40}, name, -1, 0, 0, TTI_DISABLED);
+    field(&picture, (tti_rect){536, 226, 230, 40}, name, -1, 0, 0, TTI_READ_ONLY);
+    rect = (tti_rect){160, 280, 230, 40};
+    tti_paint_field(&picture, rect, 0, 0);
+    line = (tti_edited){"aciukaci", 8, 0, 0, -1, 1};
+    tti_paint_edited(&picture, tti_field_room(rect, 0, 0), 172, &line);
+    field(&picture, (tti_rect){536, 280, 230, 40}, "18,5,2", -1, 0, 0, TTI_WRONG);
+    field(&picture, (tti_rect){160, 334, 230, 40}, "A\xC4\x8Di\xC5\xAB", -1, 0, 0, 0);
+    field(&picture, (tti_rect){536, 334, 230, 40}, "(name of the job)", -1, 0, 0, 0);
+
+    panel(&picture, 404, 103, "Number field");
+    label(&picture, 32, 460, 100, "Depth, mm");
+    label(&picture, 407, 460, 100, "Disabled");
+    number(&picture, 160, 0);
+    number(&picture, 536, TTI_DISABLED);
+
+    panel(&picture, 518, 245, "Text area");
+    rect = (tti_rect){36, 566, 726, 175};
+    tti_paint_ring(&picture, rect);
+    tti_frame(&picture, rect, TTI_BORDER, TTI_INK);
+    for (int i = 0; i < 5; i++) {
+        line = (tti_edited){lines[i], (int)strlen(lines[i]), 0, 0, i == 2 ? 18 : -1, 0};
+        if (i == 1) {
+            line.from = 17;
+            line.to = line.length;
+        }
+        tti_paint_edited(&picture, (tti_rect){48, 576 + 24 * i, 670, 24}, 48, &line);
+    }
+    tti_paint_scroll_bar(&picture, (tti_rect){732, 568, 28, 171}, (tti_scrolled){0, 40, 110},
+                         TTI_NOWHERE);
+    compare("sheet-text", &picture);
+    tti_picture_free(&picture);
+}
+
+/* What the sheet above does not show, enlarged. */
+static void draw_text_details(int scale)
+{
+    static const char tabs[] = "G1\tX20\tY5";
+    static const char middle[] = "aFrom the middle of a long name";
+    tti_picture picture = {0};
+    tti_rect rect = {214, 10, 180, 40};
+    tti_edited line = {middle, sizeof middle - 1, 6, 9, 20, 0};
+
+    start(&picture, 410, 170, scale);
+    field(&picture, (tti_rect){14, 10, 180, 40}, tabs, -1, 0, 4, 0);
+    tti_paint_field(&picture, rect, TTI_CUT_LEFT | TTI_CUT_RIGHT, 0);
+    tti_paint_edited(&picture, tti_field_room(rect, TTI_CUT_LEFT | TTI_CUT_RIGHT, 0), 230, &line);
+    line = (tti_edited){"secret", 6, 1, 3, 3, 1};
+    rect = (tti_rect){14, 64, 180, 40};
+    tti_paint_field(&picture, rect, 0, TTI_FOCUSED);
+    tti_paint_edited(&picture, tti_field_room(rect, 0, 0), 26, &line);
+    field(&picture, (tti_rect){214, 64, 40, 40}, "1234", 4, 0, 0, TTI_WRONG); /* too small */
+    field(&picture, (tti_rect){274, 64, 120, 40}, "s\xCC\x8C \xE2\x86", 0, 0, 0, 0);
+    tti_paint_small_button(&picture, (tti_rect){14, 118, 40, 40}, "-", TTI_PRESSED);
+    tti_paint_small_button(&picture, (tti_rect){62, 118, 40, 40}, "+", TTI_FOCUSED);
+    field(&picture, (tti_rect){214, 118, 180, 40}, "Only to read", 4, 0, 4,
+          TTI_READ_ONLY | TTI_FOCUSED);
+    compare("text", &picture);
+    tti_picture_free(&picture);
+}
+
 int main(int count, char **arguments)
 {
     if (count != 3)
@@ -209,9 +319,11 @@ int main(int count, char **arguments)
     mkdir(output_directory, 0777);
     draw_structure();
     draw_choices();
+    draw_text();
     for (int scale = 1; scale <= 3; scale++) {
         draw_structure_details(scale);
         draw_choices_details(scale);
+        draw_text_details(scale);
     }
     return CHECK_RESULT();
 }

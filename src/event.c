@@ -204,6 +204,8 @@ static int time_left(const struct timespec *start, int timeout_ms)
 /* Sleeps until something can be read. 1, or 0 when the time is over. */
 static int sleep_until_readable(int timeout_ms)
 {
+    int patience = tti_server->patience == NULL ? -1 : tti_server->patience();
+    int is_shorter = patience >= 0 && (timeout_ms < 0 || patience < timeout_ms);
     struct pollfd waiting[FIRST_WATCHED + WATCHED_MOST];
     int count = FIRST_WATCHED + watched_count;
     int ready;
@@ -215,7 +217,7 @@ static int sleep_until_readable(int timeout_ms)
                         : i == WAKE ? wake_pipe[0]
                                     : watched[i - FIRST_WATCHED];
     }
-    ready = poll(waiting, (nfds_t)count, timeout_ms);
+    ready = poll(waiting, (nfds_t)count, is_shorter ? patience : timeout_ms);
     if (ready < 0)
         return errno == EINTR ? 1 : TT_ERROR_SYSTEM;
     if (waiting[WAKE].revents != 0)
@@ -228,7 +230,7 @@ static int sleep_until_readable(int timeout_ms)
             tt_unwatch(waiting[i].fd);
         add_simple(TT_EVENT_DESCRIPTOR, waiting[i].fd);
     }
-    return ready > 0;
+    return ready > 0 || is_shorter;
 }
 
 int tt_wait(tt_event *event, int timeout_ms)

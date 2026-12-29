@@ -318,10 +318,10 @@ static void check_focus(void)
     CHECK(has_frame(b[2])); /* 3 is skipped now */
 
     /* Space and Enter press at once, and it looks pressed until they are let go. */
-    tti_key(place_of(window), 1, 65, ' ', 0, 0);
+    tti_key(place_of(window), 1, 65, ' ', 0, "", 0);
     CHECK(pressed() == b[2]);
     CHECK((state(b[2]) & TTI_PRESSED) != 0);
-    tti_key(place_of(window), 0, 65, ' ', 0, 0);
+    tti_key(place_of(window), 0, 65, ' ', 0, "", 0);
     CHECK((state(b[2]) & TTI_PRESSED) == 0);
     CHECK(pressed() == 0);
     key(window, TT_KEY_ENTER, 0);
@@ -395,8 +395,8 @@ static void check_pointer(void)
 
     /* The window is closed while something is held, by pointer and by key. */
     point(TTI_PRESS, b);
-    tti_key(place, 1, 40, TT_KEY_TAB, 0, 0);
-    tti_key(place, 1, 41, ' ', 0, 0);
+    tti_key(place, 1, 40, TT_KEY_TAB, 0, "", 0);
+    tti_key(place, 1, 41, ' ', 0, "", 0);
     CHECK(tt_close(window) == 0);
     CHECK(pressed() == 0); /* its events are forgotten */
     window = tt_window("Pointer", 2);

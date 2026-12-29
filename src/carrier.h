@@ -49,6 +49,16 @@ typedef struct {
      * Never waits for an event. 0, or an error. */
     int (*receive)(void);
 
+    /* A text field has got the keyboard in this window, or lost it. */
+    void (*text_input)(int window, int on);
+    /* Tells the server that tti_clipboard_text() is there for everybody. */
+    int (*own)(int which);
+    /* Asks for the clipboard. The answer comes through tti_clipboard_part(). */
+    int (*ask)(int which, int window);
+    /* Milliseconds after which receive() has to be called although nothing came, or -1.
+     * NULL: never needed. */
+    int (*patience)(void);
+
     /* The user drags our own title bar, or an edge (TTI_LEFT + TTI_TOP...). */
     void (*drag)(int window, int edges);
 } tti_carrier;
@@ -95,8 +105,15 @@ void tti_wheel(int window, int x, int y, int down, uint32_t time);
 /* The left Alt key alone, which opens the menus. Not for programs. */
 enum { TTI_KEY_ALT = 0x110201 };
 
-/* code is the number of the key on the keyboard. Repeats are not reported. */
-void tti_key(int window, int down, int code, int key, int modifiers, uint32_t time);
+/* The middle button of a mouse. */
+void tti_middle(int window, int x, int y, uint32_t time);
+
+enum { TTI_KEY_UP, TTI_KEY_DOWN, TTI_KEY_AGAIN /* it is still held down */ };
+/* code is the number of the key on the keyboard. text is what the key types in a text,
+ * in UTF-8, or "". It can be a whole word if an input method is at work.
+ * Returns 1 if the key does something again and again while it is held. */
+int tti_key(int window, int what, int code, int key, int modifiers, const char *text,
+            uint32_t time);
 void tti_keyboard_left(int window);
 
 #endif

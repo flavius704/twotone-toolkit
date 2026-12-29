@@ -39,7 +39,7 @@ static tti_rect rect_between(int left, int top, int right, int bottom)
 
 tti_rect tti_rect_sane(tti_rect rect)
 {
-    int far = TTI_PICTURE_SIDE_MOST;
+    int far = TTI_FAR;
 
     rect.x = greater(-far, lesser(far, rect.x));
     rect.y = greater(-far, lesser(far, rect.y));
@@ -396,11 +396,12 @@ static void draw_bundled_text(tti_picture *picture, const tti_font *font, int x,
 
     while (x < right && text != end && (code = tti_next_character(&text)) != 0) {
         const unsigned char *letter = tti_font_letter(font, code);
-        if (letter != NULL)
-            draw_letter(picture, font, x, y, letter, colour);
-        else
+        int width = tti_letter_width(font, code);
+        if (letter == NULL)
             draw_missing(picture, font, x, y, colour);
-        x = sum(x, font->width);
+        else /* an accent goes onto the letter before it */
+            draw_letter(picture, font, sum(x, width - font->width), y, letter, colour);
+        x = sum(x, width);
     }
 }
 

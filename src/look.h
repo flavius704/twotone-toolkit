@@ -80,6 +80,20 @@ enum {
     TTI_ROW_HEIGHT = 36,      /* of a list */
     TTI_ROWS_MOST = 10,       /* ours: a longer drop-down list has a scroll bar */
 
+    TTI_FIELD_WIDTH = 160,    /* ours: the least */
+    TTI_NUMBER_WIDTH = 100,   /* ours: the least, without the buttons */
+    TTI_SMALL_BUTTON = 40,    /* beside a number, square */
+    TTI_SMALL_GAP = 8,
+    TTI_CARET = 2,            /* the text cursor */
+    TTI_SELECTION_HEIGHT = 20, /* also of the text cursor */
+    TTI_CUT_WIDTH = 13,       /* the black mark where text goes on */
+    TTI_CUT_GAP = 9,
+    TTI_SECRET_DOT = 12,
+    TTI_AREA_ABOVE = 8,       /* above the first line of a text area */
+    TTI_AREA_LINE = 24,
+    TTI_AREA_LINES_LEAST = 3, /* ours */
+    TTI_TAB_LETTERS = 4,      /* ours: how wide a tab is */
+
     TTI_SLIDER_HANDLE = 20,   /* its width */
     TTI_SLIDER_HANDLE_HEIGHT = 32,
     TTI_SLIDER_WIDTH = 160,   /* ours: the least */

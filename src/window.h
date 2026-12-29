@@ -51,6 +51,8 @@ void tti_window_changed_all(int window);
 /* Something changed that decides about sizes. The layout is worked out in the
  * next update, once, however many items were added. */
 void tti_window_arrange(int window);
+/* Does it now, if it has to be done. */
+void tti_window_settle(int window);
 
 /* The part inside our own title bar and frame, if there are any. */
 tti_rect tti_window_inside(const tti_window *window);

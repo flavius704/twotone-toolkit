@@ -14,7 +14,8 @@ enum { NOT_DOWN, DOWN_ON_TITLE, DOWN_IN_MENU };
 /* What is open. The title is the item it hangs from; -1 means none. */
 static struct {
     int window, title, selected, down;
-} menu = {-1, -1, -1, NOT_DOWN};
+    tti_rect place; /* of the title when it was opened */
+} menu = {-1, -1, -1, NOT_DOWN, {0, 0, 0, 0}};
 
 /* ---- The rows of what is open ----
  *
@@ -179,6 +180,7 @@ static void open_menu(int title, int down)
     menu.window = window;
     menu.title = title;
     menu.down = down;
+    menu.place = anchor;
     tti_input_changed(title);
     /* A menu hangs below the line of the bar, a list shares its line with the field. */
     anchor.height += is_dropdown ? -TTI_BORDER : TTI_BORDER;
@@ -211,10 +213,26 @@ void tti_menu_arrange(int title)
 void tti_menu_open_again(void)
 {
     int selected = menu.selected;
+    int offset = tti_items[menu.title].offset;
 
     open_menu(menu.title, menu.down);
-    if (menu.window >= 0)
-        select_row(selected);
+    if (menu.window < 0)
+        return;
+    select_row(selected);
+    if (is_list())
+        tti_input_scroll_to(menu.title, offset);
+}
+
+void tti_menu_follow(int window)
+{
+    tti_rect now;
+
+    if (menu.window < 0 || tti_items[menu.title].window != window)
+        return;
+    now = tti_items[menu.title].rect;
+    if (now.x != menu.place.x || now.y != menu.place.y || now.width != menu.place.width ||
+        now.height != menu.place.height)
+        tti_menu_open_again();
 }
 
 /* The menu beside the open one, round and round. */

@@ -35,9 +35,12 @@ enum {
     TT_EVENT_KEY = 3,        /* window, key, modifiers: a key that no item uses */
     TT_EVENT_WAKE = 4,       /* tt_wake() was called, once or several times */
     TT_EVENT_DESCRIPTOR = 5, /* fd: a watched descriptor has data. Read it */
-    TT_EVENT_CHANGE = 6      /* item: the user changed its value: read it with
-                              * tt_value(). Several changes may arrive as one event.
-                              * What the program does itself is not reported */
+    TT_EVENT_CHANGE = 6,     /* item: the user changed its value: read it with
+                              * tt_value() or tt_text(). Several changes may arrive as
+                              * one event. What the program does itself is not
+                              * reported */
+    TT_EVENT_ACTIVATE = 7    /* item: Enter was pressed in a field, and no button has
+                              * that key */
 };
 
 /* Keys are Unicode characters. Keys that are not characters have numbers above
@@ -76,7 +79,8 @@ typedef struct {
 
 /* The age says how many milliseconds ago the user did it, when tt_wait() returns
  * the event. It is -1 if that is not known: take that for old, not for new. Only
- * TT_EVENT_PRESS, TT_EVENT_CHANGE, TT_EVENT_KEY and TT_EVENT_CLOSE can have one.
+ * TT_EVENT_PRESS, TT_EVENT_CHANGE, TT_EVENT_ACTIVATE, TT_EVENT_KEY and
+ * TT_EVENT_CLOSE can have one.
  *
  * After a program was stuck, all the keys and clicks of that time arrive at once.
  * A program that moves a machine must not carry them out late. Throw away old
@@ -94,7 +98,7 @@ enum {
     TT_ERROR_NOT_SUPPORTED = -8, /* part of the interface, but not built yet */
     TT_ERROR_SYSTEM = -9,        /* the operating system refused something */
     TT_ERROR_STARTED = -10,      /* tt_init() was called twice */
-    TT_ERROR_FULL = -11          /* too many windows, items or descriptors */
+    TT_ERROR_FULL = -11          /* too many windows, items, entries, fonts or descriptors */
 };
 
 /* One thread makes all calls, except tt_wake(). */
@@ -140,7 +144,8 @@ TT_PUBLIC int tt_line(int parent);
 /* A frame with a title, or without one if it is "". Items in it stand below each
  * other. A window with nothing but panels shows dots between them. */
 TT_PUBLIC int tt_panel(int parent, const char *title);
-/* A panel that may be smaller than what is in it. Then it has a scroll bar. */
+/* A panel that may be lower than what is in it. Then it has a scroll bar. It scrolls only
+ * up and down: its width has to be enough. */
 TT_PUBLIC int tt_scroll(int parent, const char *title);
 /* Several pages with tabs, of which one is open. The parent of a page is what
  * tt_pages() returned. tt_value() says which one is open; 0 is the first. */
@@ -148,8 +153,8 @@ TT_PUBLIC int tt_pages(int parent);
 TT_PUBLIC int tt_page(int pages, const char *title);
 /* A box with a text beside it, that can be ticked: value 1 or 0. */
 TT_PUBLIC int tt_check(int parent, const char *text);
-/* Several options, of which the user can choose one: 1 to 64 columns. tt_add() adds
- * them. The value is the number of the chosen one, or -1 for none. */
+/* Several options, of which the user can choose one. They stand in 1 to 64 columns.
+ * tt_add() adds them. The value is the number of the chosen one, or -1 for none. */
 TT_PUBLIC int tt_options(int parent, int columns);
 /* The same, but only the chosen one is seen until the user opens the list. */
 TT_PUBLIC int tt_dropdown(int parent);
@@ -174,36 +179,76 @@ TT_PUBLIC int tt_span(int item, int columns, int rows);
  * only the rows count. An item over several cells gives its weight to the last. */
 TT_PUBLIC int tt_weight(int item, int columns, int rows);
 /* The least size, in logical units, if it should be larger than the item needs. Of
- * a window it is the size it opens with, and the user can make it smaller. Use
- * it for scrolled areas; a button knows its size better. 0: as needed. */
+ * a window it is the size it opens with, so it has no effect after tt_show(), and the
+ * user can make the window smaller. Use it for scrolled areas; a button knows its size better. 0: as needed. */
 TT_PUBLIC int tt_set_size(int item, int width, int height);
 /* Of a window, this is the title. */
 TT_PUBLIC int tt_set_text(int item, const char *text);
 
 /* Options and drop-down lists: adds an entry. Returns its number; the first one is
  * 0. An entry that is not enabled can be seen, but not chosen by the user. After
- * tt_clear() there are none, and none is chosen. */
+ * tt_clear() there are none, and none is chosen. There can be 1,000,000. */
 TT_PUBLIC int tt_add(int item, const char *text);
 TT_PUBLIC int tt_clear(int item);
 TT_PUBLIC int tt_set_entry_enabled(int item, int entry, int enabled);
 
-/* Sliders: the least and the greatest value, and what one key press adds. Progress
- * bars: the least is 0, and the step has no meaning. Without this call, it is 0 to
- * 100 in steps of 1. A value outside is moved to the nearest one inside. */
+/* Sliders and numbers: the least and the greatest value, and what one key press adds.
+ * Progress bars: the least is 0, and the step has no meaning. Without this call, it is
+ * 0 to 100 in steps of 1. A value outside is moved to the nearest one inside. */
 TT_PUBLIC int tt_set_range(int item, int least, int most, int step);
-/* The value of pages (the open one), checkboxes, options, drop-down lists, sliders and
- * progress bars. TT_ERROR_VALUE if the item cannot have it. When the user changes
- * it, TT_EVENT_CHANGE comes. A program that does not agree sets it back. */
+/* The value of pages (the open one), checkboxes, options, drop-down lists, sliders,
+ * numbers and progress bars. TT_ERROR_VALUE if the item cannot have it. When the user
+ * changes it, TT_EVENT_CHANGE comes. A program that does not agree sets it back. */
 TT_PUBLIC int tt_set_value(int item, int value);
 TT_PUBLIC int tt_value(int item, int *value);
 
+/* Text that the user writes. A field has one line and holds 10,000 bytes, an area has
+ * many and holds 1,000,000. What is longer is cut when the user pastes it. An area
+ * breaks lines at words, always has a scroll bar, and takes room like a scrolled area.
+ * text can be "".
+ *
+ * While one of them has the keyboard, letters go into it and not to the buttons that
+ * have them as keys. Function keys, Escape, and keys with TT_CTRL or TT_ALT still reach
+ * buttons, except those for editing: Ctrl with A, C, V, X, Y and Z, and with the keys
+ * that move the cursor. Enter does, too, except in an area. */
+TT_PUBLIC int tt_field(int parent, const char *text);
+TT_PUBLIC int tt_area(int parent, const char *text);
+/* A field that shows only dots. Nothing in it can be copied. When the text changes, the
+ * old one is overwritten in the memory. */
+TT_PUBLIC int tt_password(int parent);
+/* A number with a button on each side for one step down and up. places (0 to 9) is how
+ * many digits stand after the comma. All values are whole numbers of the last place:
+ * with 1 place, 195 is shown as 19,5, or as 19.5, as the user's language has it. For
+ * the limits, see tt_set_range(). What the user types counts when it is finished: with
+ * Enter, or when the user goes elsewhere. So the program never gets a 1 on the way to
+ * 195, and never a value outside of the limits. */
+TT_PUBLIC int tt_number(int parent, int places);
+/* Copies the text of a field, an area, or of anything else that has one. Returns how
+ * many bytes it has, without the 0 at its end. If size is not greater than that, only
+ * as many whole letters are copied as fit. With size 0, buffer can be NULL. */
+TT_PUBLIC int tt_text(int item, char *buffer, int size);
+/* The user can select and copy, but not change it. For fields, numbers and areas. */
+TT_PUBLIC int tt_set_read_only(int item, int read_only);
+/* Fields only: shows that the text is not acceptable. The program decides that. */
+TT_PUBLIC int tt_set_valid(int item, int valid);
+/* Fields only: this is shown while the field is empty. */
+TT_PUBLIC int tt_set_hint(int item, const char *hint);
+
 /* For everything that the user can press or change, and for pages. */
 TT_PUBLIC int tt_set_enabled(int item, int enabled);
-/* For buttons, checkboxes and menu items. */
-/* This key presses the item. An item can have up to 4 keys; a menu shows the
+/* The keyboard goes to this item, for instance to the first field of a dialog before it
+ * is shown. TT_ERROR_VALUE if it cannot have it: a label, a disabled button, or
+ * something on a page that is not open. */
+TT_PUBLIC int tt_set_focus(int item);
+/* For buttons, checkboxes and menu items: this key presses the item. An item can have up to 4 keys; a menu shows the
  * first. Upper and lower case of a Latin letter are the same key. Shift only
  * counts for letters together with TT_CTRL or TT_ALT, and for keys that are not
- * characters. Key 0 takes all keys away. */
+ * characters. Key 0 takes all keys away.
+ *
+ * A key does nothing to an item that the user cannot reach: disabled, on a page that is
+ * not open, or behind a dialog. Then the program gets TT_EVENT_KEY instead. So a stop
+ * button with a key belongs outside of all pages. In a dialog, Enter presses the button
+ * that has the frame, and only otherwise the one that has Enter as its key. */
 TT_PUBLIC int tt_set_key(int item, int key, int modifiers);
 /* For buttons only. A stop button is black at rest, so that it is found at once.
  * It is not an emergency stop: that is a switch on the machine, which cuts the

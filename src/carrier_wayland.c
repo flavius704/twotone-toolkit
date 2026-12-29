@@ -5,14 +5,17 @@
  * surface unit is `density` pixels, one logical unit is `scale` pixels. The two
  * are the same unless TT_SCALE says otherwise. */
 #include "carrier.h"
+#include "clipboard.h"
 #include "twotone.h"
 
+#include "primary-selection-client.h"
 #include "xdg-decoration-client.h"
 #include "xdg-shell-client.h"
 
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,9 +25,11 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include <xkbcommon/xkbcommon-compose.h>
 #include <xkbcommon/xkbcommon.h>
 
-enum { OUTPUTS_MOST = 16, BUTTON_LEFT = 0x110 }; /* the number from the evdev protocol */
+enum { OUTPUTS_MOST = 16, /* the numbers from the evdev protocol */
+       BUTTON_LEFT = 0x110, BUTTON_MIDDLE = 0x112 };
 
 typedef struct {
     struct wl_buffer *buffer;
@@ -51,6 +56,7 @@ typedef struct {
     int sent_width, sent_height;     /* of the last picture sent, pixels */
     int fixed;                       /* maximised or tiled: the server decides the size */
     int configured;
+    int has_text; /* a text field has the keyboard */
     int density;
     unsigned outputs; /* a bit for each output that shows the window */
     wayland_buffer buffers[2];
@@ -103,6 +109,31 @@ static wayland_buffer cursor_buffer;
 static struct xkb_context *xkb;
 static struct xkb_keymap *keymap;
 static struct xkb_state *key_state;
+static struct xkb_compose_state *composing; /* dead keys and the compose key, or NULL */
+static int composing_tried;
+
+/* The server says once that a key went down. Repeating it is our work. */
+static struct {
+    int code; /* -1: none */
+    int key, modifiers;
+    char text[64];
+    int64_t next;        /* milliseconds */
+    int rate, delay;     /* what the user has chosen: times per second, milliseconds */
+} repeat = {.code = -1, .rate = 25, .delay = 600};
+
+/* There are no timers in the library. But while a key is held or a long text is on its
+ * way, the server can tell us at each new frame of the screen that it is time to go on. */
+static struct wl_callback *pulse;
+static int pulse_window;
+static void keep_pulse(void);
+
+static int64_t milliseconds(void)
+{
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
 
 static int greater(int a, int b) { return a > b ? a : b; }
 static int lesser(int a, int b) { return a < b ? a : b; }
@@ -341,10 +372,15 @@ static void pointer_button(void *data, struct wl_pointer *which, uint32_t serial
 
     (void)data;
     (void)which;
-    if (pointer_window < 0 || button != BUTTON_LEFT)
+    if (pointer_window < 0 || (button != BUTTON_LEFT && button != BUTTON_MIDDLE))
         return;
     if (pressed)
         note_press(serial);
+    if (button == BUTTON_MIDDLE) {
+        if (pressed)
+            tti_middle(pointer_window, pointer_x, pointer_y, time);
+        return;
+    }
     tti_pointer(pointer_window, pressed ? TTI_PRESS : TTI_RELEASE, pointer_x, pointer_y, time);
 }
 
@@ -578,6 +614,7 @@ static void keyboard_leave(void *data, struct wl_keyboard *which, uint32_t seria
     (void)surface;
     keyboard_window = -1;
     keyboard_lost = 1;
+    repeat.code = -1;
     if (window >= 0)
         tti_keyboard_left(window);
     /* The server did not do this for a menu that it does not know. And it must not
@@ -595,27 +632,111 @@ static int modifier(const char *name, int value)
     return xkb_state_mod_name_is_active(key_state, name, XKB_STATE_MODS_EFFECTIVE) > 0 ? value : 0;
 }
 
+/* Only when the first text field gets the keyboard. The table of a language is large. */
+static void open_composing(void)
+{
+    static const char *const names[] = {"LC_ALL", "LC_CTYPE", "LANG"};
+    const char *language = NULL;
+    struct xkb_compose_table *table;
+
+    composing_tried = 1;
+    for (int i = 0; i < 3 && (language == NULL || language[0] == '\0'); i++)
+        language = getenv(names[i]);
+    table = xkb_compose_table_new_from_locale(
+        xkb, language == NULL || language[0] == '\0' ? "C" : language,
+        XKB_COMPOSE_COMPILE_NO_FLAGS);
+    if (table != NULL)
+        composing = xkb_compose_state_new(table, XKB_COMPOSE_STATE_NO_FLAGS);
+    xkb_compose_table_unref(table);
+}
+
+static void wayland_text_input(int window, int on)
+{
+    windows[window].has_text = on;
+    if (on && !composing_tried)
+        open_composing();
+    if (composing != NULL)
+        xkb_compose_state_reset(composing); /* half a letter does not wait */
+}
+
+/* Puts together what several keys mean. Returns 0 if this one only began a letter. */
+static int compose(xkb_keysym_t *keysym, char *text, int size)
+{
+    enum xkb_compose_status status;
+
+    if (composing == NULL || !windows[keyboard_window].has_text ||
+        xkb_compose_state_feed(composing, *keysym) != XKB_COMPOSE_FEED_ACCEPTED)
+        return 1;
+    status = xkb_compose_state_get_status(composing);
+    if (status == XKB_COMPOSE_NOTHING)
+        return 1;
+    if (status == XKB_COMPOSE_COMPOSED) {
+        *keysym = xkb_compose_state_get_one_sym(composing);
+        xkb_compose_state_get_utf8(composing, text, (size_t)size);
+    }
+    if (status != XKB_COMPOSE_COMPOSING)
+        xkb_compose_state_reset(composing);
+    /* If the two keys make no letter, both are dropped, as X does it. */
+    return status == XKB_COMPOSE_COMPOSED;
+}
+
 static void keyboard_key(void *data, struct wl_keyboard *which, uint32_t serial, uint32_t time,
                          uint32_t code, uint32_t state)
 {
+    int is_down = state == WL_KEYBOARD_KEY_STATE_PRESSED;
     xkb_keysym_t keysym;
+    char text[sizeof repeat.text] = "";
     int modifiers;
     int key;
+    int repeats;
 
     (void)data;
     (void)which;
     if (keyboard_window < 0 || key_state == NULL)
         return;
-    if (state == WL_KEYBOARD_KEY_STATE_PRESSED)
+    if (is_down)
         note_press(serial);
     keysym = xkb_state_key_get_one_sym(key_state, code + 8); /* 8 is a rule of xkb */
+    if (is_down) {
+        xkb_state_key_get_utf8(key_state, code + 8, text, sizeof text);
+        if (!compose(&keysym, text, sizeof text))
+            return;
+    }
     modifiers = modifier(XKB_MOD_NAME_SHIFT, TT_SHIFT) + modifier(XKB_MOD_NAME_CTRL, TT_CTRL) +
                 modifier(XKB_MOD_NAME_ALT, TT_ALT);
     key = keysym == XKB_KEY_Alt_L ? TTI_KEY_ALT : tti_key_from_keysym(keysym);
     if (key == 0)
         key = (int)xkb_keysym_to_utf32(keysym);
-    tti_key(keyboard_window, state == WL_KEYBOARD_KEY_STATE_PRESSED, (int)(code & 0xFFFF), key,
-            modifiers, time);
+    repeats = tti_key(keyboard_window, is_down ? TTI_KEY_DOWN : TTI_KEY_UP, (int)(code & 0xFFFF),
+                      key, modifiers, text, time);
+    if (!is_down && (int)(code & 0xFFFF) == repeat.code)
+        repeat.code = -1;
+    if (!is_down)
+        return;
+    repeat.code = -1;
+    if (!repeats || repeat.rate <= 0 || !xkb_keymap_key_repeats(keymap, code + 8))
+        return;
+    repeat.code = (int)(code & 0xFFFF);
+    repeat.key = key;
+    repeat.modifiers = modifiers;
+    memcpy(repeat.text, text, sizeof text);
+    repeat.next = milliseconds() + repeat.delay;
+    keep_pulse();
+}
+
+static void repeat_key(void)
+{
+    int64_t now = milliseconds();
+
+    if (repeat.code < 0 || now < repeat.next)
+        return;
+    /* If we were late, the ones that were missed are not made up for. */
+    repeat.next += 1000 / repeat.rate;
+    if (repeat.next < now)
+        repeat.next = now;
+    if (keyboard_window < 0 || !tti_key(keyboard_window, TTI_KEY_AGAIN, repeat.code, repeat.key,
+                                        repeat.modifiers, repeat.text, (uint32_t)now))
+        repeat.code = -1;
 }
 
 static void keyboard_modifiers(void *data, struct wl_keyboard *which, uint32_t serial,
@@ -625,6 +746,8 @@ static void keyboard_modifiers(void *data, struct wl_keyboard *which, uint32_t s
     (void)data;
     (void)which;
     (void)serial;
+    /* Shift means something else from now on, for a key that is held, too. */
+    repeat.code = -1;
     if (key_state != NULL)
         xkb_state_update_mask(key_state, depressed, latched, locked, 0, 0, group);
 }
@@ -634,8 +757,8 @@ static void keyboard_repeat_info(void *data, struct wl_keyboard *which, int32_t 
 {
     (void)data;
     (void)which;
-    (void)rate;
-    (void)delay;
+    repeat.rate = rate > 1000 ? 1000 : rate;
+    repeat.delay = delay < 0 ? 0 : delay;
 }
 
 static const struct wl_keyboard_listener keyboard_listener = {
@@ -646,6 +769,540 @@ static const struct wl_keyboard_listener keyboard_listener = {
     .modifiers = keyboard_modifiers,
     .repeat_info = keyboard_repeat_info,
 };
+
+/* ---- The clipboard ---- */
+
+/* There are two of everything: Wayland has the usual clipboard, and as an addition, what
+ * was selected last. They work the same way, but every name differs. */
+
+static struct wl_data_device_manager *data_manager;
+static struct wl_data_device *data_device;
+static struct zwp_primary_selection_device_manager_v1 *selected_manager; /* or NULL */
+static struct zwp_primary_selection_device_v1 *selected_device;
+
+/* What other programs offer. The server first describes an offer, and then says what it
+ * is for. */
+typedef struct {
+    struct wl_data_offer *data;
+    struct zwp_primary_selection_offer_v1 *selected;
+    const char *type; /* that we would ask for, or NULL: it is no text */
+} wayland_offer;
+
+static wayland_offer described[TTI_CLIPBOARDS], current[TTI_CLIPBOARDS], dragged;
+static struct wl_data_source *data_source;
+static struct zwp_primary_selection_source_v1 *selected_source;
+
+static const char *const text_types[] = {"text/plain;charset=utf-8", "UTF8_STRING", "text/plain"};
+enum { TEXT_TYPES = 3 };
+
+/* Texts that are on their way through a pipe. The other end can be slow, or never do
+ * anything, so nothing here waits. */
+enum { SENDS_MOST = 8, PATIENCE = 10000 /* milliseconds */ };
+typedef struct {
+    char *bytes; /* NULL: not in use */
+    int length, done;
+    int fd;
+    int64_t until; /* then we give up */
+} wayland_send_job;
+static wayland_send_job sends[SENDS_MOST];
+static struct {
+    int is_open;
+    int fd;
+    int64_t until;
+} answer;
+
+static void forget_offer(wayland_offer *offer)
+{
+    if (offer->data != NULL)
+        wl_data_offer_destroy(offer->data);
+    if (offer->selected != NULL)
+        zwp_primary_selection_offer_v1_destroy(offer->selected);
+    memset(offer, 0, sizeof *offer);
+}
+
+static void note_type(int which, const char *type)
+{
+    int rank = TEXT_TYPES;
+
+    for (int i = 0; i < TEXT_TYPES; i++) {
+        if (described[which].type == text_types[i])
+            rank = i;
+        if (i < rank && strcmp(type, text_types[i]) == 0)
+            described[which].type = text_types[i];
+    }
+}
+
+static void data_offer_offer(void *data, struct wl_data_offer *offer, const char *type)
+{
+    (void)data;
+    if (offer == described[TTI_CLIPBOARD].data)
+        note_type(TTI_CLIPBOARD, type);
+}
+
+static void data_offer_source_actions(void *data, struct wl_data_offer *offer, uint32_t actions)
+{
+    (void)data;
+    (void)offer;
+    (void)actions;
+}
+
+static void data_offer_action(void *data, struct wl_data_offer *offer, uint32_t action)
+{
+    (void)data;
+    (void)offer;
+    (void)action;
+}
+
+static const struct wl_data_offer_listener data_offer_listener = {
+    data_offer_offer, data_offer_source_actions, data_offer_action};
+
+static void data_device_offer(void *data, struct wl_data_device *device,
+                              struct wl_data_offer *offer)
+{
+    (void)data;
+    (void)device;
+    forget_offer(&described[TTI_CLIPBOARD]);
+    described[TTI_CLIPBOARD].data = offer;
+    wl_data_offer_add_listener(offer, &data_offer_listener, NULL);
+}
+
+/* Something is dragged over our window. We take nothing yet. */
+static void data_device_enter(void *data, struct wl_data_device *device, uint32_t serial,
+                              struct wl_surface *surface, wl_fixed_t x, wl_fixed_t y,
+                              struct wl_data_offer *offer)
+{
+    (void)data;
+    (void)device;
+    (void)serial;
+    (void)surface;
+    (void)x;
+    (void)y;
+    if (offer == NULL || offer != described[TTI_CLIPBOARD].data)
+        return;
+    forget_offer(&dragged);
+    dragged = described[TTI_CLIPBOARD];
+    memset(&described[TTI_CLIPBOARD], 0, sizeof described[TTI_CLIPBOARD]);
+}
+
+static void data_device_leave(void *data, struct wl_data_device *device)
+{
+    (void)data;
+    (void)device;
+    forget_offer(&dragged);
+}
+
+static void data_device_motion(void *data, struct wl_data_device *device, uint32_t time,
+                               wl_fixed_t x, wl_fixed_t y)
+{
+    (void)data;
+    (void)device;
+    (void)time;
+    (void)x;
+    (void)y;
+}
+
+static void take_offer(int which, const void *offer)
+{
+    const wayland_offer *new = &described[which];
+
+    forget_offer(&current[which]);
+    if (offer != NULL && (offer == (const void *)new->data || offer == (const void *)new->selected)) {
+        current[which] = *new;
+        memset(&described[which], 0, sizeof described[which]);
+    }
+}
+
+static void data_device_selection(void *data, struct wl_data_device *device,
+                                  struct wl_data_offer *offer)
+{
+    (void)data;
+    (void)device;
+    take_offer(TTI_CLIPBOARD, offer);
+}
+
+static const struct wl_data_device_listener data_device_listener = {
+    data_device_offer, data_device_enter, data_device_leave,
+    data_device_motion, data_device_leave, data_device_selection};
+
+static void selected_offer_offer(void *data, struct zwp_primary_selection_offer_v1 *offer,
+                                 const char *type)
+{
+    (void)data;
+    if (offer == described[TTI_SELECTED].selected)
+        note_type(TTI_SELECTED, type);
+}
+
+static const struct zwp_primary_selection_offer_v1_listener selected_offer_listener = {
+    selected_offer_offer};
+
+static void selected_device_offer(void *data, struct zwp_primary_selection_device_v1 *device,
+                                  struct zwp_primary_selection_offer_v1 *offer)
+{
+    (void)data;
+    (void)device;
+    forget_offer(&described[TTI_SELECTED]);
+    described[TTI_SELECTED].selected = offer;
+    zwp_primary_selection_offer_v1_add_listener(offer, &selected_offer_listener, NULL);
+}
+
+static void selected_device_selection(void *data, struct zwp_primary_selection_device_v1 *device,
+                                      struct zwp_primary_selection_offer_v1 *offer)
+{
+    (void)data;
+    (void)device;
+    take_offer(TTI_SELECTED, offer);
+}
+
+static const struct zwp_primary_selection_device_v1_listener selected_device_listener = {
+    selected_device_offer, selected_device_selection};
+
+/* If the reader has gone away, writing would end the whole program with a signal. The
+ * program's own handling of that signal is not ours to change, so it is only held back
+ * for this moment. */
+static ssize_t write_quietly(int fd, const char *bytes, size_t length)
+{
+    sigset_t pipe_only, before, waiting;
+    ssize_t written;
+    int error;
+    int taken;
+
+    sigemptyset(&pipe_only);
+    sigaddset(&pipe_only, SIGPIPE);
+    sigpending(&waiting);
+    if (sigismember(&waiting, SIGPIPE))
+        return write(fd, bytes, length); /* it is held back already */
+    sigprocmask(SIG_BLOCK, &pipe_only, &before);
+    written = write(fd, bytes, length);
+    error = errno;
+    sigpending(&waiting);
+    if (sigismember(&waiting, SIGPIPE))
+        sigwait(&pipe_only, &taken);
+    sigprocmask(SIG_SETMASK, &before, NULL);
+    errno = error;
+    return written;
+}
+
+static void end_send(wayland_send_job *job)
+{
+    close(job->fd);
+    free(job->bytes);
+    memset(job, 0, sizeof *job);
+}
+
+static void continue_send(wayland_send_job *job)
+{
+    while (job->done < job->length) {
+        ssize_t written = write_quietly(job->fd, job->bytes + job->done,
+                                        (size_t)(job->length - job->done));
+        if (written > 0) {
+            job->done += (int)written;
+            job->until = milliseconds() + PATIENCE;
+        } else if (written < 0 && errno == EINTR) {
+            continue;
+        } else if (written < 0 && errno == EAGAIN && milliseconds() < job->until) {
+            return;
+        } else {
+            break;
+        }
+    }
+    end_send(job);
+}
+
+/* No waiting, and not for programs that ours starts. */
+static int make_pipe_end_ours(int fd)
+{
+    int flags = fcntl(fd, F_GETFL);
+
+    return flags != -1 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) != -1 &&
+           fcntl(fd, F_SETFD, FD_CLOEXEC) != -1;
+}
+
+static void start_send(int which, int fd)
+{
+    int length = 0;
+    const char *text = tti_clipboard_text(which, &length);
+    wayland_send_job *job = NULL;
+
+    for (int i = 0; i < SENDS_MOST; i++)
+        if (sends[i].bytes == NULL)
+            job = &sends[i];
+    if (text == NULL || job == NULL || !make_pipe_end_ours(fd) ||
+        (job->bytes = malloc((size_t)length + 1)) == NULL) {
+        close(fd);
+        return;
+    }
+    /* A copy: the user may copy something else before this one has arrived. */
+    memcpy(job->bytes, text, (size_t)length);
+    job->length = length;
+    job->done = 0;
+    job->fd = fd;
+    job->until = milliseconds() + PATIENCE;
+    continue_send(job);
+    keep_pulse();
+}
+
+static void close_answer(void)
+{
+    if (answer.is_open)
+        close(answer.fd);
+    answer.is_open = 0;
+}
+
+static void continue_answer(void)
+{
+    static char bytes[65536];
+    enum { AT_ONCE = 64 }; /* parts; the windows have to stay alive as well */
+
+    for (int i = 0; answer.is_open && i < AT_ONCE; i++) {
+        ssize_t count = read(answer.fd, bytes, sizeof bytes);
+        if (count > 0) {
+            answer.until = milliseconds() + PATIENCE;
+            if (tti_clipboard_part(bytes, (int)count))
+                continue;
+            count = 0; /* no more is wanted */
+        }
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count < 0 && errno == EAGAIN && milliseconds() < answer.until)
+            return;
+        close_answer();
+        tti_clipboard_end(count == 0);
+    }
+}
+
+static int has_transfers(void)
+{
+    for (int i = 0; i < SENDS_MOST; i++)
+        if (sends[i].bytes != NULL)
+            return 1;
+    return answer.is_open;
+}
+
+static void continue_transfers(void)
+{
+    for (int i = 0; i < SENDS_MOST; i++)
+        if (sends[i].bytes != NULL)
+            continue_send(&sends[i]);
+    continue_answer();
+}
+
+static void data_source_target(void *data, struct wl_data_source *source, const char *type)
+{
+    (void)data;
+    (void)source;
+    (void)type;
+}
+
+static void data_source_send(void *data, struct wl_data_source *source, const char *type, int32_t fd)
+{
+    (void)data;
+    (void)type;
+    if (source == data_source)
+        start_send(TTI_CLIPBOARD, fd);
+    else
+        close(fd);
+}
+
+static void data_source_cancelled(void *data, struct wl_data_source *source)
+{
+    (void)data;
+    /* One that we have replaced ourselves is destroyed already. */
+    if (source != data_source)
+        return;
+    wl_data_source_destroy(source);
+    data_source = NULL;
+    tti_clipboard_lost(TTI_CLIPBOARD);
+}
+
+static void data_source_nothing(void *data, struct wl_data_source *source)
+{
+    (void)data;
+    (void)source;
+}
+
+static void data_source_action(void *data, struct wl_data_source *source, uint32_t action)
+{
+    (void)data;
+    (void)source;
+    (void)action;
+}
+
+static const struct wl_data_source_listener data_source_listener = {
+    data_source_target, data_source_send, data_source_cancelled,
+    data_source_nothing, data_source_nothing, data_source_action};
+
+static void selected_source_send(void *data, struct zwp_primary_selection_source_v1 *source,
+                                 const char *type, int32_t fd)
+{
+    (void)data;
+    (void)type;
+    if (source == selected_source)
+        start_send(TTI_SELECTED, fd);
+    else
+        close(fd);
+}
+
+static void selected_source_cancelled(void *data, struct zwp_primary_selection_source_v1 *source)
+{
+    (void)data;
+    if (source != selected_source)
+        return;
+    zwp_primary_selection_source_v1_destroy(source);
+    selected_source = NULL;
+    tti_clipboard_lost(TTI_SELECTED);
+}
+
+static const struct zwp_primary_selection_source_v1_listener selected_source_listener = {
+    selected_source_send, selected_source_cancelled};
+
+static int own_clipboard(void)
+{
+    struct wl_data_source *before = data_source;
+
+    if (data_device == NULL)
+        return 0; /* it still works within the program */
+    data_source = wl_data_device_manager_create_data_source(data_manager);
+    wl_data_source_add_listener(data_source, &data_source_listener, NULL);
+    for (int i = 0; i < TEXT_TYPES; i++)
+        wl_data_source_offer(data_source, text_types[i]);
+    wl_data_device_set_selection(data_device, data_source, press_serial);
+    if (before != NULL)
+        wl_data_source_destroy(before);
+    return 0;
+}
+
+static int own_selected(void)
+{
+    struct zwp_primary_selection_source_v1 *before = selected_source;
+
+    if (selected_device == NULL)
+        return 0;
+    selected_source = zwp_primary_selection_device_manager_v1_create_source(selected_manager);
+    zwp_primary_selection_source_v1_add_listener(selected_source, &selected_source_listener, NULL);
+    for (int i = 0; i < TEXT_TYPES; i++)
+        zwp_primary_selection_source_v1_offer(selected_source, text_types[i]);
+    zwp_primary_selection_device_v1_set_selection(selected_device, selected_source, press_serial);
+    if (before != NULL)
+        zwp_primary_selection_source_v1_destroy(before);
+    return 0;
+}
+
+static int wayland_own(int which)
+{
+    return which == TTI_CLIPBOARD ? own_clipboard() : own_selected();
+}
+
+static int wayland_ask(int which, int window)
+{
+    const wayland_offer *offer = &current[which];
+    int ends[2];
+
+    (void)window;
+    close_answer();
+    if (offer->type == NULL)
+        return TT_ERROR_NOT_SUPPORTED;
+    if (pipe(ends) != 0)
+        return TT_ERROR_SYSTEM;
+    if (!make_pipe_end_ours(ends[0]) || fcntl(ends[1], F_SETFD, FD_CLOEXEC) == -1) {
+        close(ends[0]);
+        close(ends[1]);
+        return TT_ERROR_SYSTEM;
+    }
+    if (offer->data != NULL)
+        wl_data_offer_receive(offer->data, offer->type, ends[1]);
+    else
+        zwp_primary_selection_offer_v1_receive(offer->selected, offer->type, ends[1]);
+    close(ends[1]); /* libwayland has made a copy */
+    answer.is_open = 1;
+    answer.fd = ends[0];
+    answer.until = milliseconds() + PATIENCE;
+    keep_pulse();
+    return 0;
+}
+
+static void open_clipboard(void)
+{
+    if (seat == NULL)
+        return;
+    if (data_manager != NULL && data_device == NULL) {
+        data_device = wl_data_device_manager_get_data_device(data_manager, seat);
+        wl_data_device_add_listener(data_device, &data_device_listener, NULL);
+    }
+    if (selected_manager != NULL && selected_device == NULL) {
+        selected_device =
+            zwp_primary_selection_device_manager_v1_get_device(selected_manager, seat);
+        zwp_primary_selection_device_v1_add_listener(selected_device, &selected_device_listener,
+                                                     NULL);
+    }
+}
+
+/* Belongs to the seat, and goes with it. */
+static void close_clipboard(void)
+{
+    close_answer();
+    for (int i = 0; i < SENDS_MOST; i++)
+        if (sends[i].bytes != NULL)
+            end_send(&sends[i]);
+    for (int i = 0; i < TTI_CLIPBOARDS; i++) {
+        forget_offer(&described[i]);
+        forget_offer(&current[i]);
+    }
+    forget_offer(&dragged);
+    if (data_source != NULL)
+        wl_data_source_destroy(data_source);
+    if (selected_source != NULL)
+        zwp_primary_selection_source_v1_destroy(selected_source);
+    if (data_device != NULL)
+        wl_data_device_release(data_device);
+    if (selected_device != NULL)
+        zwp_primary_selection_device_v1_destroy(selected_device);
+    data_source = NULL;
+    selected_source = NULL;
+    data_device = NULL;
+    selected_device = NULL;
+}
+
+/* ---- The pulse ---- */
+
+static void pulse_done(void *data, struct wl_callback *callback, uint32_t time)
+{
+    (void)data;
+    (void)time;
+    wl_callback_destroy(callback);
+    pulse = NULL;
+    repeat_key();
+    continue_transfers();
+    keep_pulse();
+}
+
+static const struct wl_callback_listener pulse_listener = {pulse_done};
+
+static void stop_pulse(void)
+{
+    if (pulse != NULL)
+        wl_callback_destroy(pulse);
+    pulse = NULL;
+}
+
+static void keep_pulse(void)
+{
+    int window = keyboard_window;
+
+    if (pulse != NULL || (repeat.code < 0 && !has_transfers()))
+        return;
+    for (int i = 0; i < TTI_WINDOWS_MOST && window < 0; i++)
+        if (windows[i].sent_width > 0)
+            window = i;
+    if (window < 0 || windows[window].sent_width == 0)
+        return;
+    pulse = wl_surface_frame(windows[window].surface);
+    pulse_window = window;
+    wl_callback_add_listener(pulse, &pulse_listener, NULL);
+    wl_surface_commit(windows[window].surface);
+}
+
+/* A window that nobody sees gets no frames. */
+static int wayland_patience(void) { return has_transfers() ? 20 : -1; }
 
 /* ---- The seat: which of these devices there are ---- */
 
@@ -1034,6 +1691,8 @@ static void wayland_close(int window)
     buffer_free(&w->buffers[0]);
     buffer_free(&w->buffers[1]);
     memset(w, 0, sizeof *w);
+    if (pulse != NULL && pulse_window == window)
+        stop_pulse();
     if (pointer_window == window)
         pointer_window = -1;
     if (keyboard_window == window)
@@ -1198,7 +1857,16 @@ static void registry_global(void *data, struct wl_registry *which, uint32_t name
         seat = wl_registry_bind(which, name, &wl_seat_interface, 5);
         seat_name = name;
         wl_seat_add_listener(seat, &seat_listener, NULL);
+    } else if (strcmp(interface, wl_data_device_manager_interface.name) == 0 &&
+               data_manager == NULL) {
+        data_manager = wl_registry_bind(which, name, &wl_data_device_manager_interface,
+                                        version < 3 ? version : 3);
+    } else if (strcmp(interface, zwp_primary_selection_device_manager_v1_interface.name) == 0 &&
+               selected_manager == NULL) {
+        selected_manager = wl_registry_bind(
+            which, name, &zwp_primary_selection_device_manager_v1_interface, 1);
     }
+    open_clipboard();
 }
 
 static void registry_global_remove(void *data, struct wl_registry *which, uint32_t name)
@@ -1207,6 +1875,7 @@ static void registry_global_remove(void *data, struct wl_registry *which, uint32
     (void)which;
     if (seat != NULL && name == seat_name) {
         drop_devices(0);
+        close_clipboard();
         wl_seat_release(seat);
         seat = NULL;
     }
@@ -1231,6 +1900,14 @@ static void wayland_disconnect(void)
     wl_display_dispatch_pending(display); /* all windows are closed by now */
     destroy_closed_surfaces();
     drop_devices(0);
+    stop_pulse();
+    close_clipboard();
+    if (data_manager != NULL)
+        wl_data_device_manager_destroy(data_manager);
+    if (selected_manager != NULL)
+        zwp_primary_selection_device_manager_v1_destroy(selected_manager);
+    data_manager = NULL;
+    selected_manager = NULL;
     if (keyboard_check != NULL)
         wl_callback_destroy(keyboard_check);
     keyboard_check = NULL;
@@ -1252,6 +1929,9 @@ static void wayland_disconnect(void)
         wl_compositor_destroy(compositor);
     if (registry != NULL)
         wl_registry_destroy(registry);
+    xkb_compose_state_unref(composing);
+    composing = NULL;
+    composing_tried = 0;
     xkb_state_unref(key_state);
     xkb_keymap_unref(keymap);
     xkb_context_unref(xkb);
@@ -1284,6 +1964,7 @@ static int wayland_connect(void)
         return TT_ERROR_NO_SERVER;
     wl_log_set_handler_client(silent); /* errors are returned, not printed */
     pointer_window = keyboard_window = touch_window = -1;
+    repeat.code = -1;
     xkb = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     registry = wl_display_get_registry(display);
     wl_registry_add_listener(registry, &registry_listener, NULL);
@@ -1340,6 +2021,8 @@ static int wayland_receive(void)
     if (wl_display_dispatch_pending(display) < 0)
         return TT_ERROR_SERVER_LOST;
     destroy_closed_surfaces();
+    continue_transfers();
+    keep_pulse();
     /* Handling events may have left answers to send. */
     return flush() < 0 ? TT_ERROR_SERVER_LOST : 0;
 }
@@ -1370,5 +2053,9 @@ const tti_carrier tti_carrier_wayland = {
     .set_least = wayland_set_least,
     .send = wayland_send,
     .receive = wayland_receive,
+    .text_input = wayland_text_input,
+    .own = wayland_own,
+    .ask = wayland_ask,
+    .patience = wayland_patience,
     .drag = wayland_drag,
 };
