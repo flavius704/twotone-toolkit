@@ -90,10 +90,11 @@ static int on_io_error(Display *where)
 
 /* Without this Xlib calls exit() when the server goes away.
  *
- * Xlib has opened its lock before it calls this, and opens it again afterwards. Most systems
- * let that pass, but OpenBSD ends the program. A version that is repaired would close it in
- * between. So from here on Xlib has no lock at all: only one thread uses this connection. It
- * gets it back to be closed. Both parts of it: Xlib locks with one and unlocks with the other.
+ * Xlib has opened its lock before it calls this, and opens it again afterwards (libX11, issue
+ * 253). Most systems let that pass, but OpenBSD ends the program. A version that is repaired
+ * would close it in between. So from here on Xlib has no lock at all: only one thread uses this
+ * connection. It gets it back to be closed. Both parts of it: Xlib locks with one and unlocks
+ * with the other.
  *
  * Before 1.8.14 it also kept what it could not send any more. When that filled its buffer, some
  * calls never returned. */
