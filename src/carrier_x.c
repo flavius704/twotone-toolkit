@@ -939,12 +939,25 @@ static int menu_is_open(void)
     return 0;
 }
 
+static int has_focus(int window)
+{
+    Window now;
+    int revert;
+
+    XGetInputFocus(display, &now, &revert);
+    return now == windows[window].id;
+}
+
 /* Another window has the focus now, but an open menu would go on taking all keys and
- * clicks. If we are slow, it can even open after the user has gone. Our own grab moves the
- * focus as well: that is no reason. */
+ * clicks. If we are slow, it can even open after the user has gone.
+ *
+ * Our own grab moves the focus as well: that is no reason. And a window manager can take the
+ * focus away and give it back at once, for instance after a dialog. The event only tells the
+ * first half, so the server is asked who has it now. */
 static void close_menus_of(int window, int mode)
 {
-    if (mode != NotifyNormal && mode != NotifyWhileGrabbed)
+    if ((mode != NotifyNormal && mode != NotifyWhileGrabbed) || !menu_is_open() ||
+        has_focus(window))
         return;
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
         if (windows[i].id != 0 && windows[i].kind == TTI_MENU && windows[i].owner == window)

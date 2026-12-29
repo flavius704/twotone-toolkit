@@ -237,6 +237,53 @@ static void check_keys_that_are_down(void)
     tt_quit();
 }
 
+/* Menus are the only windows that the window manager is not asked about. */
+static int is_menu_open(void)
+{
+    Window root;
+    Window parent;
+    Window *children;
+    unsigned count;
+    int result = 0;
+
+    XQueryTree(outside, DefaultRootWindow(outside), &root, &parent, &children, &count);
+    for (unsigned i = 0; i < count; i++) {
+        XWindowAttributes about;
+        if (XGetWindowAttributes(outside, children[i], &about))
+            result |= about.override_redirect && about.map_state == IsViewable;
+    }
+    XFree(children);
+    return result;
+}
+
+/* Some window managers take the focus away and give it back at once. */
+static void check_focus_and_menu(void)
+{
+    int code = XKeysymToKeycode(outside, XK_F10);
+    Window window;
+    int handle;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    handle = tt_window("Focus", 2);
+    tt_menu_item(tt_menu(handle, "File"), "Quit");
+    CHECK(tt_show(handle) == 0);
+    settle();
+    window = find_window("Focus");
+    XSetInputFocus(outside, window, RevertToNone, CurrentTime);
+    settle();
+    press_after_focus(window, NotifyUngrab, code);
+    CHECK(is_menu_open());
+    XSetInputFocus(outside, None, RevertToNone, CurrentTime);
+    XSetInputFocus(outside, window, RevertToNone, CurrentTime);
+    settle();
+    CHECK(is_menu_open());
+    /* This time the user is really gone. */
+    XSetInputFocus(outside, None, RevertToNone, CurrentTime);
+    settle();
+    CHECK(!is_menu_open());
+    tt_quit();
+}
+
 /* The scale from the resource that desktops set. */
 static void check_dpi(const char *resource, int scale)
 {
@@ -315,6 +362,7 @@ int main(void)
         check_scale(scale);
     check_hostile_events();
     check_keys_that_are_down();
+    check_focus_and_menu();
     check_dpi("Xft.dpi:\t96\n", 1);
     check_dpi("a.b: c\nXft.dpi:\t143\nXft.x: 1\n", 1);
     check_dpi("Xft.dpi: 144", 2);
