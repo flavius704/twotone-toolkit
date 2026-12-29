@@ -4,6 +4,7 @@
 #include "item.h"
 #include "layout.h"
 #include "look.h"
+#include "paint.h"
 #include "places.h"
 #include "window.h"
 
@@ -148,8 +149,20 @@ static tti_rect piece_of(const tti_item *item, int piece)
     case TTI_LOG:
     case TTI_LIST:
     case TTI_TABLE: return tti_layout_body(item); /* without the scroll bar */
+    case TTI_PROGRESS: /* what is not done yet is paper */
+        return tti_progress_done(item->rect, (tti_measure){0, item->most, item->value},
+                                 item->block);
     default: return inside;
     }
+}
+
+/* Where the picture is drawn the other way round at rest, background and text change places:
+ * a red stop button shall be red then. What is done of a progress bar is only ink. */
+static tti_pair pair_of(const tti_item *item)
+{
+    int is_turned = item->stop || item->kind == TTI_PROGRESS;
+
+    return is_turned ? (tti_pair){item->colours.paper, item->colours.ink} : item->colours;
 }
 
 int tti_window_coloured(int window, int after, tti_rect part, tti_coloured *coloured)
@@ -173,15 +186,12 @@ int tti_window_coloured(int window, int after, tti_rect part, tti_coloured *colo
         if (item->image != NULL && item->image->pixels != NULL) {
             if (piece == 0 && tti_image_seen(item, part, coloured))
                 return i * PIECES + piece;
-        } else if (item->has_colours) {
+        } else if (item->has_colours && !item->disabled) { /* a disabled one gives them up */
             seen = tti_rect_common(piece_of(item, piece), item->view);
             seen = tti_rect_common(tti_picture_pixels(&w->picture, seen), part);
             coloured->rect = seen;
             coloured->pixels = NULL;
-            coloured->pair = item->colours;
-            /* It is black at rest, and red shall mean red then. */
-            if (item->stop && !item->disabled)
-                coloured->pair = (tti_pair){item->colours.paper, item->colours.ink};
+            coloured->pair = pair_of(item);
             if (seen.width > 0 && seen.height > 0)
                 return i * PIECES + piece;
         } else {

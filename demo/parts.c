@@ -322,7 +322,7 @@ static void picture_page(int page)
     tt_weight(item, 0, 0);
     item = tt_progress(row);
     tt_set_value(item, 60);
-    tt_set_colours(item, WHITE, RED);
+    tt_set_colours(item, RED, WHITE);
     tt_weight(item, 1, 0);
 }
 

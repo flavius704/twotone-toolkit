@@ -70,6 +70,8 @@ tti_rect tti_slider_handle(tti_rect rect, tti_measure measure);
 int tti_slider_value(tti_rect rect, tti_measure measure, int x);
 /* step says where the block is if value is -1: then the end is not known. */
 void tti_paint_progress(tti_picture *picture, tti_rect rect, tti_measure measure, int step);
+/* The part of it that is filled. */
+tti_rect tti_progress_done(tti_rect rect, tti_measure measure, int step);
 
 /* One line of a text that can be edited. Places are bytes from its beginning. */
 typedef struct {

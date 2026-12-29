@@ -79,7 +79,8 @@ A program reads this when it starts. What cannot be read, or is the same colour 
 counts as if it was not there. Programs have no function to change it.
 
 A program that declared a window in full colour can show pictures in it, and give single
-parts a pair of their own, such as a red button. The rest stays as you have chosen.
+parts a pair of their own, such as a red button. The rest stays as you have chosen, and so
+does every part that is disabled.
 
 ## Where things are
 

@@ -1050,6 +1050,8 @@ static void check_own_colours(void)
     int button = tt_button(panel, "Stop");
     int label = tt_label(panel, "Label");
     int check_box = tt_check(panel, "Check");
+    int progress = tt_progress(panel);
+    const tti_picture *shown = &tti_windows[place_of(colours)].picture;
     int pages = tt_pages(colours);
     int hidden;
     tti_rect around;
@@ -1075,10 +1077,13 @@ static void check_own_colours(void)
     rect = tti_rect_grown(it(button)->rect, -2);
     CHECK(pixels_with(colours, WHITE, RED, &around) == rect.width * rect.height - 4);
     CHECK(memcmp(&around, &rect, sizeof rect) == 0);
-    /* Black at rest: then the red comes where the black is. But not when it is disabled. */
+    /* Black at rest: then the red comes where the black is. */
     CHECK(tt_set_stop(button, 1) == 0);
     CHECK(pixels_with(colours, RED, WHITE, &around) == rect.width * rect.height - 4);
     CHECK(tt_set_enabled(button, 0) == 0);
+    CHECK(pixels_with(colours, 0, 0, &around) == 0); /* disabled, it gives them up */
+    CHECK(tt_set_stop(button, 0) == 0 && pixels_with(colours, 0, 0, &around) == 0);
+    CHECK(tt_set_enabled(button, 1) == 0);
     CHECK(pixels_with(colours, WHITE, RED, &around) == rect.width * rect.height - 4);
     /* Only what can be seen, and nothing after it was taken away. */
     CHECK(tt_set_colours(button, TT_COLOUR_OF_USER, TT_COLOUR_OF_USER) == 0);
@@ -1095,6 +1100,26 @@ static void check_own_colours(void)
     settle();
     CHECK(pixels_with(colours, WHITE, RED, &around) ==
           it(label)->rect.width * it(label)->rect.height);
+    CHECK(tt_set_colours(label, TT_COLOUR_OF_USER, TT_COLOUR_OF_USER) == 0);
+
+    /* Of a progress bar only what is done, also when the end is not known. */
+    CHECK(tt_set_colours(progress, RED, WHITE) == 0 && tt_set_value(progress, 0) == 0);
+    rect = tti_rect_grown(it(progress)->rect, -2);
+    CHECK(pixels_with(colours, 0, 0, &around) == 0);
+    CHECK(tt_set_value(progress, 50) == 0);
+    CHECK(pixels_with(colours, RED, WHITE, &around) == rect.width / 2 * rect.height);
+    CHECK(around.x == rect.x && around.y == rect.y);
+    CHECK(tt_set_value(progress, 100) == 0);
+    CHECK(pixels_with(colours, RED, WHITE, &around) == rect.width * rect.height);
+    for (int i = 0; i < 40; i++) {
+        int count;
+        CHECK(tt_set_value(progress, -1) == 0);
+        settle();
+        count = pixels_with(colours, RED, WHITE, &around);
+        CHECK(count > 0 && count < rect.width * rect.height);
+        for (int x = around.x; x < around.x + around.width; x++)
+            CHECK(shown->bits[(around.y + 1) * shown->stride + x / 8] >> x % 8 & 1);
+    }
     CHECK(tt_close(colours) == 0);
 }
 

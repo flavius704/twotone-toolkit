@@ -259,7 +259,7 @@ static int message_of(int question)
 }
 
 /* The buttons of a file chooser, in their order. */
-enum { UP, NEW_FOLDER, CANCEL, CONFIRM };
+enum { UP, NEW_FOLDER, CANCEL, CONFIRM }; /* in this order from the left */
 
 static void check_opening(void)
 {

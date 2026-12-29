@@ -70,6 +70,11 @@ def use(scheme, ink, paper):
     user.do("up")
     wait_until(lambda: pixels(*stop) == rest, "the button at rest again")
 
+    # A disabled one gives its colours up, and the rest of a progress bar is paper.
+    assert colours(pixels(200, 590, 80, 40)) == {ink, paper}, "the disabled button"
+    bar = colours(pixels(442, 600, 200, 14)), colours(pixels(700, 600, 140, 14))
+    assert bar == ({RED}, {paper}), bar
+
     # The sky of the picture is light. As a drawing, it is paper.
     sky = 200, 170, 10, 10
     light = ink if sum(ink) > sum(paper) else paper

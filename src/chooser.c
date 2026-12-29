@@ -1230,12 +1230,13 @@ static int make_buttons(tti_chooser *chooser)
     static const char *const names[] = {"", "Open", "Save", "Choose"};
     int line = tt_grid(chooser->dialog, 4);
 
+    chooser->make = tt_button(line, "New folder"); /* away from those that end the dialog */
     chooser->hidden = tt_check(line, "Show hidden files");
-    chooser->make = tt_button(line, "New folder");
     chooser->cancel = tt_button(line, "Cancel");
     chooser->confirm = tt_button(line, names[chooser->what]);
     if (chooser->confirm < 0)
         return TT_ERROR_MEMORY;
+    tt_weight(chooser->make, 0, 0);
     return tt_weight(chooser->hidden, 1, 0);
 }
 

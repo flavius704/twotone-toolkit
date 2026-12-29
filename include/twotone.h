@@ -383,14 +383,17 @@ TT_PUBLIC int tt_set_key(int item, int key, int modifiers);
  * for what is behind it, such as a red button that stops something. Each is 0xRRGGBB. The
  * frame around it stays as it is. A button that is pressed, or a row that is chosen, has
  * both the other way round; a stop button has them so at rest that background is what is
- * seen most. TT_COLOUR_OF_USER twice takes them away again. TT_ERROR_COLOURS in a window
- * with two colours, and TT_ERROR_VALUE for the same colour twice.
+ * seen most. In a progress bar, background is the colour of what is done, and the rest stays
+ * paper. A disabled part gives its colours up as long as it is disabled.
+ *
+ * TT_COLOUR_OF_USER twice takes them away again. TT_ERROR_COLOURS in a window with two
+ * colours, and TT_ERROR_VALUE for the same colour twice.
  *
  * For buttons, labels, displays, fields, text areas, logs, lists, tables, drop-down lists and
  * progress bars. Never let a colour alone say something: not everybody can see it. */
 enum { TT_COLOUR_OF_USER = -1 };
 TT_PUBLIC int tt_set_colours(int item, int background, int text);
-/* For buttons only. A stop button is black at rest, so that it is found at once.
+/* For buttons only. A stop button is filled with ink at rest, so that it is found at once.
  * It is not an emergency stop: that is a switch on the machine, which cuts the
  * power and works without any software. Do not call a button that. */
 TT_PUBLIC int tt_set_stop(int item, int stop);

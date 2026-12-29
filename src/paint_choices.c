@@ -260,22 +260,21 @@ static tti_rect moving_block(tti_rect room, int step)
     return (tti_rect){room.x + (at > way ? 2 * way - at : at), room.y, width, room.height};
 }
 
+tti_rect tti_progress_done(tti_rect rect, tti_measure measure, int step)
+{
+    tti_rect done = tti_rect_sane(tti_rect_grown(tti_rect_sane(rect), -TTI_BORDER));
+
+    if (measure.value < 0)
+        return moving_block(done, step);
+    done.width = measure.most <= 0
+                     ? 0 : (int)((int64_t)done.width * measure.value / measure.most);
+    return done;
+}
+
 void tti_paint_progress(tti_picture *picture, tti_rect rect, tti_measure measure, int step)
 {
-    tti_rect room;
-    tti_rect done;
-
     rect = tti_rect_sane(rect);
-    room = tti_rect_sane(tti_rect_grown(rect, -TTI_BORDER));
-    done = room;
     tti_fill(picture, rect, TTI_INK);
-    tti_fill(picture, room, TTI_PAPER);
-    if (measure.value < 0) {
-        done = moving_block(room, step);
-    } else if (measure.most > 0) {
-        done.width = (int)((int64_t)room.width * measure.value / measure.most);
-    } else {
-        done.width = 0;
-    }
-    tti_fill(picture, done, TTI_INK);
+    tti_fill(picture, tti_rect_sane(tti_rect_grown(rect, -TTI_BORDER)), TTI_PAPER);
+    tti_fill(picture, tti_progress_done(rect, measure, step), TTI_INK);
 }
