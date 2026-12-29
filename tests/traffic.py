@@ -1,7 +1,7 @@
 """What passed between Sway and our program, from the log of WAYLAND_DEBUG."""
 import re
 
-EVENT = re.compile(r"^\[ *[\d.]+\] (?:\{[^}]*\} )?( -> )?(\w+)[#@](\d+)\.(\w+)\((.*)\)")
+EVENT = re.compile(r"^\[ *[\d.:]+\] (?:\{[^}]*\} )?( -> )?(\w+)[#@](\d+)\.(\w+)\((.*)\)")
 
 
 def messages(path, since=0):

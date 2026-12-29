@@ -335,7 +335,9 @@ static void place(int window, const tti_opening *opening, int width, int height,
             *y -= height + anchor.height * scale;
     } else {
         *x = owner_x + (owner->width - width) / 2;
-        *y = owner_y + (owner->height - height) / 2;
+        /* One pixel lower: if it asks for exactly the place that Sway chooses anyway, Sway
+         * moves the frame there, but not what is in it. */
+        *y = owner_y + (owner->height - height) / 2 + 1;
     }
     if (*x + width > DisplayWidth(display, screen))
         *x = DisplayWidth(display, screen) - width;

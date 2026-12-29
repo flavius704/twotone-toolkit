@@ -343,8 +343,8 @@ static void check_focus_and_menu(void)
     CHECK(tt_show(question) == 0);
     settle();
     /* Over the middle of its window. */
-    CHECK(middle_of(find_window("Question"), 0) - middle_of(window, 0) == 0 &&
-          middle_of(find_window("Question"), 1) - middle_of(window, 1) == 0);
+    CHECK(middle_of(find_window("Question"), 0) == middle_of(window, 0) &&
+          middle_of(find_window("Question"), 1) == middle_of(window, 1) + 1);
     XSetInputFocus(outside, window, RevertToNone, CurrentTime);
     settle();
     press_after_focus(window, NotifyUngrab, XKeysymToKeycode(outside, XK_space));
