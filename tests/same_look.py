@@ -4,7 +4,7 @@ over the screen. Usage: same_look.py PROGRAM PROGRAM"""
 import sys
 import time
 
-from sway import Program, Screen, User, at_rest, swaymsg, wait_until, windows
+from desktop import MANAGER, move, Program, resize, Screen, User, at_rest, wait_until, windows
 
 STEPS = (("the start",), ("a number", "key 1", "key 2", "key period", "key 5"),
          ("a sum", "key plus", "key 3", "key Return"), ("the focus", "key Tab", "key Down"),
@@ -31,7 +31,8 @@ def next_picture(before):
 def pictures(command, scale):
     program = Program(command, TT_SCALE=str(scale))
     wait_until(windows, "a window")
-    swaymsg("move", "position", "100", "0")
+    # In X below the title bar, if there is room for that on the screen.
+    move(windows()[0], 100, 0 if MANAGER == "sway" else min(40, 800 - windows()[0].height))
     user.do("move 1200 700", "move 1201 700") # not over a button
     at_rest()
     found = []
@@ -40,9 +41,9 @@ def pictures(command, scale):
         user.do(*lines)
         picture = next_picture(picture)
         found.append((name, picture))
-    swaymsg("resize", "set", "900", "790")
+    resize(windows()[0], 900, 790)
     found.append(("a larger window", next_picture(picture)))
-    title = windows()[0]
+    title = windows()[0][:-1] # without its number
     user.do("key q ctrl")
     if program.end() != 0:
         sys.exit(f"{command} did not end well")

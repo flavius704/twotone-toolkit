@@ -17,8 +17,8 @@ import sys
 import tempfile
 import time
 
-from sway import (at_rest, processor_time, Program, User, swaymsg, wait_until, window,
-                  windows)
+from desktop import at_rest, processor_time, Program, User, wait_until, window, windows
+from sway import swaymsg
 import traffic
 
 seconds, seed = int(sys.argv[1]), int(sys.argv[2])

@@ -8,7 +8,6 @@ command while a menu is open: it closes the menu, says that the new window is th
 and tells neither of them about the keyboard. No program can help that. So the traffic says
 who has the keyboard, and in that case the user goes away and comes back once more.
 Usage: drive_menus.py CALCULATOR SEED ROUNDS [FOLDER_FOR_WHAT_FAILED]"""
-import json
 import os
 import random
 import shutil
@@ -19,7 +18,7 @@ import tempfile
 import time
 
 import traffic
-from sway import Program, Screen, User, clock, swaymsg, windows
+from desktop import clock, focus, IS_X, move, picture, Program, Screen, User, windows
 
 HERE, THERE = (200, 100), (800, 100) # our window and the other one
 FILE, HELP, FREE = (230, 111), (270, 111), (420, 111) # in ours: two menus, and the bar
@@ -43,10 +42,7 @@ def do(*lines):
 
 def below_the_bar(window=HERE):
     """The part of the screen that the menu File covers."""
-    place = f"{window[0] + 4},{window[1] + 28} 120x60"
-    env = dict(os.environ, WAYLAND_DISPLAY=os.environ["TEST_WAYLAND"])
-    return subprocess.run(["grim", "-t", "ppm", "-g", place, "-"], env=env,
-                          capture_output=True, check=True).stdout
+    return picture((window[0] + 4, window[1] + 28, 120, 60))
 
 
 def comes(condition, seconds=5):
@@ -67,10 +63,11 @@ class Both:
         self.spot, self.at, self.holds, self.read_to = 200, None, False, 0
         self.other = self.start(self.logs[1])
         self.wait(1)
-        swaymsg("move", "position", *map(str, THERE))
+        self.others = windows()[0].id
+        move(windows()[0], *THERE)
         self.ours = self.start(self.logs[0])
         self.wait(2)
-        swaymsg("move", "position", *map(str, HERE))
+        move(self.window_of(None), *HERE)
         do("move 211 200")
         self.focus()
         time.sleep(0.3)
@@ -87,28 +84,17 @@ class Both:
         time.sleep(0.3)
 
     def focus(self, title=None):
-        place = THERE if title == "other" else HERE
         note(f"focus {title or 'ours'}")
-        number = next(each for each in self.numbers() if each[1] == place[0])[0]
-        swaymsg(f"[con_id={number}]", "focus")
+        focus(self.window_of(title))
 
-    @staticmethod
-    def numbers():
-        found = []
-
-        def walk(node):
-            if node.get("shell") and node.get("type") in ("con", "floating_con"):
-                found.append((node["id"], node["rect"]["x"]))
-            for child in node.get("nodes", []) + node.get("floating_nodes", []):
-                walk(child)
-
-        walk(json.loads(swaymsg("-t", "get_tree")))
-        return found
+    def window_of(self, title):
+        return next(each for each in windows()
+                    if (each.id == self.others) == (title == "other"))
 
     def has_keyboard(self):
         """Has Sway given it to us? In X, the program does not say. A program that is slow has
         not read everything yet: so the pointer goes to another spot, until it knows of it."""
-        if "WAYLAND_DISPLAY" not in os.environ:
+        if IS_X:
             return True
         self.spot = 200 + (self.spot + 1) % 50
         do(f"move 212 {self.spot}")

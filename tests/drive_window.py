@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""An empty window on Sway: opens, scales, resizes, takes keys and closes, with
+"""An empty window: opens, scales, resizes, takes keys and closes, with
 the server's title bar and with our own. Usage: drive_window.py PROGRAM"""
-import os
 import sys
 
-from sway import at_rest, Program, Screen, User, swaymsg, wait_shown, wait_until, window
+from desktop import (at_rest, close, IS_X, Program, resize, Screen, User, wait_shown, wait_until,
+                     window)
 
 FRAME, TITLE = 2, 26
-wayland = "WAYLAND_DISPLAY" in os.environ
 user = User()
 
 
@@ -51,7 +50,7 @@ def check_plain(scale):
     size = (240 * scale, 120 * scale)
     wait_until(lambda: window("Plain")[3:5] == size, f"size {size}: {window('Plain')}")
     wait_until(drawn(*window("Plain")[1:5]), "the picture")
-    swaymsg('[title="Plain"]', "resize", "set", "701", "533")
+    resize(window("Plain"), 701, 533)
     wait_until(lambda: window("Plain")[3:5] == (701, 533), "the new size")
     wait_until(drawn(*window("Plain")[1:5]), "the picture in the new size")
 
@@ -67,7 +66,7 @@ def check_plain(scale):
     program.expect("age new\n")
     program.pause(1, lambda: user.do("key t"))
     program.expect("age old\n")
-    swaymsg('[title="Plain"]', "kill")
+    close(window("Plain"))
     program.expect("2 key=0 modifiers=0\n")
     program.expect("closed")
     assert program.end() == 0
@@ -108,6 +107,7 @@ def check_own_title(scale):
 def check_other_output_scale():
     """The scale of the output changes while a scale is forced: the pixels stay
     the same, but everything else changes."""
+    from sway import swaymsg
     program = Program(sys.argv[1], "Own", TT_SCALE="2", TT_OWN_TITLE="1")
     width, height = (240 + 2 * FRAME) * 2, (120 + TITLE + 3 * FRAME) * 2
     for density in (2, 1, 2):
@@ -127,8 +127,7 @@ def check_other_output_scale():
 
 for factor in (1, 2, 3):
     check_plain(factor)
-if wayland:
+if not IS_X:
     check_other_output_scale()
-for factor in (1, 2, 3):
-    if wayland:
+    for factor in (1, 2, 3):
         check_own_title(factor)

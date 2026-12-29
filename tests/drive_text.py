@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
-"""Types into text fields on Sway, with several keyboards, and copies to and from other
+"""Types into text fields, with several keyboards, and copies to and from other
 programs. Usage: drive_text.py PROGRAM"""
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import time
 
-from sway import at_rest, clock, start, User, wait_until, window
+from desktop import at_rest, clock, MANAGER, start, User, wait_until, window
 
 installed = subprocess.run(["locale", "-a"], capture_output=True,
                            text=True).stdout.lower().replace("-", "")
 LANGUAGE = next((name for name in ("lt_LT.UTF-8", "en_US.UTF-8", "C.UTF-8")
                  if name.lower().replace("-", "") in installed), "C")
-FOREIGN = dict(os.environ, WAYLAND_DISPLAY=os.environ["TEST_WAYLAND"])
-IS_X = "WAYLAND_DISPLAY" not in os.environ
+FOREIGN = dict(os.environ)
+if MANAGER == "sway":
+    FOREIGN["WAYLAND_DISPLAY"] = os.environ["TEST_WAYLAND"]
 
 
 class Text:
@@ -67,27 +69,37 @@ def keyboard(**layout):
     return user
 
 
+def other_program(selected, *arguments):
+    """The command of a program that uses the clipboard, or what is selected."""
+    if MANAGER == "sway":
+        return [*arguments, *["--primary"] * selected]
+    return ["xclip", "-selection", "primary" if selected else "clipboard", *arguments]
+
+
 def paste_into(selected, data, wait=True):
     """Another program copies this."""
-    command = ["wl-copy", "--foreground", "--type", "text/plain;charset=utf-8"]
-    process = start(command + (["--primary"] if selected else []), stdin=subprocess.PIPE,
-                    env=FOREIGN)
+    how = ("wl-copy", "--foreground", "--type", "text/plain;charset=utf-8") \
+        if MANAGER == "sway" else ("-quiet", "-t", "UTF8_STRING")
+    process = start(other_program(selected, *how), stdin=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, env=FOREIGN)
     try:
         process.stdin.buffer.write(data)
         process.stdin.close()
     except BrokenPipeError:
         pass
     if wait:
-        listed = ["wl-paste", "--list-types"] + (["--primary"] if selected else [])
-        wait_until(lambda: "text/plain" in subprocess.run(
-            listed, env=FOREIGN, capture_output=True, text=True).stdout, "wl-copy")
+        how = ("wl-paste", "--list-types") if MANAGER == "sway" else ("-o", "-t", "TARGETS")
+        wait_until(lambda: re.search("text/plain|UTF8_STRING", subprocess.run(
+            other_program(selected, *how), env=FOREIGN, capture_output=True, text=True).stdout),
+            "the other program")
         time.sleep(0.2)  # until Xwayland has heard of it, too
     return process
 
 
 def copied(selected=False):
-    command = ["wl-paste", "--no-newline"] + (["--primary"] if selected else [])
-    return subprocess.run(command, env=FOREIGN, capture_output=True, timeout=10).stdout.decode()
+    how = ("wl-paste", "--no-newline") if MANAGER == "sway" else ("-o", "-t", "UTF8_STRING")
+    return subprocess.run(other_program(selected, *how), env=FOREIGN, capture_output=True,
+                          timeout=10).stdout.decode()
 
 
 def typing():
@@ -220,10 +232,10 @@ def never(user):
 program = Text(sys.argv[1])
 american = typing()
 repeating(american)
-if shutil.which("wl-copy") and shutil.which("wl-paste"):
+if all(map(shutil.which, ("wl-copy", "wl-paste") if MANAGER == "sway" else ("xclip",))):
     copying(american)
     passwords(american)
     never(american)
     much(american)
 else:
-    print("Not tested, because wl-clipboard is not installed: the clipboard")
+    print("Not tested, because wl-clipboard or xclip is not installed: the clipboard")

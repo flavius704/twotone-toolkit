@@ -4,7 +4,8 @@ Usage: drive_choice.py PROGRAM (with-server.sh xwayland)"""
 import os
 import sys
 
-from sway import Program, swaymsg, wait_until, window
+from desktop import Program, wait_until, window
+from sway import swaymsg
 
 WAYLAND, X = os.environ["TEST_WAYLAND"], os.environ["DISPLAY"]
 

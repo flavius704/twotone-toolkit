@@ -1,7 +1,8 @@
 # Testing
 
 `tools/check-all.sh` runs everything that has to pass before a merge. It needs
-gcc, clang, fasm, Python 3, Xvfb and Sway, and for pictures of the screen `grim`.
+gcc, clang, fasm, Python 3, Xvfb and Sway, for pictures of Sway's screen `grim`, and for the
+desktops in X IceWM, twm, `setxkbmap`, `xclip` and `libXtst`. No program needs any of this.
 
 `ctest --test-dir build` (CMake 3.20 or newer) runs the tests of one build. Tests whose server is
 not installed are reported as skipped. `check-all.sh` does not accept that.
@@ -14,11 +15,18 @@ it afterwards. The desktop of the user is never touched.
 | KIND | Server | For |
 |---|---|---|
 | `x` | Xvfb | the X carrier alone, without a window manager |
+| `icewm` | Xvfb with IceWM | the X carrier with a window manager, a user and a clipboard |
+| `twm` | Xvfb with twm | the same on a desktop that ignores modern hints; the keyboard follows the pointer |
 | `wayland` | Sway, headless | the Wayland carrier |
-| `xwayland` | Sway with Xwayland | the X carrier with a real window manager |
+| `xwayland` | Sway with Xwayland | the X carrier as most people with Wayland meet it |
 
-In Sway, `tests/inject` sends real pointer and keyboard events, and
-`tests/sway.py` finds windows and takes pictures.
+The tests called `drive_…` use a program as a person would. `tests/desktop.py` gives them windows, a
+user and pictures of the screen, the same on each desktop. Behind it is `tests/sway.py`, where
+`tests/inject` sends the pointer and the keys, or `tests/xdesktop.py`, where XTEST does.
+
+Sway sometimes loses a window of X (docs/known-limits.md). So only a few tests run there with X, and
+when a window is missing, they have it shown again and say so. On the X server alone nothing is
+shown again: there, a missing window is a failure.
 
 ## Our own title bar
 

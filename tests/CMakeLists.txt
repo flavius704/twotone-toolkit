@@ -184,6 +184,58 @@ foreach(server ${servers})
     # A short taste. For a milestone it runs for an hour: tools/check-random.sh
     server_test(random ${server} $<TARGET_FILE:random_program> 1 5)
 endforeach()
+
+# A user with a pointer and a keyboard, in a desktop: Sway, Sway's part for X (xwayland), or an X
+# server with a window manager. Each of these tests is one function, for the lists below.
+function(drive_window server)
+    server_test(drive_window ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_window.py
+        $<TARGET_FILE:window_program>)
+endfunction()
+function(drive_text server)
+    server_test(drive_text ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_text.py
+        $<TARGET_FILE:text_program>)
+endfunction()
+function(drive_menus server)
+    if(TWOTONE_DEMO)
+        # A short taste, like the random test: the seed, and how many rounds.
+        server_test(drive_menus ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_menus.py
+            $<TARGET_FILE:calculator> 1 20)
+    endif()
+endfunction()
+function(drive_calculator server calculator)
+    if(TARGET ${calculator})
+        server_test(drive_${calculator} ${server} ${PYTHON3}
+            ${CMAKE_CURRENT_SOURCE_DIR}/drive_calculator.py $<TARGET_FILE:${calculator}>
+            $<TARGET_FILE:draw_display>)
+    endif()
+endfunction()
+function(drive_everything server)
+    drive_window(${server})
+    drive_text(${server})
+    drive_menus(${server})
+    server_test(drive_colours ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_colours.py
+        $<TARGET_FILE:colour_program>)
+    foreach(calculator ${calculators})
+        server_test(lose_server_menu_${calculator} ${server} ${PYTHON3}
+            ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py menu $<TARGET_FILE:${calculator}>)
+        drive_calculator(${server} ${calculator})
+    endforeach()
+    if(TARGET parts)
+        foreach(name drive_parts drive_scheme)
+            server_test(${name} ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/${name}.py
+                $<TARGET_FILE:parts>)
+        endforeach()
+    endif()
+    if(TARGET mockup-mill)
+        server_test(drive_mockups ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_mockups.py
+            $<TARGET_FILE:mockup-game> $<TARGET_FILE:mockup-mill>)
+    endif()
+    if(TARGET calculator-fasm)
+        server_test(same_look ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/same_look.py
+            $<TARGET_FILE:calculator> $<TARGET_FILE:calculator-fasm>)
+    endif()
+endfunction()
+
 if(TWOTONE_WAYLAND AND PYTHON3)
     # As the user of a package gets them. Programs of other languages cannot start with a
     # library that needs a sanitizer.
@@ -197,44 +249,10 @@ if(TWOTONE_WAYLAND AND PYTHON3)
             ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py idle ${PYTHON3}
             ${PROJECT_SOURCE_DIR}/examples/countdown.py)
     endif()
-    list(TRANSFORM servers REPLACE "^x$" "xwayland" OUTPUT_VARIABLE drivable)
-    foreach(server ${drivable})
-        server_test(drive_window ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_window.py
-            $<TARGET_FILE:window_program>)
-        server_test(drive_text ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_text.py
-            $<TARGET_FILE:text_program>)
-        if(TWOTONE_DEMO)
-            # A short taste, like the random test: the seed, and how many rounds.
-            server_test(drive_menus ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_menus.py
-                $<TARGET_FILE:calculator> 1 20)
-        endif()
-        server_test(drive_colours ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_colours.py
-            $<TARGET_FILE:colour_program>)
-        foreach(calculator ${calculators})
-            foreach(situation idle menu)
-                server_test(lose_server_${situation}_${calculator} ${server} ${PYTHON3}
-                    ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py ${situation}
-                    $<TARGET_FILE:${calculator}>)
-            endforeach()
-            server_test(drive_${calculator} ${server} ${PYTHON3}
-                ${CMAKE_CURRENT_SOURCE_DIR}/drive_calculator.py $<TARGET_FILE:${calculator}>
-                $<TARGET_FILE:draw_display>)
-        endforeach()
-        if(TARGET parts)
-            server_test(drive_parts ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_parts.py
-                $<TARGET_FILE:parts>)
-            server_test(drive_scheme ${server} ${PYTHON3}
-                ${CMAKE_CURRENT_SOURCE_DIR}/drive_scheme.py $<TARGET_FILE:parts>)
-        endif()
-        if(TARGET mockup-mill)
-            server_test(drive_mockups ${server} ${PYTHON3}
-                ${CMAKE_CURRENT_SOURCE_DIR}/drive_mockups.py $<TARGET_FILE:mockup-game>
-                $<TARGET_FILE:mockup-mill>)
-        endif()
-        if(TARGET calculator-fasm)
-            server_test(same_look ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/same_look.py
-                $<TARGET_FILE:calculator> $<TARGET_FILE:calculator-fasm>)
-        endif()
+    drive_everything(wayland)
+    foreach(calculator ${calculators})
+        server_test(lose_server_idle_${calculator} wayland ${PYTHON3}
+            ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py idle $<TARGET_FILE:${calculator}>)
     endforeach()
     if(TWOTONE_DEMO)
         foreach(name drive_slow drive_between)
@@ -245,11 +263,20 @@ if(TWOTONE_WAYLAND AND PYTHON3)
     server_test(drive_held wayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_held.py
         $<TARGET_FILE:held_program>)
     if(TWOTONE_X)
+        # Few, because Sway loses windows of X now and then: docs/known-limits.md
+        drive_window(xwayland)
+        drive_text(xwayland)
+        drive_menus(xwayland)
+        drive_calculator(xwayland calculator)
         server_test(drive_choice xwayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_choice.py
             $<TARGET_FILE:window_program>)
     endif()
 endif()
 if(TWOTONE_X AND PYTHON3)
+    drive_everything(icewm)
+    # A desktop that ignores all modern hints, and where the keyboard follows the pointer.
+    drive_window(twm)
+    drive_calculator(twm calculator)
     foreach(calculator ${calculators})
         server_test(lose_server_idle_${calculator} x ${PYTHON3}
             ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py idle $<TARGET_FILE:${calculator}>)
@@ -265,5 +292,5 @@ if(CMAKE_C_FLAGS MATCHES "-fsanitize")
     message(STATUS "TwoTone: with a sanitizer, the examples are not tested")
 endif()
 if(NOT TWOTONE_WAYLAND)
-    message(STATUS "TwoTone: without Wayland, all tests that play the user in Sway are left out")
+    message(STATUS "TwoTone: without Wayland, all tests in Sway are left out")
 endif()

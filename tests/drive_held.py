@@ -8,7 +8,8 @@ import sys
 import tempfile
 import time
 
-from sway import Program, swaymsg, User, wait_until, windows
+from desktop import Program, User, wait_until, windows
+from sway import swaymsg
 import traffic
 
 user = User()

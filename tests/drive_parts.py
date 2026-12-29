@@ -3,7 +3,7 @@
 Usage: drive_parts.py PROGRAM"""
 import sys
 
-from sway import at_rest, open_menu, Program, Screen, User, wait_shown, wait_until, window
+from desktop import at_rest, open_menu, Program, Screen, User, wait_shown, wait_until, window
 
 user = User()
 program = Program(sys.argv[1])

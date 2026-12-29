@@ -3,7 +3,7 @@
 window that gets another size. Usage: drive_colours.py PROGRAM"""
 import sys
 
-from sway import at_rest, Program, Screen, swaymsg, User, wait_shown, wait_until, window
+from desktop import at_rest, Program, resize, Screen, User, wait_shown, wait_until, window
 
 user = User()
 program = Program(sys.argv[1])
@@ -98,8 +98,8 @@ user.do("wheel -5")
 wait_until(lambda: coloured() == seen, "the picture at the top again")
 
 # Another size: the program hears of it and gives another picture.
-for size in ("900 px 700 px", "720 px 520 px"):
-    swaymsg(f'[title="Colours"] resize set {size}')
+for size in ((900, 700), (720, 520)):
+    resize(window("Colours"), *size)
     at_rest()
 
     def fits():

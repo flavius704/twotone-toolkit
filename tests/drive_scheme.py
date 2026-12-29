@@ -3,7 +3,7 @@
 Usage: drive_scheme.py PARTS_SAMPLER"""
 import sys
 
-from sway import at_rest, open_menu, Program, Screen, User, wait_until, window
+from desktop import at_rest, open_menu, Program, Screen, User, wait_until, window
 
 TITLE = "TwoTone Parts (Sampler)"
 BLACK, WHITE = (0, 0, 0), (255, 255, 255)

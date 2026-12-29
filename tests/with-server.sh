@@ -2,6 +2,8 @@
 # Runs a command with a display server of its own, without a screen.
 #
 #   with-server.sh x COMMAND...         an X server (Xvfb), no window manager
+#   with-server.sh icewm COMMAND...     the same with the window manager IceWM
+#   with-server.sh twm COMMAND...       the same with twm, which knows no modern hints
 #   with-server.sh wayland COMMAND...   Sway
 #   with-server.sh xwayland COMMAND...  Sway, but the toolkit uses X
 #
@@ -11,11 +13,19 @@ set -eu
 
 kind=$1
 shift
+manager=
+case $kind in
+icewm | twm)
+    manager=$kind
+    kind=x
+    ;;
+esac
 # The name of a socket has 103 letters at most, and Sway needs about 45 of them.
 place=${TMPDIR:-/tmp}
 [ ${#place} -le 55 ] || place=/tmp
 work=$(mktemp -d "$place/twotone.XXXXXX")
 server=
+managing=
 command=
 watcher=
 claim=
@@ -45,6 +55,7 @@ finish() {
     trap '' INT TERM HUP
     # Still running only if we were stopped. It has to end its own programs.
     [ -z "$command" ] || end "$command"
+    [ -z "$managing" ] || end "$managing"
     [ -z "$server" ] || end "$server"
     # Not earlier: we may still be killed while we wait for the others.
     [ -z "$watcher" ] || kill "$watcher" 2> /dev/null || true
@@ -85,7 +96,7 @@ wait_for() { # file
     done
 }
 
-unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK TT_SCALE TT_BACKEND TT_COLOURS || true
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK TEST_MANAGER TEST_MANAGER_NAME TT_SCALE TT_BACKEND TT_COLOURS || true
 DISPLAY=
 if [ "$kind" = x ]; then
     # Some servers would all take the number 0, and each the place of the one before.
@@ -100,7 +111,9 @@ watch > /dev/null 2>&1 < /dev/null &
 watcher=$!
 
 if [ "$kind" = x ]; then
-    command -v Xvfb > /dev/null || exit 77
+    for program in Xvfb $manager ${manager:+setxkbmap}; do
+        command -v "$program" > /dev/null || exit 77
+    done
     # If two servers make this at the same time, one of them gives up.
     mkdir -m 1777 /tmp/.X11-unix 2> /dev/null || true
     Xvfb ":$number" -displayfd 3 -screen 0 "${TEST_SCREEN:-1280x800x24}" -nolisten tcp -noreset \
@@ -110,6 +123,18 @@ if [ "$kind" = x ]; then
     wait_for "$work/ready"
     DISPLAY=:$(cat "$work/ready")
     export DISPLAY
+    if [ -n "$manager" ]; then
+        # Its own settings, not those of the user. A task bar would take room from the windows.
+        mkdir "$work/icewm"
+        echo "ShowTaskBar=0" > "$work/icewm/preferences"
+        printf 'NoDefaults\nNoGrabServer\nRandomPlacement\n' > "$work/twmrc"
+        case $manager in
+        icewm) ICEWM_PRIVCFG=$work/icewm icewm --splash= > "$work/log-manager" 2>&1 & ;;
+        twm) twm -f "$work/twmrc" > "$work/log-manager" 2>&1 & ;;
+        esac
+        managing=$!
+        export TEST_MANAGER="$managing" TEST_MANAGER_NAME="$manager"
+    fi
 else
     command -v sway > /dev/null || exit 77
     chmod 700 "$work"

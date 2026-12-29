@@ -6,7 +6,8 @@ import subprocess
 import sys
 import time
 
-from sway import Program, Screen, User, at_rest, wait_until, window, windows
+from desktop import (at_rest, Program, Screen, User, wait_focused, wait_until, window,
+                     windows)
 
 NAME = "TwoTone Calculator (Sampler)"
 ABOUT = "About " + NAME
@@ -32,6 +33,7 @@ class Calculator:
         wait_until(lambda: window(NAME) and window(NAME)[3:5] == size, f"the size {size}")
         assert window(NAME).application == APPLICATION, window(NAME)
         self.shows("0")
+        wait_focused(NAME)
         at_rest()
 
     def spot(self, x, y):
@@ -96,13 +98,13 @@ class Calculator:
             self.becomes(False, *title, "the menus to close")
 
     def about_open(self):
-        wait_until(lambda: window(ABOUT) and window(ABOUT).focused, "the About box")
+        wait_focused(ABOUT)
         assert window(ABOUT).application == APPLICATION, window(ABOUT)
         at_rest()
 
     def about_closed(self):
         wait_until(lambda: not window(ABOUT), "the About box to close")
-        wait_until(lambda: window(NAME).focused, "the Calculator to have the keyboard")
+        wait_focused(NAME)
         at_rest()
 
 
@@ -169,14 +171,16 @@ def mouse_alone(scale):
     c.shows("8")
 
     # The Calculator does not listen while the box is open, and keys go to the
-    # box, although Sway lets the Calculator cover it.
+    # box, although the desktop gives the keyboard to the Calculator.
     c.click(*c.HELP)
     c.menu_open(c.HELP)
     c.move(100, 50)
     c.becomes(True, *c.ABOUT, "the entry to be chosen")
     user.do("down", "up")
     c.about_open()
-    c.click(50, 380)
+    box, (x, y) = window(ABOUT), c.spot(300, 8)
+    assert not (box.x <= x < box.x + box.width and box.y <= y < box.y + box.height), "it is covered"
+    c.click(300, 8)
     wait_until(lambda: window(NAME).focused, "the Calculator to be in front")
     at_rest()
     user.do("key 5", "key Escape")

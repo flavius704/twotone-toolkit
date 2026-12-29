@@ -9,7 +9,7 @@ import tempfile
 import time
 
 from between import Between
-from sway import Program, User, at_rest, wait_until, windows
+from desktop import Program, User, at_rest, wait_until, windows
 import traffic
 
 FILE, HELP = (9, 8), (65, 8) # spots in the titles of the menus

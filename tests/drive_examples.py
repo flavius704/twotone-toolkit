@@ -6,7 +6,8 @@ started with this Python."""
 import sys
 import time
 
-from sway import Program, Screen, User, at_rest, swaymsg, wait_until, windows
+from desktop import Program, Screen, User, at_rest, wait_until, windows
+from sway import swaymsg
 
 user = User()
 

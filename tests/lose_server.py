@@ -7,12 +7,12 @@ import signal
 import sys
 import time
 
-from sway import Program, User, at_rest, processor_time, wait_until, windows
+from desktop import IS_ALONE, Program, User, at_rest, processor_time, wait_until, windows
 
 
 situation, *command = sys.argv[1:]
 program = Program(*command)
-if "SWAYSOCK" in os.environ:
+if not IS_ALONE:
     wait_until(lambda: windows(), "a window")
     at_rest()
 else:
