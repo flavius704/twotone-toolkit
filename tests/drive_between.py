@@ -94,6 +94,9 @@ class Calculator:
         user.do("key Escape", "key q ctrl")
         if self.program.end() != 0:
             sys.exit("The Calculator did not end well")
+        self.between.thread.join(5)
+        if self.between.thread.is_alive():
+            sys.exit("Something still stands between Sway and a program that has ended")
 
 
 # The server moves the keyboard into the File menu, and in the same moment the

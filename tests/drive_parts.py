@@ -30,7 +30,8 @@ def opens(area, what, *actions):
     """The same, if a menu or a list opens there."""
     at_rest()
     before = part(*area)
-    open_menu(user, lambda: part(*area) != before, what, *actions)
+    open_menu(user, lambda: part(*area) != before,
+              (left + area[0], top + area[1], area[2], area[3]), what, *actions)
     at_rest()
 
 

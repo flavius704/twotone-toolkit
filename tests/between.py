@@ -21,7 +21,8 @@ class Between:
         self.lock = threading.Lock()
         self.last = None
         self.holding = False
-        threading.Thread(target=self.run, daemon=True).start()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
 
     def add(self, thing, number, *arguments):
         """An event of an object such as wl_keyboard#12, with whole numbers as
@@ -61,7 +62,10 @@ class Between:
         while True:
             readable, _, _ = select.select([program, server], [], [], 0.01)
             for source in readable:
-                data, files, _, _ = socket.recv_fds(source, 65536, 28)
+                try:
+                    data, files, _, _ = socket.recv_fds(source, 65536, 28)
+                except ConnectionResetError: # it ended with something of ours unread
+                    data, files = b"", []
                 if not data:
                     program.close()
                     server.close()

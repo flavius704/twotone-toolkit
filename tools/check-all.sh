@@ -110,6 +110,8 @@ for name in $server_builds; do
     # This one is not even built where mounts are forbidden.
     grep -q ' test_mounts_' "$work/$name.server" ||
         { echo "$name: the lists of mounted disks were not tested"; exit 1; }
+    # Known (docs/known-limits.md), but nobody should have to look for it.
+    grep -h 'not shown by Sway' "$work/$name/Testing/Temporary/LastTest.log" || true
 done
 
 say "Neither X nor Wayland: must be refused"

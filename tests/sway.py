@@ -96,7 +96,7 @@ class XAttributes(ctypes.Structure):
 
 
 def menus_in_x():
-    """How many menus and lists are open, if one asks the X server and not Sway."""
+    """The places of the menus and lists that are open, if one asks the X server, not Sway."""
     x = ctypes.CDLL(ctypes.util.find_library("X11"))
     pointer, number = ctypes.c_void_p, ctypes.c_ulong
     x.XOpenDisplay.restype, x.XDefaultRootWindow.restype = pointer, number
@@ -108,24 +108,31 @@ def menus_in_x():
     x.XSetErrorHandler(ignore)
     x.XQueryTree(display, number(x.XDefaultRootWindow(display)), ctypes.byref(root),
                  ctypes.byref(parent), ctypes.byref(windows_there), ctypes.byref(count))
-    found = 0
+    found = []
     for i in range(count.value):
         about = XAttributes()
         if x.XGetWindowAttributes(display, number(windows_there[i]), ctypes.byref(about)):
-            found += about.state == 2 and about.override_redirect and about.width > 10
+            if about.state == 2 and about.override_redirect and about.width > 10:
+                found.append((about.x, about.y, about.width, about.height))
     x.XCloseDisplay(display)
     return found
 
 
-def open_menu(user, is_seen, what, *actions):
+def open_menu(user, is_seen, place, what, *actions):
     """Does something that opens a menu or a list, and waits until it is seen. If Sway is
     slow, it sometimes never shows a window of X that is there: docs/known-limits.md. That is
-    not the fault of our program, but only if the X server says that the window is open."""
+    not the fault of our program, but only if the X server says that one is open, and that its
+    middle is in this place of the screen: x, y, width, height."""
+    def is_there():
+        return any(place[0] <= x + width // 2 < place[0] + place[2] and
+                   place[1] <= y + height // 2 < place[1] + place[3]
+                   for x, y, width, height in menus_in_x())
+
     for _ in range(3):
         user.do(*actions)
         if comes(is_seen, 5):
             return
-        if "WAYLAND_DISPLAY" in os.environ or not menus_in_x():
+        if "WAYLAND_DISPLAY" in os.environ or not is_there():
             break
         print(f"Open in X, but not shown by Sway: {what}. Once more", flush=True)
         user.do("up", "key Escape")
