@@ -15,6 +15,7 @@
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 typedef struct {
@@ -117,8 +118,12 @@ static void x_disconnect(void)
         if (input_method != NULL)
             XCloseIM(input_method);
         XFreeGC(display, pen);
+        XCloseDisplay(display);
+    } else {
+        /* XCloseDisplay() would talk to the server once more: see server_has_closed(). The
+         * little that Xlib keeps then does not matter: this happens once. */
+        close(ConnectionNumber(display));
     }
-    XCloseDisplay(display);
     XSetErrorHandler(other_error_handler);
     XSetIOErrorHandler(other_io_handler);
     display = NULL;
@@ -331,8 +336,8 @@ static void place_menu(int window, const tti_opening *opening, int width, int he
 }
 
 /* While a menu is open, it gets all clicks, so that one outside of our windows closes it.
- * The keyboard is not taken: keys come to the window that owns the menu, because it has the
- * focus. So no fault here can keep them from other programs. */
+ * The keyboard is not taken: keys come to the window that owns the menu, if it has the focus.
+ * So no fault here can keep them from other programs. */
 static int grab_pointer(Window id)
 {
     unsigned events = ButtonPressMask | ButtonReleaseMask | PointerMotionMask;
@@ -566,7 +571,7 @@ static void open_input_method(void)
     input_method_tried = 1;
     if (before == NULL)
         return;
-    strcpy(before, now);
+    memcpy(before, now, strlen(now) + 1);
     setlocale(LC_CTYPE, "");
     if (XSupportsLocale() && XSetLocaleModifiers("") != NULL)
         input_method = XOpenIM(display, NULL, NULL, NULL);
@@ -962,21 +967,19 @@ static int has_lost_focus(int window)
  * It is no reason that a hotkey program looks at a key. The event may be old, so the server
  * is asked who has the focus now.
  *
- * Where no window has the focus, keys go to the one under the pointer: that can be the menu. */
-static void close_menus_of(int window, int mode)
+ * Which of our windows had it does not matter: a list in a dialog also gets the keys of the
+ * window behind it. */
+static void close_menus(int mode)
 {
-    if (windows[window].kind == TTI_MENU)
-        window = windows[window].owner;
-    if ((mode != NotifyNormal && mode != NotifyWhileGrabbed) || !menu_is_open() ||
-        !has_lost_focus(window))
+    if (mode != NotifyNormal && mode != NotifyWhileGrabbed)
         return;
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
-        if (windows[i].id != 0 && windows[i].kind == TTI_MENU && windows[i].owner == window)
+        if (windows[i].id != 0 && windows[i].kind == TTI_MENU && has_lost_focus(windows[i].owner))
             tti_window_dismissed(i);
 }
 
 /* The input method takes the keys it needs, for instance a dead key, but only while a
- * text field has the keyboard: everywhere else, a key is a key. */
+ * text field has the keyboard: everywhere else, and in an open menu, a key is a key. */
 static int is_filtered(XEvent *event)
 {
     int window;
@@ -985,7 +988,7 @@ static int is_filtered(XEvent *event)
         return 0;
     if (event->type == KeyPress || event->type == KeyRelease) {
         window = find_window(event->xkey.window);
-        if (window < 0 || !windows[window].has_text)
+        if (window < 0 || !windows[window].has_text || menu_is_open())
             return 0;
     }
     return XFilterEvent(event, None);
@@ -1083,16 +1086,28 @@ static void handle(XEvent *event)
     case FocusIn: tti_window_focused(window); break;
     case FocusOut:
         tti_keyboard_left(window);
-        close_menus_of(window, event->xfocus.mode);
+        close_menus(event->xfocus.mode);
         break;
     default: break;
     }
+}
+
+/* A server that is gone is noticed here, before Xlib notices it. Xlib then gives back a lock
+ * that it does not have. Most systems let that pass, but OpenBSD ends the program. */
+static int server_has_closed(void)
+{
+    struct pollfd server = {ConnectionNumber(display), POLLIN, 0};
+    char byte;
+
+    return poll(&server, 1, 0) == 1 && recv(server.fd, &byte, 1, MSG_PEEK) == 0;
 }
 
 static int x_receive(void)
 {
     XEvent event;
 
+    if (!lost && server_has_closed())
+        lost = 1;
     /* XPending() also sends what waits, and reads what has arrived. */
     while (!lost && XPending(display) > 0) {
         XNextEvent(display, &event);

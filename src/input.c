@@ -112,7 +112,7 @@ void tti_input_let_go(void)
 static void let_key_go(void);
 
 /* The user looks elsewhere: others may look here. */
-static void hide_password(int window)
+void tti_input_hide_password(int window)
 {
     int focus = tti_windows[window].focus;
 
@@ -122,7 +122,7 @@ static void hide_password(int window)
 
 void tti_input_covered(int window)
 {
-    hide_password(window);
+    tti_input_hide_password(window);
     if (tti_menu_window() >= 0 && tti_windows[tti_menu_window()].owner == window)
         tti_menu_close();
     tti_input_let_go();
@@ -1086,6 +1086,7 @@ void tti_middle(int window, int x, int y, uint32_t time)
 {
     int item;
 
+    alt_alone = 0;
     if (tti_menu_window() >= 0 || dialog_of(window) >= 0 || !to_units(window, &x, &y))
         return;
     item = item_at(window, x, y);
@@ -1101,6 +1102,7 @@ void tti_right(int window, int x, int y, uint32_t time)
 {
     const tti_window *w = &tti_windows[window];
 
+    alt_alone = 0;
     if (!to_units(window, &x, &y) ||
         (window == tti_menu_window() &&
          tti_rect_contains((tti_rect){0, 0, w->width, w->height}, x, y)))
@@ -1116,6 +1118,7 @@ void tti_wheel(int window, int x, int y, int down, uint32_t time)
 {
     int item;
 
+    alt_alone = 0;
     down = units(down, 1);
     if (tti_menu_window() >= 0) {
         tti_menu_wheel(down);
@@ -1462,7 +1465,8 @@ static void key_down(int window, int code, int key, int modifiers, const char *t
     if (key == TTI_KEY_ALT || (key == 0 && text[0] == '\0'))
         return;
     if (tti_menu_window() >= 0) {
-        if (is_moving_key(key))
+        /* Held to the side, it would run through the menus round and round. */
+        if (is_moving_key(key) && key != TT_KEY_LEFT && key != TT_KEY_RIGHT)
             repeat_later(window, code);
         tti_menu_key(key, modifiers);
         return;
@@ -1531,7 +1535,7 @@ void tti_keyboard_left(int window)
     alt_alone = 0;
     modifiers_down = 0;
     again.code = -1;
-    hide_password(window);
+    tti_input_hide_password(window);
     if (key_held.window == window)
         let_key_go();
 }

@@ -187,6 +187,7 @@ static void open_menu(int title, int down)
 
     tti_menu_close();
     tti_input_let_go(); /* from now on the menu gets the pointer */
+    tti_input_hide_password(owner);
     if (is_dropdown ? tti_items[title].entries->count == 0 : tti_items[title].first < 0)
         return;
     window = tti_window_add(TTI_MENU, owner);

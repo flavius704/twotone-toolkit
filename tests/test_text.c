@@ -2,6 +2,8 @@
 #include "redraw.h"
 #include "clipboard.h"
 #include "field.h"
+#include "menu.h"
+#include "random.h"
 #include "user.h"
 
 #include <limits.h>
@@ -351,20 +353,20 @@ static void check_area(void)
     key(window, TT_KEY_TAB, 0);
     CHECK(!has_frame(area) && has(area, "one\ntwo\nthree\nfour"));
 
-    srand(6);
+    random_state = 6;
     point(TTI_PRESS, area);
     point(TTI_RELEASE, area);
     for (int i = 0; i < 3000; i++) {
         static const int keys[] = {'a', 'b', ' ', ' ', TT_KEY_ENTER, 0x10D, TT_KEY_BACKSPACE,
                                    TT_KEY_DELETE, TT_KEY_LEFT, TT_KEY_UP, TT_KEY_DOWN, 'v'};
-        int symbol = keys[rand() % 12];
+        int symbol = keys[next_number() % 12];
         int count;
         int *kept;
         /* The lines near a change are broken again, the others are kept. That has to give
          * the same as breaking all of them. */
         if (i % 100 == 0)
             tti_clipboard_offer(TTI_CLIPBOARD, "many words and\na second line, too", 33);
-        key(window, symbol, symbol == 'v' ? TT_CTRL : rand() % 9 == 0 ? TT_SHIFT : 0);
+        key(window, symbol, symbol == 'v' ? TT_CTRL : next_number() % 9 == 0 ? TT_SHIFT : 0);
         count = field->line_count;
         kept = malloc((size_t)count * sizeof *kept);
         CHECK(kept != NULL);
@@ -408,6 +410,62 @@ static void check_repeats(void)
     CHECK(tt_set_focus(field) == 0);
     tti_key(place, TTI_KEY_AGAIN, 39, 's', 0, "s", 0);
     CHECK(has(field, "aa") && has(other, "s"));
+}
+
+/* In a menu: down the rows it goes on, but not round and round through the menus. */
+static void check_repeats_in_menu(void)
+{
+    int file = tt_menu(window, "File");
+    int edit = tt_menu(window, "Edit");
+    int view = tt_menu(window, "View");
+    int place = place_of(window);
+
+    tt_menu_item(file, "Quit");
+    tt_menu_item(edit, "Cut");
+    tt_menu_item(edit, "Copy");
+    tt_menu_item(edit, "Paste");
+    tt_menu_item(view, "All");
+    settle();
+    key(window, TT_KEY_F1 + 9, 0);
+    CHECK(tti_key(place, TTI_KEY_DOWN, 114, TT_KEY_RIGHT, 0, "", 0) == 0);
+    tti_key(place, TTI_KEY_AGAIN, 114, TT_KEY_RIGHT, 0, "", 0);
+    tti_key(place, TTI_KEY_UP, 114, TT_KEY_RIGHT, 0, "", 0);
+    CHECK(tti_menu_window() >= 0 &&
+          tti_windows[tti_menu_window()].item == tti_item_find(edit));
+    CHECK(tti_key(place, TTI_KEY_DOWN, 116, TT_KEY_DOWN, 0, "", 0) == 1);
+    tti_key(place, TTI_KEY_AGAIN, 116, TT_KEY_DOWN, 0, "", 0);
+    CHECK(strcmp(tti_items[tti_menu_selected()].text, "Paste") == 0);
+    tti_key(place, TTI_KEY_UP, 116, TT_KEY_DOWN, 0, "", 0);
+    tti_menu_close();
+}
+
+/* Alt alone opens the menu when it is let go, but not if the mouse did something. */
+static void check_alt_and_mouse(void)
+{
+    int field = tt_field(window, "");
+    int place = place_of(window);
+    const tti_item *it = &tti_items[tti_item_find(field)];
+
+    tt_menu_item(tt_menu(window, "File"), "Quit");
+    tt_menu_item(tt_context_menu(field), "Clear");
+    CHECK(tt_set_focus(field) == 0);
+    settle();
+    for (int what = 0; what < 5; what++) {
+        int x = it->rect.x + 5;
+        int y = it->rect.y + 5;
+        CHECK(tti_menu_window() < 0);
+        tti_key(place, TTI_KEY_DOWN, 64, TTI_KEY_ALT, 0, "", 0);
+        switch (what) {
+        case 0: break;
+        case 1: tti_wheel(place, x, y, 1, 0); break;
+        case 2: tti_middle(place, x, y, 0); break;
+        case 3: point(TTI_PRESS, field); point(TTI_RELEASE, field); break;
+        default: tti_right(place, x, y, 0); break;
+        }
+        tti_key(place, TTI_KEY_UP, 64, TTI_KEY_ALT, TT_ALT, "", 0);
+        CHECK((tti_menu_window() >= 0) == (what == 0 || what == 4));
+        tti_menu_close();
+    }
 }
 
 /* Is the table of lines the same as after breaking everything? */
@@ -620,7 +678,7 @@ static void check_eye(void)
     CHECK(tt_set_focus(secret) == 0);
     settle();
     type("horse");
-    for (int how = 0; how < 8; how++) {
+    for (int how = 0; how < 9; how++) {
         CHECK(!it->field->revealed && tt_set_focus(secret) == 0);
         tti_pointer(place_of(window), TTI_PRESS, it->rect.x + it->rect.width - 20,
                     it->rect.y + 20, 0);
@@ -641,7 +699,14 @@ static void check_eye(void)
         case 3: CHECK(tt_set_enabled(secret, 0) == 0 && tt_set_enabled(secret, 1) == 0); break;
         case 4: CHECK(tt_set_read_only(secret, 1) == 0 && tt_set_read_only(secret, 0) == 0); break;
         case 5: tti_keyboard_left(place_of(window)); break; /* others may look now */
-        case 6: tt_close(tt_ask(window, "Question", "Sure?", "Yes", NULL, NULL)); break;
+        case 6: /* into a menu */
+            tt_menu_item(tt_menu(window, "File"), "Quit");
+            settle();
+            key(window, TT_KEY_F1 + 9, 0);
+            CHECK(tti_menu_window() >= 0 && !it->field->revealed);
+            tti_menu_close();
+            break;
+        case 7: tt_close(tt_ask(window, "Question", "Sure?", "Yes", NULL, NULL)); break;
         default: CHECK(tt_set_text(secret, "") == 0); break;
         }
         settle();
@@ -723,7 +788,8 @@ int main(void)
                                            check_forgotten, check_resized,
                                            check_cursor_at_end, check_eye,
                                            check_late_answer, check_bar,
-                                           check_number, check_area, check_repeats};
+                                           check_number, check_area, check_repeats,
+                                           check_repeats_in_menu, check_alt_and_mouse};
 
     setenv("TT_SCALE", "1", 1);
     check_reading();

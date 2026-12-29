@@ -11,6 +11,8 @@ void tti_input_forget(int window);
 
 /* Whatever the pointer holds down counts as let go, and nothing is pressed. */
 void tti_input_let_go(void);
+/* The dots come back when the user goes elsewhere: also into a menu. */
+void tti_input_hide_password(int window);
 /* A dialog is going to open in front of this window: its menu closes, and nothing
  * in it is held any more. */
 void tti_input_covered(int window);

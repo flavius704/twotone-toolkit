@@ -267,6 +267,8 @@ static void check_focus_and_menu(void)
                                        0);
     Window window;
     int handle;
+    int question;
+    int list;
 
     XMapWindow(outside, other);
     CHECK(tt_init(TT_API_1) == 0);
@@ -315,6 +317,20 @@ static void check_focus_and_menu(void)
     XWarpPointer(outside, None, window, 0, 0, 0, 0, 20, 60);
     settle();
     press_after_focus(window, NotifyUngrab, code);
+    CHECK(is_menu_open());
+    XSetInputFocus(outside, other, RevertToNone, CurrentTime);
+    settle();
+    CHECK(!is_menu_open());
+    /* A list in a dialog, opened while the window behind it has the focus. */
+    XSetInputFocus(outside, window, RevertToNone, CurrentTime);
+    question = tt_dialog(handle, "Question");
+    list = tt_dropdown(question);
+    CHECK(tt_add(list, "One") >= 0 && tt_set_focus(list) == 0);
+    CHECK(tt_show(question) == 0);
+    settle();
+    XSetInputFocus(outside, window, RevertToNone, CurrentTime);
+    settle();
+    press_after_focus(window, NotifyUngrab, XKeysymToKeycode(outside, XK_space));
     CHECK(is_menu_open());
     XSetInputFocus(outside, other, RevertToNone, CurrentTime);
     settle();
