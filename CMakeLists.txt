@@ -37,6 +37,10 @@ set(sources
     src/editor.c
     src/field.c
     src/clipboard.c
+    src/ask.c
+    src/chooser.c
+    src/folder.c
+    src/places.c
     src/layout.c
     src/menu.c
     src/toolkit.c
@@ -52,12 +56,27 @@ set(sources
 set(definitions _POSIX_C_SOURCE=200809L)
 set(private_packages "")
 
+# The file chooser reads folders in a thread of its own.
+find_package(Threads REQUIRED)
+list(APPEND libraries Threads::Threads)
+list(APPEND private_libraries ${CMAKE_THREAD_LIBS_INIT})
+# The BSDs say in this way what is mounted. NetBSD has the same function in another header.
+include(CheckSymbolExists)
+check_symbol_exists(getmntinfo "sys/types.h;sys/statvfs.h" TWOTONE_HAS_STATVFS_MOUNTS)
+check_symbol_exists(getmntinfo "sys/param.h;sys/types.h;sys/mount.h" TWOTONE_HAS_GETMNTINFO)
+if(TWOTONE_HAS_STATVFS_MOUNTS)
+    list(APPEND definitions TWOTONE_HAS_STATVFS_MOUNTS)
+endif()
+if(TWOTONE_HAS_STATVFS_MOUNTS OR TWOTONE_HAS_GETMNTINFO)
+    list(APPEND sources src/places_bsd.c)
+    list(APPEND definitions TWOTONE_HAS_GETMNTINFO)
+endif()
+
 if(TWOTONE_X)
     pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
     list(APPEND sources src/carrier_x.c)
     list(APPEND definitions TWOTONE_X)
     # Since libX11 1.7. Without it, Xlib ends the program when the server does.
-    include(CheckSymbolExists)
     set(CMAKE_REQUIRED_LIBRARIES PkgConfig::X11)
     check_symbol_exists(XSetIOErrorExitHandler X11/Xlib.h TWOTONE_X_EXIT_HANDLER)
     unset(CMAKE_REQUIRED_LIBRARIES)

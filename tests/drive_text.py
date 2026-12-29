@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from sway import at_rest, start, User, wait_until, window
+from sway import at_rest, clock, start, User, wait_until, window
 
 installed = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.lower()
 LANGUAGE = next((name for name in ("lt_LT.UTF-8", "en_US.UTF-8", "C.UTF-8")
@@ -40,9 +40,9 @@ class Text:
         return self.ask()[item][1]
 
     def expect(self, wanted, what, item="field", seconds=5):
-        end = time.monotonic() + seconds
+        end = clock() + seconds
         while (found := self.text(item)) != wanted:
-            if time.monotonic() > end:
+            if clock() > end:
                 sys.exit(f"{what}: {found!r} and not {wanted!r}")
             time.sleep(0.02)
 
@@ -163,9 +163,9 @@ def passwords(user):
 
 def alive(limit, what):
     """The program answers all the time."""
-    asked = time.monotonic()
+    asked = clock()
     found = program.ask()
-    took = time.monotonic() - asked
+    took = clock() - asked
     if took > limit:
         sys.exit(f"{what}: no answer for {took:.2f} s")
     return found
@@ -175,9 +175,9 @@ def much(user):
     """100 MB on the clipboard. The area takes its first 1,000,000 bytes."""
     source = paste_into(False, b"0123456789 abcdefghi\n" * 5000000)
     user.do("key Tab", "key v ctrl")
-    end = time.monotonic() + 25
+    end = clock() + 25
     while (found := alive(1.5, "a large text"))["area"][0] == 0:
-        if time.monotonic() > end:
+        if clock() > end:
             sys.exit("the large text never came")
         time.sleep(0.02)
     if not 990000 <= found["area"][0] <= 1000000:

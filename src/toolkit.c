@@ -53,7 +53,7 @@ int tti_add(int kind, int parent, const char *text)
         return TT_ERROR_VALUE;
     window = tti_items[parent].window;
     item = tti_item_add(kind, window, parent, text);
-    if (item >= 0 && kind == TTI_MENU_ENTRY)
+    if (item >= 0 && tti_item_is_menu(tti_items[parent].kind))
         tti_menu_arrange(parent);
     else if (item >= 0)
         tti_window_arrange(window);
@@ -98,10 +98,33 @@ int tt_label(int parent, const char *text)
     return tti_handle_or_error(label);
 }
 
-int tt_line(int parent) { return tti_handle_or_error(tti_add(TTI_LINE, tti_find_parent(parent), "")); }
+/* The place of a menu, or an error. */
+static int find_menu(int handle)
+{
+    int menu = tti_find(handle);
+
+    return menu >= 0 && !tti_item_is_menu(tti_items[menu].kind) ? TT_ERROR_HANDLE : menu;
+}
+
+int tt_line(int parent)
+{
+    int menu = find_menu(parent);
+
+    if (menu >= 0)
+        return tti_handle_or_error(tti_add(TTI_MENU_LINE, menu, ""));
+    return tti_handle_or_error(tti_add(TTI_LINE, tti_find_parent(parent), ""));
+}
 
 int tt_check(int parent, const char *text)
 {
+    int menu = find_menu(parent);
+
+    if (menu >= 0) {
+        int entry = tti_add(TTI_MENU_ENTRY, menu, text);
+        if (entry >= 0)
+            tti_items[entry].ticks = 1;
+        return tti_handle_or_error(entry);
+    }
     return tti_handle_or_error(tti_add(TTI_CHECK, tti_find_parent(parent), text));
 }
 
@@ -233,7 +256,7 @@ int tt_weight(int handle, int columns, int rows)
         return item;
     if (tti_items[item].parent < 0 || tti_is_ours(item) ||
         !tti_item_holds_items(tti_items[tti_items[item].parent].kind) ||
-        tti_items[item].kind == TTI_MENU_TITLE)
+        tti_item_is_of_menu(tti_items[item].kind))
         return TT_ERROR_HANDLE;
     if (columns < 0 || columns > 100 || rows < 0 || rows > 100)
         return TT_ERROR_VALUE;
@@ -252,7 +275,7 @@ int tt_set_size(int handle, int width, int height)
     if (item < 0)
         return item;
     if (tti_is_ours(item) || tti_items[item].kind == TTI_PAGE ||
-        tti_items[item].kind == TTI_MENU_TITLE || tti_items[item].kind == TTI_MENU_ENTRY)
+        tti_item_is_of_menu(tti_items[item].kind))
         return TT_ERROR_HANDLE;
     if (width < 0 || width > MOST || height < 0 || height > MOST)
         return TT_ERROR_VALUE;
@@ -272,11 +295,69 @@ int tt_menu(int window, const char *title)
 
 int tt_menu_item(int menu, const char *text)
 {
-    int title = tti_find(menu);
+    return tti_handle_or_error(tti_add(TTI_MENU_ENTRY, find_menu(menu), text));
+}
 
-    if (title >= 0 && tti_items[title].kind != TTI_MENU_TITLE)
+int tt_context_menu(int handle)
+{
+    int item = tti_find(handle);
+    int root;
+    int context;
+
+    if (item < 0)
+        return item;
+    if (tti_is_ours(item) || tti_item_is_of_menu(tti_items[item].kind))
         return TT_ERROR_HANDLE;
-    return tti_handle_or_error(tti_add(TTI_MENU_ENTRY, title, text));
+    root = tti_windows[tti_items[item].window].item;
+    for (int i = tti_items[root].first; i >= 0; i = tti_items[i].next)
+        if (tti_items[i].kind == TTI_CONTEXT && tti_items[i].belongs_to == item)
+            return TT_ERROR_VALUE;
+    context = tti_add(TTI_CONTEXT, root, "");
+    if (context >= 0)
+        tti_items[context].belongs_to = item;
+    return tti_handle_or_error(context);
+}
+
+int tt_set_help(int handle, const char *text)
+{
+    int item = tti_find(handle);
+    tti_window *w;
+    char *copy;
+
+    if (item < 0)
+        return item;
+    if (tti_is_ours(item) || tti_items[item].kind == TTI_MENU_LINE ||
+        tti_items[item].kind == TTI_CONTEXT)
+        return TT_ERROR_HANDLE;
+    if (!tti_text_acceptable(text, TTI_TITLE_MOST))
+        return TT_ERROR_VALUE;
+    copy = tti_text_copy(text);
+    if (copy == NULL)
+        return TT_ERROR_MEMORY;
+    tti_text_repair(copy);
+    free(tti_items[item].help);
+    tti_items[item].help = copy;
+    w = &tti_windows[tti_items[item].window];
+    if (!w->has_help)
+        tti_window_arrange(tti_items[item].window);
+    w->has_help = 1;
+    w->explained = NULL; /* the same memory can have another text now */
+    return 0;
+}
+
+int tt_set_optional(int handle, int optional)
+{
+    int item = tti_find(handle);
+
+    if (item < 0)
+        return item;
+    if (tti_is_ours(item) || tti_items[item].parent < 0 ||
+        tti_items[tti_items[item].parent].kind != TTI_GRID)
+        return TT_ERROR_HANDLE;
+    tti_items[item].optional = optional != 0;
+    tti_windows[tti_items[item].window].has_optional = 1;
+    tti_window_arrange(tti_items[item].window);
+    return 0;
 }
 
 static int has_text(int kind)
@@ -284,6 +365,8 @@ static int has_text(int kind)
     switch (kind) {
     case TTI_GRID:
     case TTI_LINE:
+    case TTI_MENU_LINE:
+    case TTI_CONTEXT:
     case TTI_PAGES:
     case TTI_OPTIONS:
     case TTI_DROPDOWN:
@@ -387,6 +470,8 @@ int tt_set_read_only(int handle, int read_only)
 
     if (item < 0)
         return item;
+    if (read_only)
+        tti_field_give_up(item);
     tti_items[item].field->read_only = read_only != 0;
     tti_input_changed(item);
     return 0;
@@ -500,6 +585,7 @@ static int value_range(const tti_item *item, int *least, int *most)
             ++*most;
         return 1;
     case TTI_CHECK: *most = 1; return 1;
+    case TTI_MENU_ENTRY: *most = 1; return item->ticks;
     case TTI_OPTIONS:
     case TTI_DROPDOWN:
     case TTI_LIST:
@@ -536,8 +622,9 @@ int tt_set_value(int handle, int value)
         tti_input_open_page(item, value);
         return 0;
     }
+    /* A program may do this all the time, while the user is typing. */
     if (tti_items[item].kind == TTI_NUMBER)
-        return tti_field_set_number(item, value);
+        return tti_items[item].value == value ? 0 : tti_field_set_number(item, value);
     if (tti_rows_are(item)) {
         tti_rows_choose(item, value);
         return 0;
@@ -570,6 +657,7 @@ int tt_set_range(int handle, int least, int most, int step)
 {
     int item = tti_find(handle);
     tti_item *it;
+    int value;
 
     if (item < 0)
         return item;
@@ -581,12 +669,14 @@ int tt_set_range(int handle, int least, int most, int step)
     it->least = least;
     it->most = most;
     it->step = step;
-    if (it->value > most)
-        it->value = most;
-    if (it->value < least && it->kind != TTI_PROGRESS)
-        it->value = least;
+    value = it->value > most ? most : it->value < least ? least : it->value;
+    if (it->kind == TTI_PROGRESS && it->value < 0)
+        value = it->value;
     tti_input_changed(item);
-    return it->kind == TTI_NUMBER ? tti_field_set_number(item, it->value) : 0;
+    if (it->kind == TTI_NUMBER && value != it->value)
+        return tti_field_set_number(item, value);
+    it->value = value;
+    return 0;
 }
 
 int tt_set_stop(int handle, int stop)
@@ -604,7 +694,7 @@ int tt_set_stop(int handle, int stop)
 
 static int is_key(int key)
 {
-    return (key > 0 && key <= 0x10FFFF) || (key >= TT_KEY_LEFT && key <= TT_KEY_INSERT) ||
+    return (key > 0 && key <= 0x10FFFF) || (key >= TT_KEY_LEFT && key <= TT_KEY_MENU) ||
            (key >= TT_KEY_F1 && key < TT_KEY_F1 + 12);
 }
 

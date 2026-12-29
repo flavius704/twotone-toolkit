@@ -12,6 +12,7 @@ enum { TTI_FIELD_MOST = 10000, TTI_AREA_MOST = 1000000, TTI_PLACES_MOST = 9 };
 typedef struct tti_field {
     tti_editor editor;
     int read_only;
+    int revealed;   /* a password that the user wants to see now */
     int wrong;      /* the program says that the text is not valid */
     int places;     /* of a number: digits after the comma */
     int is_changed; /* a number that is being typed, and does not count yet */
@@ -44,8 +45,12 @@ void tti_field_draw(tti_picture *picture, int item, int state);
 int tti_field_key(int item, int key, int modifiers, const char *text);
 /* The user has come here with the keyboard. */
 void tti_field_enter(int item);
-/* The user goes elsewhere: what was typed into a number counts now. */
+/* The user goes elsewhere. */
 void tti_field_leave(int item);
+/* What was typed into a number counts now. Nothing happens to other fields. */
+void tti_field_finish(int item);
+/* Or it never counts: the number shows its value again, and a password only dots. */
+void tti_field_give_up(int item);
 /* The pointer. clicks is 1, 2 or 3. */
 void tti_field_press(int item, int x, int y, int clicks);
 void tti_field_drag(int item, int x, int y);
@@ -55,8 +60,10 @@ void tti_field_middle(int item, int x, int y);
 /* What comes from the clipboard. The bytes are changed. */
 void tti_field_paste(int item, char *bytes, int length);
 
-/* TTI_BELOW and TTI_ABOVE for the buttons beside a number, or TTI_NOWHERE. */
+/* TTI_BELOW and TTI_ABOVE for the buttons beside a number, TTI_ABOVE for the eye of a
+ * password, or TTI_NOWHERE. */
 int tti_field_button_at(int item, int x, int y);
+void tti_field_press_button(int item, int button);
 /* One step up or down. */
 void tti_field_step(int item, int up);
 

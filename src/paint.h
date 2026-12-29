@@ -13,10 +13,10 @@ enum {
     TTI_CHOSEN = 32, /* ticked; or the chosen row while the focus is elsewhere */
     TTI_WRONG = 64,
     TTI_READ_ONLY = 128,
-    /* Of the heading of a column: */
-    TTI_PRESSABLE = 256,
-    TTI_UPWARDS = 512,   /* sorted by it, the least first */
-    TTI_DOWNWARDS = 1024
+    TTI_UPWARDS = 256,   /* the heading of a column: sorted by it, the least first */
+    TTI_DOWNWARDS = 512,
+    TTI_WITH_EYE = 1024, /* a password: a button at its end shows it */
+    TTI_REVEALED = 2048  /* and it is shown now */
 };
 
 void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
@@ -55,6 +55,8 @@ void tti_paint_dropdown(tti_picture *picture, tti_rect rect, const char *text, i
 /* The heading of a column. side is TTI_AT_LEFT or TTI_AT_RIGHT. */
 void tti_paint_heading(tti_picture *picture, tti_rect rect, const char *text, int side,
                        int state);
+/* A title among the rows of a list. The line separates it from what is above. */
+void tti_paint_section(tti_picture *picture, tti_rect rect, const char *text, int has_line);
 /* One row of a list. */
 void tti_paint_row(tti_picture *picture, tti_rect rect, const char *text, int state);
 
@@ -83,6 +85,13 @@ int tti_edited_width(const char *text, int length, int secret);
 /* The place between two letters that is nearest to x. */
 int tti_edited_place(const char *text, int length, int secret, int x);
 
+/* What the title of a panel takes, with the edges beside it. */
+int tti_title_width(const char *title);
+
+/* A small drawing: '#' is a logical pixel. The rows end with a 0. */
+void tti_paint_drawing(tti_picture *picture, int x, int y, const char *const *rows, int count,
+                       int colour);
+
 enum { TTI_CUT_LEFT = 1, TTI_CUT_RIGHT = 2 }; /* the text goes on there */
 /* The frame of a field, and the marks. TTI_WRONG shows that the text is not valid. */
 void tti_paint_field(tti_picture *picture, tti_rect rect, int cut, int state);
@@ -109,6 +118,12 @@ void tti_paint_menu_title(tti_picture *picture, tti_rect rect, const char *text,
 /* A menu that is open: rect is the whole of it, with the shadow. */
 void tti_paint_menu(tti_picture *picture, tti_rect rect);
 void tti_paint_menu_entry(tti_picture *picture, tti_rect rect, const char *text,
-                          const char *shortcut, int state);
+                          const char *shortcut, int indent, int state);
+/* The dots between two entries. */
+void tti_paint_menu_line(tti_picture *picture, tti_rect rect);
+/* A black square with a letter, beside a question. */
+void tti_paint_sign(tti_picture *picture, tti_rect rect, const char *sign);
+/* The line at the bottom of a window that explains something. */
+void tti_paint_help(tti_picture *picture, tti_rect rect, const char *text);
 
 #endif

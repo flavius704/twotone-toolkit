@@ -101,11 +101,28 @@ static void set_any_picture(void)
                          below(9) ? pixels : NULL));
 }
 
+/* Folders are really read, but only near this one: something that is mounted can be the
+ * disk of another computer, and that one shall not work for us. */
+static int any_file_chooser(void)
+{
+    static const char *const starts[] = {NULL, "", "/usr/", "/usr/include/stdio.h", "name",
+                                         "/nowhere/", "/", "some/where"};
+    static const char *const filters[] = {NULL, "", "C (*.h *.c)\nAll (*)", "(((", "\n\n", ")*("};
+    int question = tt_ask_file(any_handle(), below(9) ? 1 + below(3) : any_number(), any_text(),
+                               starts[below(8)], filters[below(6)]);
+
+    for (int i = question > 0 ? tti_item_find(question) : -1; i >= 0; i = tti_item_after(i))
+        if (tti_items[i].kind == TTI_LIST)
+            while (tt_count(tti_item_handle(i)) > 2)
+                check(tt_remove(tti_item_handle(i), 2));
+    return question;
+}
+
 static void call_something(void)
 {
     int descriptors[4];
 
-    switch (below(86)) {
+    switch (below(100)) {
     case 0: keep(tt_window(any_text(), below(20) ? 2 * below(2) : any_number())); break;
     case 1: if (below(8) == 0) check(tt_close(any_handle())); break;
     case 2: check(tt_show(any_handle())); break;
@@ -205,6 +222,30 @@ static void call_something(void)
                             : tt_tag(any_handle(), any_entry(), below(9) ? descriptors : NULL));
              break;
     case 84: set_any_picture(); break;
+    case 86: keep(tt_context_menu(any_handle())); break;
+    case 87: check(tt_set_help(any_handle(), any_text())); break;
+    case 88: check(tt_set_optional(any_handle(), below(3))); break;
+    case 89: check(tt_set_entry_heading(any_handle(), any_entry(), below(2))); break;
+    case 90: check(tt_set_careful(any_handle(), below(2))); break;
+    case 91: keep(tt_line(any_handle())); break;
+    case 92: keep(tt_menu_item(any_handle(), any_text())); break;
+    case 93: check(tt_set_text(any_handle(), any_text())); break;
+    case 94:
+        if (below(5) == 0)
+            keep(tt_ask(any_handle(), any_text(), any_text(), any_text(),
+                        below(2) ? any_text() : NULL, below(2) ? any_text() : NULL));
+        break;
+    case 95:
+        if (below(5) == 0)
+            keep(tt_ask_line(any_handle(), any_text(), any_text()));
+        break;
+    case 96:
+    case 97:
+        if (below(5) == 0)
+            keep(any_file_chooser());
+        break;
+    case 98: check(tt_answer(any_handle(), copied, below(200))); break;
+    case 99: check(tt_add_place(below(2) ? "/usr/share" : any_text())); break;
     case 85: check(tt_picture_size(any_handle(), descriptors, below(9) ? descriptors + 1 : NULL));
              break;
     default: break;
@@ -228,7 +269,8 @@ static void invent_input(void)
     if (!w->open)
         return;
     tti_modifiers(below(3) ? 0 : below(8));
-    switch (below(8)) {
+    switch (below(9)) {
+    case 8: tti_right(window, below(w->wanted_width + 1), below(w->wanted_height + 1), 0); break;
     case 7: tti_middle(window, below(w->wanted_width + 1), below(w->wanted_height + 1), 0); break;
     case 6:
         tti_wheel(window, below(w->wanted_width + 1), below(w->wanted_height + 1),
@@ -262,6 +304,7 @@ int main(int count, char **arguments)
 
     if (count != 3)
         return 2;
+    setenv("HOME", "/usr/include", 1);
     srand((unsigned)atoi(arguments[1]));
     memset(long_text, 'W', sizeof long_text - 1);
     end = time(NULL) + atoi(arguments[2]);
@@ -275,6 +318,8 @@ int main(int count, char **arguments)
             invent_input();
         while ((result = tt_wait(&event, below(4) == 0 ? 2 : 0)) > 0) {
             events++;
+            if (event.type == TT_EVENT_ANSWER)
+                check(tt_answer(event.item, copied, below(200)));
             if (event.type == TT_EVENT_CLOSE)
                 check(tt_close(event.window));
         }

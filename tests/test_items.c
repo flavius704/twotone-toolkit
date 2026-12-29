@@ -153,7 +153,7 @@ static void check_wrong_calls(void)
     CHECK(tt_set_key(button, -1, 0) == TT_ERROR_VALUE);
     CHECK(tt_set_key(button, 0, TT_CTRL) == TT_ERROR_VALUE);
     CHECK(tt_set_key(button, 'x', 8) == TT_ERROR_VALUE);
-    CHECK(tt_set_key(button, TT_KEY_INSERT + 1, 0) == TT_ERROR_VALUE);
+    CHECK(tt_set_key(button, TT_KEY_MENU + 1, 0) == TT_ERROR_VALUE);
     CHECK(tt_set_font(button, "", 17) == TT_ERROR_NOT_SUPPORTED);
     CHECK(tt_set_font(button, "sans", 7) == TT_ERROR_VALUE);
     CHECK(tt_set_font(button, "sans", 201) == TT_ERROR_VALUE);

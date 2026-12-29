@@ -74,6 +74,29 @@ static const char *selected(int item)
     return text;
 }
 
+/* After a click there is no frame. The first key brings it, also Enter, which only
+ * tells the program. */
+static void check_frame_after_click(void)
+{
+    int shown = tt_window("Frame", 2);
+    int list = tt_list(shown);
+
+    tt_add(list, "one");
+    tt_add(list, "two");
+    CHECK(tt_show(shown) == 0);
+    settle();
+    CHECK(tt_set_focus(list) == 0);
+    key(shown, TT_KEY_HOME, 0);
+    tti_windows[place_of(shown)].focus_shown = 0; /* as after a click */
+    tti_window_changed_all(place_of(shown));
+    settle();
+    key(shown, TT_KEY_ENTER, 0);
+    settle();
+    CHECK(tti_windows[place_of(shown)].focus_shown);
+    CHECK(is_drawn_completely());
+    CHECK(tt_close(shown) == 0);
+}
+
 static void check_comparing(void)
 {
     static const char *const texts[] = {"", "Apple", "\xC4\x84\xC5\xBEuolas", "banana", "Banana 2",
@@ -568,6 +591,7 @@ int main(void)
 {
     check_comparing();
     CHECK(tt_init(TT_API_1) == 0);
+    check_frame_after_click();
     with_window(check_list);
     with_window(check_several);
     with_window(check_table);

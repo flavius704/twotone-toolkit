@@ -11,6 +11,7 @@
 typedef struct {
     int tag; /* means something to the program only */
     unsigned char disabled, selected;
+    unsigned char heading; /* of a list: only a title for those below. Always disabled */
 } tti_entry;
 
 typedef struct {
@@ -36,6 +37,7 @@ typedef struct tti_entries {
     int is_stale; /* to be sorted before anybody looks */
 
     /* Of lists and tables: */
+    int careful;  /* the arrow keys choose nothing: see tt_set_careful() */
     int multiple; /* several can be chosen: see selected. Otherwise it is the value */
     int anchor;   /* where Shift counts from, or -1 */
     int wanted;   /* scroll to this one as soon as it is known where it is, or -1 */

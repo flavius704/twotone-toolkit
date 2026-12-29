@@ -2,6 +2,7 @@
 #ifndef REDRAW_H
 #define REDRAW_H
 
+#include "item.h"
 #include "window.h"
 
 #include <stdio.h>
@@ -16,6 +17,15 @@ static void report_difference(int window, const unsigned char *before)
 
     while (before[at] == w->picture.bits[at])
         at++;
+    for (int i = w->kind == TTI_MENU ? -1 : w->item; i >= 0; i = tti_item_after_open(i)) {
+        const tti_item *it = &tti_items[i];
+        int x = at % stride * 8 / w->picture.scale;
+        int y = at / stride / w->picture.scale;
+        if (tti_rect_contains(tti_rect_grown(it->rect, 6), x, y))
+            fprintf(stderr, "item %d, kind %d, at %d,%d, %dx%d, disabled %d, focus %d, text %.20s\n",
+                    i, it->kind, it->rect.x, it->rect.y, it->rect.width, it->rect.height,
+                    it->disabled, w->focus == i, it->text);
+    }
     fprintf(stderr, "window %d, kind %d: not drawn completely at %d,%d of %dx%d, scale %d\n",
             window, w->kind, at % stride * 8 / w->picture.scale, at / stride / w->picture.scale,
             w->width, w->height, w->picture.scale);

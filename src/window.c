@@ -1,4 +1,5 @@
 #include "window.h"
+#include "ask.h"
 #include "event.h"
 #include "field.h"
 #include "image.h"
@@ -30,7 +31,7 @@ int tti_window_add(int kind, int owner)
             tti_windows[i].kind = kind;
             tti_windows[i].owner = owner;
             tti_windows[i].item = -1;
-            tti_windows[i].focus = -1;
+            tti_windows[i].focus = tti_windows[i].hovered = -1;
             return i;
         }
     }
@@ -60,6 +61,24 @@ tti_rect tti_window_inside(const tti_window *window)
     rect.width -= used_width;
     rect.height -= used_height;
     return rect;
+}
+
+static tti_rect help_rect(const tti_window *window)
+{
+    tti_rect rect = tti_window_inside(window);
+    int height = TTI_HELP_HEIGHT + TTI_BORDER;
+
+    rect.y += rect.height - height;
+    rect.height = height;
+    return rect;
+}
+
+/* The text depends on the focus, the pointer and the menus. Instead of being told of all
+ * that, we compare. */
+static int is_help_old(int window)
+{
+    return tti_windows[window].has_help && tti_windows[window].picture.bits != NULL &&
+           tti_input_help(window) != tti_windows[window].explained;
 }
 
 /* 0, or an error. */
@@ -180,6 +199,7 @@ void tti_window_close(int window)
         if (tti_windows[i].kind != 0 && tti_windows[i].owner == window)
             tti_window_close(i);
     tti_input_forget(window);
+    tti_ask_forget(window);
     if (w->open)
         tti_server->close(window);
     if (w->kind != TTI_MENU && w->item >= 0) {
@@ -310,6 +330,7 @@ static void draw_item(tti_picture *picture, const tti_item *item, int state)
     case TTI_LABEL:
         tti_paint_label(picture, item->rect, item->font, item->text, item->centred);
         break;
+    case TTI_SIGN: tti_paint_sign(picture, item->rect, item->text); break;
     case TTI_LINE: tti_paint_line(picture, item->rect); break;
     case TTI_PANEL: tti_paint_panel(picture, item->rect, item->text); break;
     case TTI_CHECK:
@@ -338,8 +359,11 @@ static void draw_item(tti_picture *picture, const tti_item *item, int state)
     case TTI_MENU_TITLE: tti_paint_menu_title(picture, item->rect, item->text, state); break;
     case TTI_MENU_ENTRY:
         tti_shortcut_text(item, shortcut);
-        tti_paint_menu_entry(picture, item->rect, item->text, shortcut, state);
+        tti_paint_menu_entry(picture, item->rect, item->text, shortcut,
+                             tti_layout_menu_indent(item->parent),
+                             state | (item->ticks && item->value ? TTI_CHOSEN : 0));
         break;
+    case TTI_MENU_LINE: tti_paint_menu_line(picture, item->rect); break;
     default: break;
     }
 }
@@ -386,7 +410,8 @@ static void draw_items(tti_window *w)
     for (int i = tti_item_after_open(w->item); i >= 0; i = tti_item_after_open(i)) {
         const tti_item *it = &tti_items[i];
         tti_rect seen = tti_rect_common(tti_rect_grown(it->rect, TTI_REACH), it->view);
-        if (it->kind == TTI_MENU_ENTRY || is_empty(tti_rect_common(seen, w->changed)))
+        if (it->kind == TTI_MENU_ENTRY || it->kind == TTI_MENU_LINE ||
+            is_empty(tti_rect_common(seen, w->changed)))
             continue;
         /* In a window that is too small, some would paint beyond their own place, and
          * nobody would clean up there. */
@@ -418,6 +443,8 @@ static void draw(tti_window *w)
             bar.height = TTI_MENU_BAR_HEIGHT;
             tti_paint_menu_bar(picture, bar);
         }
+        if (w->has_help)
+            tti_paint_help(picture, help_rect(w), tti_input_help((int)(w - tti_windows)));
         draw_items(w);
     }
     w->unsent = tti_rect_around(w->unsent, picture->clip);
@@ -469,6 +496,10 @@ static int update(int window)
     }
     if (w->picture.bits == NULL)
         return 0;
+    if (is_help_old(window)) {
+        w->explained = tti_input_help(window);
+        tti_window_changed(window, help_rect(w));
+    }
     if (!is_empty(w->changed))
         draw(w);
     if (w->seen && !w->blocked && !is_empty(w->unsent)) {
@@ -505,7 +536,7 @@ int tti_windows_waiting(void)
         if (w->kind == 0 || !w->open)
             continue;
         if (w->arrange || new_size(w) || (w->picture.bits != NULL && !is_empty(w->changed)) ||
-            (w->seen && !w->blocked && !is_empty(w->unsent)))
+            (w->seen && !w->blocked && !is_empty(w->unsent)) || is_help_old(i))
             return 1;
     }
     return 0;

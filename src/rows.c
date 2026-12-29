@@ -141,13 +141,21 @@ static void show(int index, int row)
 {
     tti_item *item = &tti_items[index];
     int height = row_height(item);
-    int top = tti_entries_place(item->entries, row) * height;
+    int place = tti_entries_place(item->entries, row);
+    int first = place;
 
-    item->entries->wanted = -1;
-    if (top < item->offset || height > item->seen)
-        tti_input_scroll_to(index, top);
-    else if (top + height > item->offset + item->seen)
-        tti_input_scroll_to(index, top + height - item->seen);
+    /* Without room for a row, the window is still being arranged. */
+    item->entries->wanted = item->seen < height ? row : -1;
+    if (item->seen < height)
+        return;
+    /* The heading above it says what it belongs to. */
+    if (place > 0 && item->seen >= 2 * height &&
+        item->entries->table[tti_entries_at(item->entries, place - 1)].heading)
+        first--;
+    if (first * height < item->offset)
+        tti_input_scroll_to(index, first * height);
+    else if ((place + 1) * height > item->offset + item->seen)
+        tti_input_scroll_to(index, (place + 1) * height - item->seen);
 }
 
 /* Now, or as soon as the window has its size. */
@@ -208,7 +216,7 @@ static void draw_headings(tti_picture *picture, const tti_item *item)
         return;
     for (int i = 0; i < entries->columns; i++) {
         const tti_column *column = &entries->headings[i];
-        int state = can_sort(column) ? TTI_PRESSABLE : 0;
+        int state = 0;
         if (i == entries->sorted)
             state |= entries->descending ? TTI_DOWNWARDS : TTI_UPWARDS;
         if (column->heading != NULL)
@@ -227,6 +235,11 @@ static void draw_row(tti_picture *picture, const tti_item *item, int row, int st
     tti_rect rect = tti_rows_rect(item, row);
     int is_black = (state & TTI_PRESSED) && !(state & TTI_DISABLED);
 
+    if (entries->table[row].heading) {
+        tti_paint_section(picture, rect, tti_entries_text(entries, row, 0),
+                          tti_entries_place(entries, row) > 0);
+        return;
+    }
     if (item->kind == TTI_LIST) {
         tti_paint_row(picture, rect, tti_entries_text(entries, row, 0), state);
         return;
@@ -252,8 +265,9 @@ static int state_of(int index, int row, int state)
         result |= TTI_DISABLED;
     if (tti_rows_selected(item, row))
         result |= TTI_CHOSEN | (tti_input_has_focus(index) ? TTI_PRESSED : 0);
-    /* With Ctrl, the keyboard can go to a row without choosing it. */
-    if (row == item->cursor && item->entries->multiple && (state & TTI_FOCUSED))
+    /* With Ctrl, or in a careful list, the keyboard can go to a row without choosing it. */
+    if (row == item->cursor && (item->entries->multiple || item->entries->careful) &&
+        (state & TTI_FOCUSED))
         result |= TTI_CHOSEN | TTI_FOCUSED;
     return result;
 }
@@ -391,6 +405,14 @@ void tti_rows_remove(int index, int row)
         item->value = named(entries, item->value);
 }
 
+void tti_rows_enter(int index)
+{
+    tti_item *item = &tti_items[index];
+
+    if (item->entries->careful && item->value >= 0)
+        item->cursor = item->value;
+}
+
 /* The user goes to this row. */
 static void go_to(int index, int row, int modifiers)
 {
@@ -438,11 +460,34 @@ static void sort_by(int index, int column)
     tti_input_tell(TT_EVENT_SORT, index);
 }
 
+/* The row at this place that can be chosen, or -1. */
+static int row_at(const tti_item *item, int x, int y)
+{
+    tti_rect room = room_of(item);
+    int place = (y - room.y + item->offset) / row_height(item);
+    int row;
+
+    if (!tti_rect_contains(room, x, y) || place >= item->entries->count)
+        return -1;
+    row = tti_entries_at(item->entries, place);
+    return item->entries->table[row].disabled ? -1 : row;
+}
+
+void tti_rows_point(int index, int x, int y)
+{
+    const tti_item *item = &tti_items[index];
+    int row;
+
+    tti_entries_settle(item->entries);
+    row = row_at(item, x, y);
+    /* The menu may be for several rows: they stay chosen. */
+    if (row >= 0 && !item->entries->careful && !tti_rows_selected(item, row))
+        go_to(index, row, 0);
+}
+
 void tti_rows_press(int index, int x, int y, int clicks, int modifiers)
 {
     const tti_item *item = &tti_items[index];
-    tti_rect room = room_of(item);
-    int place;
     int row;
 
     tti_entries_settle(item->entries);
@@ -453,11 +498,8 @@ void tti_rows_press(int index, int x, int y, int clicks, int modifiers)
             return;
         }
     }
-    place = (y - room.y + item->offset) / row_height(item);
-    if (!tti_rect_contains(room, x, y) || place >= item->entries->count)
-        return;
-    row = tti_entries_at(item->entries, place);
-    if (item->entries->table[row].disabled)
+    row = row_at(item, x, y);
+    if (row < 0)
         return;
     /* The first click has chosen it. */
     if (clicks == 2 && modifiers == 0 && row == item->value) {
@@ -536,12 +578,19 @@ int tti_rows_key(int index, int key, int modifiers)
 {
     tti_item *item = &tti_items[index];
     int multiple = item->entries->multiple;
+    int careful = item->entries->careful && !multiple;
     int target;
     int row;
 
     if (item->entries->count == 0 || (modifiers & TT_ALT) || (!multiple && (modifiers & TT_CTRL)))
         return 0;
     tti_entries_settle(item->entries);
+    if (careful && (key == ' ' || (key == TT_KEY_ENTER && modifiers == 0)) &&
+        item->cursor >= 0 && item->cursor != item->value) {
+        if (!item->entries->table[item->cursor].disabled)
+            go_to(index, item->cursor, 0);
+        return 1;
+    }
     if (key == TT_KEY_ENTER && modifiers == 0 && item->value >= 0) {
         tti_input_tell(TT_EVENT_ACTIVATE, index);
         return 1;
@@ -561,7 +610,7 @@ int tti_rows_key(int index, int key, int modifiers)
         /* At its end, the page of the area around this one is meant. */
         if (row == item->cursor && (key == TT_KEY_PAGE_UP || key == TT_KEY_PAGE_DOWN))
             return 0;
-        if (modifiers & TT_CTRL) {
+        if (careful || (modifiers & TT_CTRL)) {
             item->cursor = row;
             tti_input_changed(index);
         } else {
@@ -573,7 +622,12 @@ int tti_rows_key(int index, int key, int modifiers)
     if ((modifiers & TT_CTRL) || key <= ' ' || key >= TT_KEY_LEFT ||
         (row = row_with_letter(item, key)) < 0)
         return 0;
-    go_to(index, row, 0);
+    if (careful) {
+        item->cursor = row;
+        tti_input_changed(index);
+    } else {
+        go_to(index, row, 0);
+    }
     show_later(index, row);
     return 1;
 }

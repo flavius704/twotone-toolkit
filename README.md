@@ -14,6 +14,7 @@ It has:
 | Choices | buttons, checkboxes, options, drop-down lists, sliders, progress bars |
 | Text | labels, fields, passwords, numbers, text areas; dead keys, compose key, clipboard |
 | Data | lists, tables that can be sorted, logs, pictures in two or all colours |
+| Asking | messages, questions for a line, a file or a folder, context menus, a line of help |
 
 All of them can be used with a pointer, with the keyboard and with a finger. The interface
 is one header of plain C functions, `include/twotone.h`, that any language can call. The

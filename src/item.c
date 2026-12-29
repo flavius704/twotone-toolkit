@@ -136,6 +136,13 @@ int tti_item_after_open(int item)
     return item;
 }
 
+int tti_item_is_menu(int kind) { return kind == TTI_MENU_TITLE || kind == TTI_CONTEXT; }
+
+int tti_item_is_of_menu(int kind)
+{
+    return tti_item_is_menu(kind) || kind == TTI_MENU_ENTRY || kind == TTI_MENU_LINE;
+}
+
 int tti_item_holds_items(int kind)
 {
     return kind == TTI_WINDOW || kind == TTI_GRID || kind == TTI_PANEL || kind == TTI_SCROLL ||
@@ -146,6 +153,8 @@ static void forget(tti_item *item)
 {
     free(item->text);
     item->text = NULL;
+    free(item->help);
+    item->help = NULL;
     tti_entries_free(item->entries);
     item->entries = NULL;
     tti_field_free(item->field);

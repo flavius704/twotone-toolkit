@@ -44,8 +44,10 @@ enum {
                               * button has that key; or a row was clicked twice */
     TT_EVENT_SORT = 8,       /* item: the user pressed the heading of a table.
                               * tt_sorted() says which column it is sorted by now */
-    TT_EVENT_SIZE = 9        /* item: a place for a picture has another size in pixels
+    TT_EVENT_SIZE = 9,       /* item: a place for a picture has another size in pixels
                               * now. tt_picture_size() says which */
+    TT_EVENT_ANSWER = 10     /* item: the question that is answered, value: the answer,
+                              * window: the one that the question belongs to */
 };
 
 /* Keys are Unicode characters. Keys that are not characters have numbers above
@@ -65,6 +67,7 @@ enum {
     TT_KEY_PAGE_UP,
     TT_KEY_PAGE_DOWN,
     TT_KEY_INSERT,
+    TT_KEY_MENU, /* opens a context menu, so a program hears of it only without one */
     TT_KEY_F1 = 0x110101 /* F2 is TT_KEY_F1 + 1, and so on to F12 */
 };
 
@@ -79,13 +82,14 @@ typedef struct {
     int32_t x, y;        /* in logical units */
     int32_t fd;
     int32_t age;         /* see below */
-    int32_t reserved[7]; /* 0 */
+    int32_t value;       /* of TT_EVENT_ANSWER */
+    int32_t reserved[6]; /* 0 */
 } tt_event;              /* always 64 bytes */
 
 /* The age says how many milliseconds ago the user did it, when tt_wait() returns
  * the event. It is -1 if that is not known: take that for old, not for new. Only
- * TT_EVENT_PRESS, TT_EVENT_CHANGE, TT_EVENT_ACTIVATE, TT_EVENT_SORT, TT_EVENT_KEY
- * and TT_EVENT_CLOSE can have one.
+ * TT_EVENT_PRESS, TT_EVENT_CHANGE, TT_EVENT_ACTIVATE, TT_EVENT_SORT, TT_EVENT_KEY,
+ * TT_EVENT_CLOSE and TT_EVENT_ANSWER can have one.
  *
  * After a program was stuck, all the keys and clicks of that time arrive at once.
  * A program that moves a machine must not carry them out late. Throw away old
@@ -109,6 +113,8 @@ enum {
 };
 
 /* One thread makes all calls, except tt_wake(). */
+/* On X, the first text field asks the system how keys become letters. While it does, the
+ * character set of the process (LC_CTYPE) is that of the user, and then the old one. */
 TT_PUBLIC int tt_init(int api_version); /* TT_API_1 */
 /* No other thread may call tt_wake() any more. */
 TT_PUBLIC void tt_quit(void);
@@ -190,9 +196,20 @@ TT_PUBLIC int tt_log(int parent, int lines);
 /* A place for a picture. It is empty until tt_set_picture(). It needs no room by itself:
  * use tt_set_size() or tt_weight(). */
 TT_PUBLIC int tt_picture(int parent);
-/* The menu bar of a window appears with its first menu. */
+/* The menu bar of a window appears with its first menu. In a menu, tt_line() makes a
+ * separator, and tt_check() an item that can be ticked. */
 TT_PUBLIC int tt_menu(int window, const char *title);
 TT_PUBLIC int tt_menu_item(int menu, const char *text);
+/* A menu for one item, or for a whole window. It opens where the user presses the right
+ * button, or holds a finger for a moment and then lifts it, and with the Menu key or
+ * Shift and F10. In a list or a table, the row there is chosen first. What lies in the
+ * item belongs to it, unless it has a menu of its own. One for each item. */
+TT_PUBLIC int tt_context_menu(int item);
+
+/* Explains an item, or a whole window, in one line at the bottom of the window. That line
+ * is there as soon as something in the window has such a text. It shows the text of what
+ * the user is at, and if that has none, of what it lies in. Also for menu items. */
+TT_PUBLIC int tt_set_help(int item, const char *text);
 
 /* The item covers several cells of its grid. */
 TT_PUBLIC int tt_span(int item, int columns, int rows);
@@ -202,12 +219,16 @@ TT_PUBLIC int tt_span(int item, int columns, int rows);
  * items demand, and what is left over is shared by weight. In a window or a panel
  * only the rows count. An item over several cells gives its weight to the last. */
 TT_PUBLIC int tt_weight(int item, int columns, int rows);
+/* In a grid: the item goes away while the window is too narrow for everything, and comes
+ * back when there is room. When a window opens, there is. A grid with such an item has
+ * columns and rows of their own sizes, as with tt_weight(). */
+TT_PUBLIC int tt_set_optional(int item, int optional);
 /* The least size, in logical units, if it should be larger than the item needs. Of
  * a window it is the size it opens with, so it has no effect after tt_show(), and the
  * user can make the window smaller. Use it for scrolled areas; a button knows its size
  * better. 0: as needed. */
 TT_PUBLIC int tt_set_size(int item, int width, int height);
-/* Of a window, this is the title. */
+/* Of a window, this is the title. A number takes only tt_set_value(). */
 TT_PUBLIC int tt_set_text(int item, const char *text);
 
 /* Options, drop-down lists, lists and tables: adds an entry. Returns its number; the
@@ -221,6 +242,8 @@ TT_PUBLIC int tt_remove(int item, int entry);
 TT_PUBLIC int tt_count(int item);
 /* An entry that is not enabled can be seen, but not chosen by the user. */
 TT_PUBLIC int tt_set_entry_enabled(int item, int entry, int enabled);
+/* Lists only: this entry is a title for those below it. The user cannot choose it. */
+TT_PUBLIC int tt_set_entry_heading(int item, int entry, int heading);
 /* A number of your own for an entry, such as the one in your database. It stays with the
  * entry when others are removed. It is 0 until you set it. */
 TT_PUBLIC int tt_set_tag(int item, int entry, int tag);
@@ -248,6 +271,9 @@ TT_PUBLIC int tt_sorted(int table, int *descending);
  * of these numbers. There have to be as many as there are entries, each one once. */
 TT_PUBLIC int tt_set_order(int item, const int *entries, int count);
 
+/* Lists and tables: with the arrow keys the user only looks around. A row is chosen with
+ * Enter, Space or a click. For lists where choosing already does something. */
+TT_PUBLIC int tt_set_careful(int item, int careful);
 /* Lists and tables: the user can choose several rows, with Ctrl and Shift as usual.
  * tt_value() is then one of them, and tt_set_value() chooses only that one. */
 TT_PUBLIC int tt_set_multiple(int item, int multiple);
@@ -277,8 +303,10 @@ TT_PUBLIC int tt_picture_size(int item, int *width, int *height);
  * 0 to 100 in steps of 1. A value outside is moved to the nearest one inside. */
 TT_PUBLIC int tt_set_range(int item, int least, int most, int step);
 /* The value of pages (the open one), checkboxes, options, drop-down lists, lists, tables
- * (the chosen entry, or -1), sliders, numbers and progress bars. TT_ERROR_VALUE if the item cannot have it. When the user
- * changes it, TT_EVENT_CHANGE comes. A program that does not agree sets it back. */
+ * (the chosen entry, or -1), sliders, numbers and progress bars. TT_ERROR_VALUE if the
+ * item cannot have it. When the user changes it, TT_EVENT_CHANGE comes. A program that
+ * does not agree sets it back. Setting the value that is there already changes nothing,
+ * not even a number that the user is typing. */
 TT_PUBLIC int tt_set_value(int item, int value);
 TT_PUBLIC int tt_value(int item, int *value);
 
@@ -294,18 +322,21 @@ TT_PUBLIC int tt_value(int item, int *value);
 TT_PUBLIC int tt_field(int parent, const char *text);
 TT_PUBLIC int tt_area(int parent, const char *text);
 /* A field that shows only dots. Nothing in it can be copied. When the text changes, the
- * old one is overwritten in the memory. */
+ * old one is overwritten in the memory. With the eye at its end, or with Ctrl and E, the
+ * user can look at it. The dots come back when the user goes elsewhere. */
 TT_PUBLIC int tt_password(int parent);
 /* A number with a button on each side for one step down and up. places (0 to 9) is how
  * many digits stand after the comma. All values are whole numbers of the last place:
  * with 1 place, 195 is shown as 19,5, or as 19.5, as the user's language has it. For
  * the limits, see tt_set_range(). What the user types counts when it is finished: with
  * Enter, or when the user goes elsewhere. So the program never gets a 1 on the way to
- * 195, and never a value outside of the limits. */
+ * 195, and never a value outside of the limits. Escape brings the old number back.
+ * Ctrl with the arrows up and down does what the buttons do. */
 TT_PUBLIC int tt_number(int parent, int places);
 /* Copies the text of a field, an area, or of anything else that has one. Returns how
  * many bytes it has, without the 0 at its end. If size is not greater than that, only
- * as many whole letters are copied as fit. With size 0, buffer can be NULL. */
+ * as many whole letters are copied as fit. With size 0, buffer can be NULL. Of a number,
+ * it is what stands there now, also while the user is still typing it. */
 TT_PUBLIC int tt_text(int item, char *buffer, int size);
 /* The user can select and copy, but not change it. For fields, numbers and areas. */
 TT_PUBLIC int tt_set_read_only(int item, int read_only);
@@ -321,9 +352,9 @@ TT_PUBLIC int tt_set_enabled(int item, int enabled);
  * something on a page that is not open. */
 TT_PUBLIC int tt_set_focus(int item);
 /* For buttons, checkboxes and menu items: this key presses the item. An item can have up
- * to 4 keys; a menu shows the first. Upper and lower case of a Latin letter are the same key. Shift only
- * counts for letters together with TT_CTRL or TT_ALT, and for keys that are not
- * characters. Key 0 takes all keys away.
+ * to 4 keys; a menu shows the first. Upper and lower case of a Latin letter are the same
+ * key. Shift only counts for letters together with TT_CTRL or TT_ALT, and for keys that
+ * are not characters. Key 0 takes all keys away.
  *
  * A key does nothing to an item that the user cannot reach: disabled, on a page that is
  * not open, or behind a dialog. Then the program gets TT_EVENT_KEY instead. So a stop
@@ -348,6 +379,39 @@ TT_PUBLIC int tt_set_font(int item, const char *name, int size);
  * program hears nothing of that. The window has to be shown already. */
 TT_PUBLIC int tt_about(int window, const char *product, const char *version,
                        const char *notice);
+
+/* These ask the user something and return at once, with the handle of the question. It
+ * stands in front of the window as a dialog does; the program goes on. The answer comes
+ * as TT_EVENT_ANSWER, once. The question closes by itself at the next tt_wait(), so read
+ * tt_answer() before that. tt_close() takes a question back: then no answer comes. Keys
+ * that nobody uses still arrive as TT_EVENT_KEY, with the question as the window.
+ *
+ * tt_ask() shows a text and one to three buttons, from left to right; those that are not
+ * needed are NULL. The value is 1, 2 or 3 for the button, or 0 if the user closed the
+ * question or pressed Escape. The last button has the keyboard: put there what does no
+ * harm, or what is most likely meant. Write on it what it does: "Save", not "Yes". */
+TT_PUBLIC int tt_ask(int window, const char *title, const char *text, const char *first,
+                     const char *second, const char *third);
+/* Asks for one line. text is what stands there at first. The value is 1 or 0, and
+ * tt_answer() has the line. */
+TT_PUBLIC int tt_ask_line(int window, const char *title, const char *text);
+/* Asks for a file. The value is 1 or 0, and tt_answer() has the whole path. The bytes of
+ * a path are those of the system: they need not be UTF-8.
+ *
+ * start is where to begin. If it ends with '/', it is a folder, and otherwise the last
+ * part is the name of a file. NULL, or only a name: the folder of the last answer, or the
+ * user's own. filters has one line for each entry of a list, such as
+ * "G-code (*.nc *.gcode)\nAll files (*)"; the first counts at first. NULL: all files.
+ *
+ * TT_FILE_SAVE asks before a file is replaced. But another program can make one of that
+ * name a moment later. */
+enum { TT_FILE_OPEN = 1, TT_FILE_SAVE = 2, TT_FILE_FOLDER = 3 };
+TT_PUBLIC int tt_ask_file(int window, int what, const char *title, const char *start,
+                          const char *filters);
+/* Copies the answer in the same way as tt_text(). */
+TT_PUBLIC int tt_answer(int question, char *buffer, int size);
+/* Another folder in the list of places, after those of the user. Until tt_quit(). */
+TT_PUBLIC int tt_add_place(const char *folder);
 
 /* Draws what changed, then waits for an event.
  * Returns 1 with an event, 0 when the time is over, or an error.

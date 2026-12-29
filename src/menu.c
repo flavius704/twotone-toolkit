@@ -40,6 +40,8 @@ static int row_after(int row)
 
 static int is_disabled(int row)
 {
+    if (!is_list() && tti_items[row].kind == TTI_MENU_LINE)
+        return 1;
     return is_list() ? tti_items[menu.title].entries->table[row].disabled
                      : tti_items[row].disabled;
 }
@@ -59,6 +61,8 @@ static void row_changed(int row)
 }
 
 int tti_menu_window(void) { return menu.window; }
+
+int tti_menu_selected(void) { return menu.window >= 0 && !is_list() ? menu.selected : -1; }
 
 int tti_menu_holds(int item)
 {
@@ -167,6 +171,7 @@ static void open_menu(int title, int down)
     int owner = tti_items[title].window;
     tti_rect anchor = tti_items[title].rect;
     int is_dropdown = tti_items[title].kind == TTI_DROPDOWN;
+    int is_context = tti_items[title].kind == TTI_CONTEXT;
     int window;
 
     tti_menu_close();
@@ -183,7 +188,7 @@ static void open_menu(int title, int down)
     menu.place = anchor;
     tti_input_changed(title);
     /* A menu hangs below the line of the bar, a list shares its line with the field. */
-    anchor.height += is_dropdown ? -TTI_BORDER : TTI_BORDER;
+    anchor.height += is_context ? 0 : is_dropdown ? -TTI_BORDER : TTI_BORDER;
     if (tti_window_open(window, anchor) != 0) {
         /* Another program holds the pointer. Rather no menu than one that
          * cannot be closed. */
@@ -200,6 +205,15 @@ void tti_menu_open(int title, int by_pointer)
 {
     open_menu(title, by_pointer ? DOWN_ON_TITLE : NOT_DOWN);
     if (!by_pointer && menu.window >= 0 && menu.selected < 0)
+        move_selection(0);
+}
+
+void tti_menu_open_at(int context, tti_rect place, int by_pointer)
+{
+    tti_menu_close();
+    tti_items[context].rect = place;
+    open_menu(context, NOT_DOWN);
+    if (!by_pointer && menu.window >= 0)
         move_selection(0);
 }
 
@@ -245,6 +259,8 @@ static void open_menu_beside(int back)
     int passed = 0;
     int parent = tti_items[menu.title].parent;
 
+    if (tti_items[menu.title].kind == TTI_CONTEXT)
+        return;
     for (int i = tti_items[parent].first; i >= 0; i = tti_items[i].next) {
         if (i == menu.title) {
             passed = 1;
@@ -297,6 +313,8 @@ static void choose(int row, int modifiers)
     tti_menu_close();
     if (tti_items[title].kind == TTI_DROPDOWN)
         tti_input_user_value(title, row);
+    else if (tti_items[row].ticks)
+        tti_input_user_value(row, !tti_items[row].value);
     else
         tti_input_press(row, 0, 0, modifiers);
 }
@@ -396,7 +414,7 @@ static void pointer_beside_menu(int window, int what, int x, int y)
         menu_pointer(what, x - place.x, y - place.y);
         return;
     }
-    title = is_list() ? -1 : tti_menu_title_at(window, x, y);
+    title = tti_items[menu.title].kind == TTI_MENU_TITLE ? tti_menu_title_at(window, x, y) : -1;
     if (title >= 0 && tti_items[title].first < 0)
         title = -1; /* there is nothing to open */
     if (what == TTI_RELEASE)

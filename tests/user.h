@@ -16,14 +16,14 @@
 
 static tt_event event;
 
-static void settle(void)
+static inline void settle(void)
 {
     while (tt_wait(&event, 60) > 0)
         ;
 }
 
 /* The item that was pressed since the last call, or 0. */
-static int pressed(void)
+static inline int pressed(void)
 {
     int item = 0;
 
@@ -33,7 +33,7 @@ static int pressed(void)
     return item;
 }
 
-static int place_of(int window) { return tti_window_find(window); }
+static inline int place_of(int window) { return tti_window_find(window); }
 
 /* What the key types, in UTF-8. */
 static const char *typed_text(int symbol)
@@ -52,20 +52,20 @@ static const char *typed_text(int symbol)
     return text;
 }
 
-static void key(int window, int symbol, int modifiers)
+static inline void key(int window, int symbol, int modifiers)
 {
     tti_key(place_of(window), 1, 50, symbol, modifiers, typed_text(symbol), 0);
     tti_key(place_of(window), 0, 50, symbol, modifiers, "", 0);
 }
 
-static void point(int what, int item)
+static inline void point(int what, int item)
 {
     const tti_item *it = &tti_items[tti_item_find(item)];
 
     tti_pointer(it->window, what, it->rect.x + 3, it->rect.y + 3, 0);
 }
 
-static int state(int item) { return tti_input_state(tti_item_find(item)); }
-static int has_frame(int item) { return (state(item) & TTI_FOCUSED) != 0; }
+static inline int state(int item) { return tti_input_state(tti_item_find(item)); }
+static inline int has_frame(int item) { return (state(item) & TTI_FOCUSED) != 0; }
 
 #endif

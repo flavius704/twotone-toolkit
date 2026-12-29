@@ -30,6 +30,11 @@ typedef struct {
     int focus_shown;      /* only when the keyboard is used */
     int colours;          /* TT_COLOURS_... */
     int pictures;         /* how many places for pictures it has */
+    int has_help;         /* a line at the bottom explains things: tt_set_help() */
+    const char *explained; /* the text that was drawn there last */
+    int hovered;          /* what the pointer is over, if there is that line; or -1 */
+    int has_optional;     /* tt_set_optional() was used */
+    int is_narrow;        /* and those items are not there now */
     int placed_x, placed_y; /* of a menu: where it is in its owner, logical units */
 } tti_window;
 

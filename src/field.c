@@ -218,16 +218,26 @@ static int is_wrong(const tti_item *item)
     return item->field->wrong;
 }
 
+/* Dots instead of letters? */
+static int hides(const tti_field *field) { return field->editor.secret && !field->revealed; }
+
 static int width_until(const tti_field *field, int at)
 {
-    return tti_edited_width(tti_editor_text(&field->editor), at, field->editor.secret);
+    return tti_edited_width(tti_editor_text(&field->editor), at, hides(field));
+}
+
+/* What stands at the end of its frame. */
+static int marks_of(const tti_item *item)
+{
+    return (is_wrong(item) ? TTI_WRONG : 0) |
+           (item->field->editor.secret ? TTI_WITH_EYE : 0) |
+           (item->field->revealed ? TTI_REVEALED : 0);
 }
 
 /* Where the text of one line begins, and at which ends it is cut. */
 static int start_of(const tti_item *item, int *cut)
 {
-    int state = is_wrong(item) ? TTI_WRONG : 0;
-    tti_rect room = tti_field_room(frame_of(item), 0, state);
+    tti_rect room = tti_field_room(frame_of(item), 0, marks_of(item));
     int width = width_until(item->field, item->field->editor.length);
 
     *cut = 0;
@@ -247,7 +257,7 @@ static void show_in_line(int index)
     enum { MARK = TTI_CUT_WIDTH + TTI_CUT_GAP - TTI_FIELD_PADDING };
     tti_item *item = &tti_items[index];
     tti_field *field = item->field;
-    int room = tti_field_room(frame_of(item), 0, is_wrong(item) ? TTI_WRONG : 0).width;
+    int room = tti_field_room(frame_of(item), 0, marks_of(item)).width;
     int hidden = width_until(field, field->editor.length) - room;
     int cursor = width_until(field, field->editor.cursor);
 
@@ -264,6 +274,14 @@ static void show_in_line(int index)
         field->shift = hidden;
     if (field->shift < 0)
         field->shift = 0;
+}
+
+static int can_see_cursor(const tti_item *item)
+{
+    int top = TTI_AREA_ABOVE +
+              line_of(item->field, item->field->editor.cursor) * line_height(item) - item->offset;
+
+    return top >= 0 && top + line_height(item) <= item->seen;
 }
 
 static void show_cursor(int index)
@@ -311,11 +329,13 @@ void tti_field_fit(int index)
     tti_field *field = item->field;
     int width = tti_layout_body(item).width - 2 * padding_of(item) - TTI_CARET;
     int is_at_end = is_log_at_end(item);
+    int is_cursor_seen;
 
     if (!has_lines(item)) {
         show_in_line(index);
         return;
     }
+    is_cursor_seen = item->kind == TTI_AREA && tti_input_has_focus(index) && can_see_cursor(item);
     if (width != field->width) {
         field->width = width;
         break_all(field);
@@ -323,6 +343,8 @@ void tti_field_fit(int index)
     measure_area(item);
     /* It may be too far now. */
     tti_input_scroll_to(index, is_at_end ? item->content - item->seen : item->offset);
+    if (is_cursor_seen)
+        show_cursor(index);
 }
 
 /* The place in a line of an area that is nearest to x, from the start of the text. */
@@ -356,7 +378,7 @@ static int place_at(const tti_item *item, int x, int y)
         int cut;
         int start = start_of(item, &cut);
         return tti_edited_place(tti_editor_text(&field->editor), field->editor.length,
-                                field->editor.secret, x - start);
+                                hides(field), x - start);
     }
 }
 
@@ -368,7 +390,7 @@ static void draw_line(tti_picture *picture, const tti_item *item, int state)
     const tti_editor *editor = &field->editor;
     tti_rect frame = frame_of(item);
     tti_rect room;
-    tti_edited line = {tti_editor_text(editor), editor->length, 0, 0, -1, editor->secret};
+    tti_edited line = {tti_editor_text(editor), editor->length, 0, 0, -1, hides(field)};
     int cut;
     int start = start_of(item, &cut);
 
@@ -441,8 +463,7 @@ void tti_field_draw(tti_picture *picture, int index, int state)
     const tti_item *item = &tti_items[index];
     int held = tti_input_scroll_part(index);
 
-    if (is_wrong(item))
-        state |= TTI_WRONG;
+    state |= marks_of(item);
     if (item->field->read_only)
         state |= TTI_READ_ONLY;
     if (has_lines(item)) {
@@ -506,8 +527,17 @@ static int set_text(int index, const char *text)
     return error;
 }
 
+static void reveal(int index, int on)
+{
+    if (tti_items[index].field->revealed == on)
+        return;
+    tti_items[index].field->revealed = on;
+    show_cursor(index);
+}
+
 int tti_field_set(int index, const char *text)
 {
+    reveal(index, 0); /* another password may follow, and other people see the screen */
     /* What is there already keeps its cursor. */
     if (strcmp(text, tti_editor_text(&tti_items[index].field->editor)) == 0)
         return 0;
@@ -708,10 +738,23 @@ static void take_number(int index)
     }
 }
 
-void tti_field_leave(int index)
+void tti_field_finish(int index)
 {
     if (tti_items[index].kind == TTI_NUMBER)
         take_number(index);
+}
+
+void tti_field_give_up(int index)
+{
+    if (tti_items[index].kind == TTI_NUMBER && tti_items[index].field->is_changed)
+        tti_field_set_number(index, tti_items[index].value);
+    reveal(index, 0);
+}
+
+void tti_field_leave(int index)
+{
+    tti_field_finish(index);
+    reveal(index, 0);
     if (!has_lines(&tti_items[index]))
         show_in_line(index);
     tti_input_changed(index);
@@ -746,15 +789,35 @@ void tti_field_step(int index, int up)
     }
 }
 
+/* The eye of a password. */
+static int is_on_eye(const tti_item *item, int x, int y)
+{
+    tti_rect end = frame_of(item);
+
+    if (!item->field->editor.secret)
+        return 0;
+    end.x += end.width - TTI_BORDER - TTI_FIELD_END;
+    end.width = TTI_FIELD_END + TTI_BORDER;
+    return tti_rect_contains(end, x, y);
+}
+
 int tti_field_button_at(int index, int x, int y)
 {
     const tti_item *item = &tti_items[index];
 
     if (item->kind != TTI_NUMBER)
-        return TTI_NOWHERE;
+        return is_on_eye(item, x, y) ? TTI_ABOVE : TTI_NOWHERE;
     return tti_rect_contains(small_button(item, 0), x, y)   ? TTI_BELOW
            : tti_rect_contains(small_button(item, 1), x, y) ? TTI_ABOVE
                                                             : TTI_NOWHERE;
+}
+
+void tti_field_press_button(int index, int button)
+{
+    if (tti_items[index].kind == TTI_NUMBER)
+        tti_field_step(index, button == TTI_ABOVE);
+    else
+        reveal(index, !tti_items[index].field->revealed);
 }
 
 /* ---- Pointer ---- */
@@ -934,6 +997,11 @@ static int command_key(int index, int key, int with_shift)
         if (!field->read_only)
             tti_clipboard_ask(TTI_CLIPBOARD, index);
         return 1;
+    case 'e': /* the eye */
+        if (!editor->secret)
+            return 0;
+        reveal(index, !field->revealed);
+        return 1;
     case 'y':
     case 'z':
         if (field->read_only)
@@ -950,25 +1018,20 @@ static int command_key(int index, int key, int with_shift)
     return 1;
 }
 
+/* An input method can send a whole sentence at once. It is one change, and what user_changed()
+ * looks at is only the last one. */
 static void type(int index, const char *text)
 {
     tti_editor *editor = &tti_items[index].field->editor;
     int before = editor->changes;
-    char copy[128];
-    size_t length = strlen(text);
+    int length = (int)strlen(text);
+    char *copy = tti_text_copy(text);
 
-    /* An input method can send a whole sentence at once. */
-    for (size_t at = 0; at < length;) {
-        size_t size = length - at;
-        if (size >= sizeof copy)
-            for (size = sizeof copy - 1; size > 0 && (text[at + size] & 0xC0) == 0x80; size--)
-                ;
-        if (size == 0)
-            break;
-        memcpy(copy, text + at, size);
-        at += size;
-        tti_editor_type(editor, copy, tti_editor_clean(editor, copy, (int)size));
-    }
+    if (copy == NULL)
+        return;
+    tti_editor_type(editor, copy, tti_editor_clean(editor, copy, length));
+    tti_editor_wipe(copy, length);
+    free(copy);
     if (editor->changes != before)
         user_changed(index);
 }
@@ -1002,6 +1065,8 @@ int tti_field_key(int index, int key, int modifiers, const char *text)
         tti_field_step(index, key == TT_KEY_UP);
         return 1;
     }
+    /* What was asked for belongs to the place where the cursor was. */
+    tti_clipboard_forget_question();
     if (moving_key(index, key, modifiers))
         return 1;
     if (item->kind == TTI_NUMBER && (key == TT_KEY_ENTER || key == TT_KEY_ESCAPE))
@@ -1011,7 +1076,6 @@ int tti_field_key(int index, int key, int modifiers, const char *text)
         return command_key(index, key, (modifiers & TT_SHIFT) != 0);
     }
     if ((key == TT_KEY_BACKSPACE || key == TT_KEY_DELETE) && item->kind != TTI_LOG) {
-        tti_clipboard_forget_question();
         if (!item->field->read_only)
             removing_key(index, key, with_ctrl);
         return 1;
@@ -1020,7 +1084,6 @@ int tti_field_key(int index, int key, int modifiers, const char *text)
         text = "\n";
     else if (with_ctrl || (unsigned char)text[0] < ' ' || text[0] == 0x7F)
         return 0;
-    tti_clipboard_forget_question();
     /* The keys of buttons still work there. In a log it may be one that stops something. */
     if (item->field->read_only)
         return item->kind != TTI_LOG && key != ' ' && key != TT_KEY_ENTER;

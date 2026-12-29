@@ -250,6 +250,8 @@ static void put(tti_editor *editor, int at, int length, const char *bytes, int a
             (size_t)(editor->length - at - length) + 1);
     if (added > 0)
         memcpy(editor->bytes + at, bytes, (size_t)added);
+    if (editor->secret && added < length) /* what was moved is still there, too */
+        tti_editor_wipe(editor->bytes + editor->length + added - length + 1, length - added);
     editor->length += added - length;
     editor->changes++;
     editor->changed_at = at;

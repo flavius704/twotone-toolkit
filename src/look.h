@@ -51,6 +51,10 @@ enum {
     /* 40 is the least height for a finger. */
     TTI_MENU_ENTRY_HEIGHT = 40,
     TTI_MENU_SHORTCUT_GAP = 32,
+    TTI_TICK_HEIGHT = 12,
+    TTI_TICK_ROOM = 26, /* before the texts of a menu in which something can be ticked */
+
+    TTI_HELP_HEIGHT = 32, /* the line at the bottom of a window, and TTI_BORDER above */
 
     TTI_GROUND = 6, /* the size of the squares with one dot between panels */
 
@@ -88,7 +92,10 @@ enum {
     TTI_SELECTION_HEIGHT = 20, /* also of the text cursor */
     TTI_CUT_WIDTH = 13,       /* the black mark where text goes on */
     TTI_CUT_GAP = 9,
-    TTI_SECRET_DOT = 12,
+    TTI_SECRET_DOT = 8,       /* for each letter of a password, */
+    TTI_SECRET_STEP = 12,     /* and how far the next one is */
+    TTI_EYE_WIDTH = 21,
+    TTI_EYE_HEIGHT = 11,
     TTI_AREA_ABOVE = 8,       /* above the first line of a text area */
     TTI_AREA_LINE = 24,
     TTI_AREA_LINES_LEAST = 3, /* ours */
@@ -98,7 +105,7 @@ enum {
     TTI_TABLE_ROW = 34,
     TTI_TABLE_HEADING = 36,   /* with the line below */
     TTI_CELL_PADDING = 10,
-    TTI_UNDERLINE = 3,        /* below the letters of a heading that can be pressed */
+    TTI_UNDERLINE = 3,        /* below the letters of a heading */
     TTI_ARROW_WIDTH = 12,     /* the triangle of the column that is sorted */
     TTI_ARROW_GAP = 6,
     TTI_ROWS_LEAST = 3,       /* ours */

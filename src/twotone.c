@@ -1,5 +1,6 @@
 /* Starting, stopping, and the text for each error. */
 #include "twotone.h"
+#include "ask.h"
 #include "clipboard.h"
 #include "event.h"
 #include "item.h"
@@ -62,6 +63,7 @@ void tt_quit(void)
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
         if (tti_windows[i].kind != 0)
             tti_window_close(i);
+    tti_ask_stop();
     tti_items_forget_all();
     tti_clipboard_stop();
     tti_system_fonts_forget();

@@ -1,5 +1,6 @@
 #include "clipboard.h"
 #include "carrier.h"
+#include "editor.h"
 #include "event.h"
 #include "field.h"
 #include "input.h"
@@ -49,6 +50,8 @@ void tti_clipboard_lost(int which)
 
 void tti_clipboard_forget_question(void)
 {
+    if (question.bytes != NULL) /* it may be a password */
+        tti_editor_wipe(question.bytes, question.room);
     free(question.bytes);
     memset(&question, 0, sizeof question);
 }
@@ -82,11 +85,16 @@ int tti_clipboard_part(const char *bytes, int length)
         length = question.most - question.length;
     if (length > question.room - question.length) {
         int room = question.length + length > 4096 ? 2 * (question.length + length) : 4096;
-        char *larger = realloc(question.bytes, (size_t)room);
+        char *larger = malloc((size_t)room); /* realloc() would leave the old bytes behind */
         if (larger == NULL) {
             tti_clipboard_forget_question();
             return 0;
         }
+        if (question.length > 0)
+            memcpy(larger, question.bytes, (size_t)question.length);
+        if (question.bytes != NULL)
+            tti_editor_wipe(question.bytes, question.room);
+        free(question.bytes);
         question.bytes = larger;
         question.room = room;
     }
@@ -101,10 +109,13 @@ void tti_clipboard_end(int is_complete)
     int item = question.item == 0 ? -1 : tti_item_find(question.item);
     char *bytes = question.bytes;
     int length = question.length;
+    int room = question.room;
 
     question.bytes = NULL;
     tti_clipboard_forget_question();
     if (is_complete && item >= 0 && length > 0 && tti_input_has_focus(item))
         tti_field_paste(item, bytes, length);
+    if (bytes != NULL)
+        tti_editor_wipe(bytes, room);
     free(bytes);
 }

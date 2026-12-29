@@ -20,6 +20,10 @@ void tti_rows_remove(int item, int row);
 
 /* The user. clicks is 1, 2 or 3. */
 void tti_rows_press(int item, int x, int y, int clicks, int modifiers);
+/* Chooses the row at this place, unless it is chosen already: a menu for it opens. */
+void tti_rows_point(int item, int x, int y);
+/* The keyboard comes to this item. */
+void tti_rows_enter(int item);
 int tti_rows_key(int item, int key, int modifiers); /* 1 if it used the key */
 
 /* The place of a row or of a heading in the window. For tests, too. */

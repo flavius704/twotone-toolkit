@@ -18,6 +18,15 @@ static void button(tti_picture *picture, int x, int y, int width, const char *te
                      state);
 }
 
+static void heading(tti_picture *picture, const char *text)
+{
+    int width = tti_text_width(&tti_font_large, text) + 32;
+
+    tti_frame(picture, (tti_rect){16, 16, width, 44}, TTI_BORDER, TTI_INK);
+    tti_fill(picture, (tti_rect){18, 18, width - 4, 40}, TTI_PAPER);
+    tti_text(picture, &tti_font_large, 32, 22, text, TTI_INK);
+}
+
 static void draw_structure(void)
 {
     static const struct {
@@ -32,9 +41,7 @@ static void draw_structure(void)
 
     start(&picture, 800, 780, 1);
     tti_paint_ground(&picture, (tti_rect){0, 0, 800, 780});
-    tti_frame(&picture, (tti_rect){16, 16, 164, 44}, TTI_BORDER, TTI_INK);
-    tti_fill(&picture, (tti_rect){18, 18, 160, 40}, TTI_PAPER);
-    tti_text(&picture, &tti_font_large, 26, 22, "Structure", TTI_INK);
+    heading(&picture, "Structure");
 
     tti_paint_panel(&picture, (tti_rect){16, 74, 502, 192}, "Panel, weight 2");
     label(&picture, 32, 120, 470, "A label on one line.");
@@ -106,13 +113,6 @@ static void panel(tti_picture *picture, int y, int height, const char *title)
     tti_paint_panel(picture, (tti_rect){16, y, 768, height}, title);
 }
 
-static void heading(tti_picture *picture, int width, const char *text)
-{
-    tti_frame(picture, (tti_rect){16, 16, width, 44}, TTI_BORDER, TTI_INK);
-    tti_fill(picture, (tti_rect){18, 18, width - 4, 40}, TTI_PAPER);
-    tti_text(picture, &tti_font_large, 32, 22, text, TTI_INK);
-}
-
 static void draw_choices(void)
 {
     static const char *const states[] = {"Normal", "Focus", "Disabled", "Open"};
@@ -123,7 +123,7 @@ static void draw_choices(void)
 
     start(&picture, 800, 940, 1);
     tti_paint_ground(&picture, (tti_rect){0, 0, 800, 940});
-    heading(&picture, 144, "Choices");
+    heading(&picture, "Choices");
     panel(&picture, 74, 259, "Checkbox and options");
     for (int row = 0; row < 4; row++)
         label(&picture, 32, 155 + 44 * row, 120, rows[row]);
@@ -236,7 +236,7 @@ static void draw_text(void)
 
     start(&picture, 800, 780, 1);
     tti_paint_ground(&picture, (tti_rect){0, 0, 800, 780});
-    heading(&picture, 96, "Text");
+    heading(&picture, "Text");
     panel(&picture, 74, 319, "Text field");
     for (int i = 0; i < 5; i++) {
         label(&picture, 32, 130 + 54 * i, 100, left[i]);
@@ -252,7 +252,7 @@ static void draw_text(void)
     field(&picture, (tti_rect){160, 226, 230, 40}, name, -1, 0, 0, TTI_DISABLED);
     field(&picture, (tti_rect){536, 226, 230, 40}, name, -1, 0, 0, TTI_READ_ONLY);
     rect = (tti_rect){160, 280, 230, 40};
-    tti_paint_field(&picture, rect, 0, 0);
+    tti_paint_field(&picture, rect, 0, TTI_WITH_EYE);
     line = (tti_edited){"aciukaci", 8, 0, 0, -1, 1};
     tti_paint_edited(&picture, tti_field_room(rect, 0, 0), 172, &line);
     field(&picture, (tti_rect){536, 280, 230, 40}, "18,5,2", -1, 0, 0, TTI_WRONG);
@@ -292,7 +292,7 @@ static void draw_text_details(int scale)
     tti_rect rect = {214, 10, 180, 40};
     tti_edited line = {middle, sizeof middle - 1, 6, 9, 20, 0};
 
-    start(&picture, 410, 170, scale);
+    start(&picture, 410, 224, scale);
     field(&picture, (tti_rect){14, 10, 180, 40}, tabs, -1, 0, 4, 0);
     tti_paint_field(&picture, rect, TTI_CUT_LEFT | TTI_CUT_RIGHT, 0);
     tti_paint_edited(&picture, tti_field_room(rect, TTI_CUT_LEFT | TTI_CUT_RIGHT, 0), 230, &line);
@@ -306,6 +306,16 @@ static void draw_text_details(int scale)
     tti_paint_small_button(&picture, (tti_rect){62, 118, 40, 40}, "+", TTI_FOCUSED);
     field(&picture, (tti_rect){214, 118, 180, 40}, "Only to read", 4, 0, 4,
           TTI_READ_ONLY | TTI_FOCUSED);
+    line = (tti_edited){"secret", 6, 0, 0, 6, 0};
+    for (int i = 0; i < 3; i++) {
+        static const int states[] = {TTI_REVEALED | TTI_FOCUSED, TTI_DISABLED, TTI_WRONG};
+        rect = (tti_rect){14 + 134 * i, 172, 120, 40};
+        tti_paint_field(&picture, rect, 0, states[i] | TTI_WITH_EYE);
+        line.secret = i > 0;
+        line.cursor = i > 0 ? -1 : 6;
+        tti_paint_edited(&picture, tti_field_room(rect, 0, states[i] | TTI_WITH_EYE), rect.x + 12,
+                         &line);
+    }
     compare("text", &picture);
     tti_picture_free(&picture);
 }
@@ -341,17 +351,14 @@ static void draw_data(void)
 
     start(&picture, 1240, 640, 1);
     tti_paint_ground(&picture, (tti_rect){0, 0, 1240, 640});
-    heading(&picture, 96, "Data");
+    heading(&picture, "Data");
 
     tti_paint_panel(&picture, (tti_rect){16, 74, 724, 241}, "Table");
     tti_paint_heading(&picture, (tti_rect){18, 104, 257, 36}, "Game", TTI_AT_LEFT,
-                      TTI_PRESSABLE | TTI_UPWARDS);
-    tti_paint_heading(&picture, (tti_rect){275, 104, 162, 36}, "Runner", TTI_AT_LEFT,
-                      TTI_PRESSABLE);
-    tti_paint_heading(&picture, (tti_rect){437, 104, 73, 36}, "Hours", TTI_AT_RIGHT,
-                      TTI_PRESSABLE);
-    tti_paint_heading(&picture, (tti_rect){510, 104, 200, 36}, "Last played", TTI_AT_LEFT,
-                      TTI_PRESSABLE);
+                      TTI_UPWARDS);
+    tti_paint_heading(&picture, (tti_rect){275, 104, 162, 36}, "Runner", TTI_AT_LEFT, 0);
+    tti_paint_heading(&picture, (tti_rect){437, 104, 73, 36}, "Hours", TTI_AT_RIGHT, 0);
+    tti_paint_heading(&picture, (tti_rect){510, 104, 200, 36}, "Last played", TTI_AT_LEFT, 0);
     tti_fill(&picture, (tti_rect){18, 138, 692, 2}, TTI_INK);
     for (int i = 0; i < 5; i++)
         table_row(&picture, (tti_rect){18, 140 + i * 34, 692, 34}, games[i],
@@ -397,9 +404,8 @@ static void draw_data_details(int scale)
 
     start(&picture, 720, 200, scale);
     tti_paint_heading(&picture, (tti_rect){10, 4, 140, 36}, "Hours", TTI_AT_RIGHT,
-                      TTI_PRESSABLE | TTI_DOWNWARDS);
-    tti_paint_heading(&picture, (tti_rect){160, 4, 90, 36}, "Much too long", TTI_AT_LEFT,
-                      TTI_PRESSABLE);
+                      TTI_DOWNWARDS);
+    tti_paint_heading(&picture, (tti_rect){160, 4, 90, 36}, "Much too long", TTI_AT_LEFT, 0);
     tti_paint_heading(&picture, (tti_rect){260, 4, 140, 36}, "Not pressable", TTI_AT_LEFT, 0);
     table_row(&picture, (tti_rect){10, 46, 692, 34}, cells,
               TTI_CHOSEN | TTI_PRESSED | TTI_FOCUSED);
@@ -410,6 +416,130 @@ static void draw_data_details(int scale)
     tti_bits(&picture, 60 * scale, 170 * scale, bits, 2, 9, 8); /* only inside of the clip */
     tti_picture_clip_all(&picture);
     compare("data", &picture);
+    tti_picture_free(&picture);
+}
+
+/* ---- Asking ---- */
+
+static void draw_asking_details(int scale)
+{
+    tti_picture picture = {0};
+    tti_rect menu = {16, 12, 283, 171};
+
+    start(&picture, 640, 230, scale);
+    tti_paint_ground(&picture, (tti_rect){0, 0, 640, 230});
+    tti_paint_menu(&picture, menu);
+    tti_paint_menu_entry(&picture, (tti_rect){18, 14, 276, 40}, "Play", "Enter", TTI_TICK_ROOM, 0);
+    tti_paint_menu_entry(&picture, (tti_rect){18, 54, 276, 40}, "Edit", "F2", TTI_TICK_ROOM,
+                         TTI_PRESSED | TTI_CHOSEN);
+    tti_paint_menu_line(&picture, (tti_rect){18, 94, 276, 2});
+    tti_paint_menu_entry(&picture, (tti_rect){18, 96, 276, 40}, "Full screen", "F11",
+                         TTI_TICK_ROOM, TTI_CHOSEN);
+    tti_paint_menu_entry(&picture, (tti_rect){18, 136, 276, 40}, "Remove", "Del", TTI_TICK_ROOM,
+                         TTI_DISABLED);
+
+    tti_frame(&picture, (tti_rect){320, 12, 208, 112}, TTI_BORDER, TTI_INK);
+    tti_paint_section(&picture, (tti_rect){322, 14, 204, 36}, "Places", 0);
+    tti_paint_row(&picture, (tti_rect){322, 50, 204, 36}, "Home", TTI_CHOSEN);
+    tti_paint_section(&picture, (tti_rect){322, 86, 204, 36}, "Mounted", 1);
+    tti_paint_sign(&picture, (tti_rect){560, 12, 44, 44}, "!");
+    tti_paint_help(&picture, (tti_rect){0, 196, 640, 34},
+                   "Opens the chosen file. Nothing moves until you press Start.");
+    compare("asking", &picture);
+    tti_picture_free(&picture);
+}
+
+/* ---- Asking ---- */
+
+static void draw_chooser(tti_picture *picture)
+{
+    static const char *const places[] = {"Places", "Home", "Desktop", "Documents", "jobs",
+                                         "Mounted", "/", "/media/data"};
+    static const char *const files[][3] = {{"[ .versions ]", "", "Today, 14:20"},
+                                           {"[ archive ]", "", "2 October"},
+                                           {"[ kitchen ]", "", "Yesterday"},
+                                           {"doors_18mm_mdf.nc", "1,1 MB", "Today, 14:20"},
+                                           {"edge_test.nc", "12 KB", "Today, 09:05"},
+                                           {"skydelis.nc", "240 KB", "12 December"}};
+    static const int starts[] = {0, 280, 377};
+    static const int widths[] = {280, 97, 195};
+    tti_rect list = {32, 174, 208, 292};
+    tti_rect table = {254, 174, 604, 292};
+
+    tti_paint_panel(picture, (tti_rect){16, 74, 861, 550}, "Open a file");
+    button(picture, 32, 118, 48, "Up", 0);
+    field(picture, (tti_rect){88, 120, 770, 40}, "/home/flavius/jobs/", -1, 0, 0, 0);
+    tti_frame(picture, list, TTI_BORDER, TTI_INK);
+    for (int i = 0; i < 8; i++) {
+        tti_rect row = {list.x + 2, list.y + 2 + 36 * i, list.width - 4, 36};
+        if (i == 0 || i == 5)
+            tti_paint_section(picture, row, places[i], i > 0);
+        else
+            tti_paint_row(picture, row, places[i], i == 4 ? TTI_CHOSEN : 0);
+    }
+    tti_paint_ring(picture, table);
+    tti_frame(picture, table, TTI_BORDER, TTI_INK);
+    for (int i = 0; i < 3; i++)
+        tti_paint_heading(picture, (tti_rect){table.x + 2 + starts[i], table.y + 2, widths[i], 36},
+                          i == 0 ? "Name" : i == 1 ? "Size" : "Changed",
+                          i == 1 ? TTI_AT_RIGHT : TTI_AT_LEFT, i == 0 ? TTI_UPWARDS : 0);
+    tti_fill(picture, (tti_rect){table.x + 2, table.y + 36, 572, 2}, TTI_INK);
+    for (int i = 0; i < 6; i++) {
+        tti_rect row = {table.x + 2, table.y + 38 + 34 * i, 572, 34};
+        tti_paint_row(picture, row, "", i == 3 ? TTI_CHOSEN | TTI_PRESSED : 0);
+        for (int cell = 0; cell < 3; cell++)
+            tti_paint_text(picture,
+                           (tti_rect){row.x + starts[cell] + 10, row.y, widths[cell] - 20, 34},
+                           &tti_font_normal, files[i][cell], cell == 1 ? TTI_AT_RIGHT : TTI_AT_LEFT,
+                           i == 3 ? TTI_PAPER : TTI_INK);
+    }
+    tti_paint_scroll_bar(picture, (tti_rect){828, 176, 28, 288}, (tti_scrolled){0, 250, 620},
+                         TTI_NOWHERE);
+    label(picture, 32, 487, 60, "Name");
+    field(picture, (tti_rect){94, 476, 542, 40}, "doors_18mm_mdf.nc", -1, 0, 0, 0);
+    tti_paint_dropdown(picture, (tti_rect){648, 476, 210, 40}, "G-code (*.nc)", 0);
+    tti_paint_check(picture, (tti_rect){32, 532, 200, 36}, "Show hidden files", TTI_CHOSEN);
+    button(picture, 694, 528, 87, "Cancel", 0);
+    button(picture, 790, 528, 70, "Open", 0);
+    tti_paint_help(picture, (tti_rect){18, 586, 855, 34},
+                   "Help line: opens the chosen file. Nothing moves until you press Start.");
+}
+
+static void draw_asking(void)
+{
+    static const char copy[] = "doors_18mm_mdf (2)";
+    tti_picture picture = {0};
+    tti_rect menu = {891, 432, 282, 154};
+
+    start(&picture, 1400, 640, 1);
+    tti_paint_ground(&picture, (tti_rect){0, 0, 1400, 640});
+    heading(&picture, "Asking");
+    draw_chooser(&picture);
+
+    tti_paint_panel(&picture, (tti_rect){891, 74, 493, 164}, "Message");
+    tti_paint_sign(&picture, (tti_rect){907, 118, 44, 44}, "!");
+    label(&picture, 967, 119, 400,
+          "Save the changes to \"doors_18mm_mdf\" before closing? Otherwise the last 12 "
+          "minutes are lost.");
+    button(&picture, 1061, 174, 87, "Cancel", 0);
+    button(&picture, 1157, 174, 127, "Do not save", 0);
+    button(&picture, 1297, 174, 71, "Save", TTI_FOCUSED);
+
+    tti_paint_panel(&picture, (tti_rect){891, 251, 493, 168}, "Name of the copy");
+    field(&picture, (tti_rect){911, 299, 450, 40}, copy, (int)sizeof copy - 1, 0,
+          (int)sizeof copy - 1, TTI_FOCUSED);
+    button(&picture, 1217, 355, 87, "Cancel", 0);
+    button(&picture, 1313, 355, 55, "OK", 0);
+
+    tti_paint_menu(&picture, menu);
+    tti_paint_menu_entry(&picture, (tti_rect){893, 434, 276, 36}, "Play", "Enter", 24, 0);
+    tti_paint_menu_entry(&picture, (tti_rect){893, 470, 276, 36}, "Edit", "F2", 24, TTI_PRESSED);
+    tti_paint_menu_line(&picture, (tti_rect){893, 506, 276, 2});
+    tti_paint_menu_entry(&picture, (tti_rect){893, 508, 276, 36}, "Full screen", "F11", 24,
+                         TTI_CHOSEN);
+    tti_paint_menu_entry(&picture, (tti_rect){893, 544, 276, 36}, "Remove", "Del", 24,
+                         TTI_DISABLED);
+    compare("sheet-asking", &picture);
     tti_picture_free(&picture);
 }
 
@@ -424,11 +554,13 @@ int main(int count, char **arguments)
     draw_choices();
     draw_text();
     draw_data();
+    draw_asking();
     for (int scale = 1; scale <= 3; scale++) {
         draw_structure_details(scale);
         draw_choices_details(scale);
         draw_text_details(scale);
         draw_data_details(scale);
+        draw_asking_details(scale);
     }
     return CHECK_RESULT();
 }

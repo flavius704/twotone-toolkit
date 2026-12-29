@@ -31,6 +31,8 @@ tti_rect tti_layout_row(const tti_item *list, int number);
 int tti_layout_on_ground(int window_item);
 /* The size of a menu or a drop-down list when it is open. Places the entries. */
 void tti_layout_menu(int menu, int *width, int *height);
+/* How far the texts of a menu stand to the right: there may be ticks before them. */
+int tti_layout_menu_indent(int menu);
 
 int tti_layout_has_menus(int window_item);
 

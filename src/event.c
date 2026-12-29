@@ -1,4 +1,5 @@
 #include "event.h"
+#include "ask.h"
 #include "window.h"
 
 #include <errno.h>
@@ -101,8 +102,8 @@ void tti_event_time(uint32_t server_time)
     happened = now - (uint32_t)(age > 0 ? age : 0);
 }
 
-/* A slider that is dragged changes many times, and so does the size of a window. The program reads the value anyway, so
- * the last one is enough. */
+/* A slider that is dragged changes many times, and so does the size of a window. The
+ * program reads the value anyway, so the last one is enough. */
 static int is_repeated(const tt_event *event)
 {
     const tt_event *last;
@@ -243,11 +244,16 @@ int tt_wait(tt_event *event, int timeout_ms)
         return TT_ERROR_VALUE;
     if (timeout_ms > 0)
         clock_gettime(CLOCK_MONOTONIC, &start);
+    tti_ask_tidy();
     for (;;) {
         int result;
 
-        if (take_event(event))
-            return 1;
+        while (take_event(event)) {
+            if (tti_ask_event(event))
+                return 1;
+            /* If it was an answer, it was for the file chooser, which knows it now. */
+            tti_ask_tidy();
+        }
         if (queue_failed) {
             queue_failed = 0;
             return TT_ERROR_MEMORY;

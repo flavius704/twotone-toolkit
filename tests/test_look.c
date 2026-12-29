@@ -65,14 +65,14 @@ static void draw_bars(int scale)
                          TTI_PRESSED);
     tti_paint_menu_title(&picture, (tti_rect){60, 28, 56, TTI_MENU_BAR_HEIGHT}, "Help", 0);
     tti_paint_menu(&picture, (tti_rect){4, 62, 180, 127});
-    tti_paint_menu_entry(&picture, (tti_rect){6, 64, 173, 40}, "Open", "Ctrl+O", TTI_PRESSED);
-    tti_paint_menu_entry(&picture, (tti_rect){6, 104, 173, 40}, "Save", "Ctrl+S", TTI_DISABLED);
-    tti_paint_menu_entry(&picture, (tti_rect){6, 144, 173, 40}, "Quit", "Ctrl+Q", 0);
+    tti_paint_menu_entry(&picture, (tti_rect){6, 64, 173, 40}, "Open", "Ctrl+O", 0, TTI_PRESSED);
+    tti_paint_menu_entry(&picture, (tti_rect){6, 104, 173, 40}, "Save", "Ctrl+S", 0, TTI_DISABLED);
+    tti_paint_menu_entry(&picture, (tti_rect){6, 144, 173, 40}, "Quit", "Ctrl+Q", 0, 0);
     tti_paint_title_bar(&picture, (tti_rect){0, 200, width, TTI_TITLE_HEIGHT},
                         "A title that is far too long for its bar", TTI_PRESSED);
     /* Too narrow for the shortcut, and too narrow for the text. */
-    tti_paint_menu_entry(&picture, (tti_rect){190, 66, 118, 40}, "Preferences", "Ctrl+P", 0);
-    tti_paint_menu_entry(&picture, (tti_rect){190, 110, 118, 40}, "A long entry", "", 0);
+    tti_paint_menu_entry(&picture, (tti_rect){190, 66, 118, 40}, "Preferences", "Ctrl+P", 0, 0);
+    tti_paint_menu_entry(&picture, (tti_rect){190, 110, 118, 40}, "A long entry", "", 0, 0);
     compare("bars", &picture);
     tti_picture_free(&picture);
 }

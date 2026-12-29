@@ -2,6 +2,8 @@
 #ifndef TTI_MENU_H
 #define TTI_MENU_H
 
+#include "picture.h"
+
 /* The window of what is open, or -1. */
 int tti_menu_window(void);
 /* Is this a menu entry that can be seen, or a drop-down list that is open? */
@@ -13,6 +15,10 @@ int tti_menu_row_state(int row);
 
 /* Opens a menu title or a drop-down list. */
 void tti_menu_open(int title, int by_pointer);
+/* Opens a context menu at this place in the window. */
+void tti_menu_open_at(int context, tti_rect place, int by_pointer);
+/* The entry that is selected in the open menu, or -1. */
+int tti_menu_selected(void);
 /* Opens the first menu of a window, or the first one that starts with this letter.
  * 1 if there is one. */
 int tti_menu_open_for(int window, int letter);

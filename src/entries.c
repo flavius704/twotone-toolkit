@@ -161,7 +161,7 @@ int tti_entries_add(tti_entries *entries, const char *text)
         return TT_ERROR_FULL;
     if (number == entries->room && (error = make_table_room(entries)) != 0)
         return error;
-    entries->table[number] = (tti_entry){0, 0, 0};
+    entries->table[number] = (tti_entry){0, 0, 0, 0};
     for (int i = 0; i < entries->columns; i++)
         entries->starts[(size_t)number * (size_t)entries->columns + (size_t)i] = -1;
     error = tti_entries_set(entries, number, 0, text);

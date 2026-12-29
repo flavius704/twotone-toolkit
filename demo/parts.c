@@ -16,6 +16,9 @@ static struct {
     int measure;                     /* the page "Text" */
     int games, wood, woods, log;     /* the page "Data" */
     int black[2], coloured;          /* the places for pictures */
+    int message, line, open, save, folder; /* the page "Asking": its buttons */
+    int answers;                     /* the log beside them */
+    int jobs, play, edit, full, gone; /* a list, and its context menu */
 } parts;
 
 static void structure_page(int page)
@@ -296,6 +299,92 @@ static void picture_page(int page)
     tt_label(panel, "Only in a window that declared full colour, or nothing.");
 }
 
+/* ---- Asking ---- */
+
+static int explained(int parent, const char *text, const char *help)
+{
+    int button = tt_button(parent, text);
+
+    tt_set_help(button, help);
+    return button;
+}
+
+static void asking_page(int page)
+{
+    int grid = tt_grid(page, 2);
+    int panel = tt_panel(grid, "Questions");
+    int menu;
+
+    tt_weight(panel, 0, 1);
+    parts.message = explained(panel, "Message", "A text and one to three answers.");
+    parts.line = explained(panel, "Ask for a line", "One line of text, for instance a name.");
+    parts.open = explained(panel, "Open a file", "The program gets only a path. It does not "
+                                                 "open the file.");
+    parts.save = explained(panel, "Save a file", "Asks before a file is replaced. Nothing is "
+                                                 "written here.");
+    parts.folder = explained(panel, "Choose a folder", "The same, but only for folders.");
+
+    grid = tt_grid(grid, 1);
+    tt_weight(grid, 1, 1);
+    panel = tt_panel(grid, "Context menu");
+    tt_weight(panel, 1, 1);
+    tt_label(panel, "Press a job with the right button, hold a finger on it, or press the Menu "
+                    "key.");
+    parts.jobs = tt_list(panel);
+    tt_weight(parts.jobs, 1, 1);
+    tt_set_help(parts.jobs, "This line explains what the pointer or the keyboard is at.");
+    tt_add(parts.jobs, "doors_18mm_mdf");
+    tt_add(parts.jobs, "edge_test");
+    tt_add(parts.jobs, "skydelis");
+    menu = tt_context_menu(parts.jobs);
+    parts.play = tt_menu_item(menu, "Play");
+    parts.edit = tt_menu_item(menu, "Edit");
+    tt_set_key(parts.edit, TT_KEY_F1 + 1, 0);
+    tt_line(menu);
+    parts.full = tt_check(menu, "Full screen");
+    tt_set_key(parts.full, TT_KEY_F1 + 10, 0);
+    tt_set_value(parts.full, 1);
+    parts.gone = tt_menu_item(menu, "Remove");
+    tt_set_enabled(parts.gone, 0);
+    panel = tt_panel(grid, "Answers");
+    tt_weight(panel, 1, 1);
+    parts.answers = tt_log(panel, 100);
+}
+
+static int ask(int item)
+{
+    static const char filters[] = "G-code (*.nc *.gcode)\nAll files (*)";
+
+    if (item == parts.message)
+        return tt_ask(parts.window, "Message",
+                      "Save the changes to \"doors_18mm_mdf\" before closing? Otherwise the last "
+                      "12 minutes are lost.",
+                      "Cancel", "Do not save", "Save");
+    if (item == parts.line)
+        return tt_ask_line(parts.window, "Name of the copy", "doors_18mm_mdf (2)");
+    if (item == parts.open)
+        return tt_ask_file(parts.window, TT_FILE_OPEN, "Open a file", NULL, filters);
+    if (item == parts.save)
+        return tt_ask_file(parts.window, TT_FILE_SAVE, "Save as", "doors_18mm_mdf.nc", filters);
+    if (item == parts.folder)
+        return tt_ask_file(parts.window, TT_FILE_FOLDER, "Choose a folder", NULL, NULL);
+    return 0;
+}
+
+static int show_answer(const tt_event *event)
+{
+    char answer[4000] = "";
+    char line[4100];
+
+    if (event->value == 0)
+        return tt_add(parts.answers, "Cancelled");
+    if (tt_answer(event->item, answer, sizeof answer) < 0) /* a message has only a number */
+        snprintf(line, sizeof line, "Answer %d", event->value);
+    else
+        snprintf(line, sizeof line, "%s", answer);
+    return tt_add(parts.answers, line);
+}
+
 /* The place has another size now, so there has to be another picture. */
 static int draw_picture(int item)
 {
@@ -398,6 +487,7 @@ static int build(void)
     text_page(tt_page(pages, "Text"));
     data_page(tt_page(pages, "Data"));
     picture_page(tt_page(pages, "Picture"));
+    asking_page(tt_page(pages, "Asking"));
     return tt_show(parts.window);
 }
 
@@ -428,12 +518,14 @@ static int press(int item)
         close_dialog("The answer was OK.");
     if (parts.question != 0 && item == parts.no)
         close_dialog("The answer was Cancel.");
+    if (item == parts.play || item == parts.edit)
+        return tt_add(parts.answers, item == parts.play ? "Play" : "Edit");
     if (item == parts.about)
         return tt_about(parts.window, "TwoTone Parts (Sampler)", "0.1.0",
                         "Copyright (c) 2026 Konstantinas F. Pacevi\xC4\x8Dius\nMIT licence\n\n"
                         "The letters are from the Terminus Font, Copyright (c) 2020 Dimitar "
                         "Toshkov Zhekov, SIL Open Font License 1.1.");
-    return 0;
+    return ask(item);
 }
 
 static int run(void)
@@ -461,6 +553,8 @@ static int run(void)
             result = tell_row("Started", event.item);
         if (event.type == TT_EVENT_SORT)
             result = tt_add(parts.log, "Sorted by another column");
+        if (event.type == TT_EVENT_ANSWER)
+            result = show_answer(&event);
         if (event.type == TT_EVENT_SIZE)
             result = draw_picture(event.item);
     }

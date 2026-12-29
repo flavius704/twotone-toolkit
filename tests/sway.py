@@ -16,9 +16,46 @@ def swaymsg(*words):
     return subprocess.run(["swaymsg", *words], capture_output=True, text=True).stdout
 
 
+class Clock:
+    """Seconds, without those in which one of our programs was ready to work, but all
+    processors were busy with others. Otherwise a test would fail because of what else the
+    computer has to do. A program that hangs is not ready to work, so that is noticed."""
+
+    def __init__(self):
+        self.last = time.monotonic()
+        self.seconds = 0.0
+        self.waited = {}
+        self.servers = []
+        self.looked = 0.0
+
+    def processes(self):
+        """Us, the programs, Sway, and Xwayland as soon as Sway has started it."""
+        if len(self.servers) < 2 and self.last - self.looked > 0.5:
+            self.looked = self.last
+            server = os.environ.get("TEST_SERVER", "")
+            self.servers = subprocess.run(["pgrep", "-P", server], capture_output=True,
+                                          text=True).stdout.split() + [server]
+        return ["self", *self.servers, *(str(process.pid) for process in started)]
+
+    def __call__(self):
+        longest = 0
+        for process in self.processes():
+            try:
+                with open(f"/proc/{process}/schedstat") as file:
+                    waited = int(file.read().split()[1])
+            except (OSError, IndexError):  # it has ended, or this system does not say
+                continue
+            longest = max(longest, waited - self.waited.get(process, waited))
+            self.waited[process] = waited
+        now = time.monotonic()
+        self.seconds += max(0.0, now - self.last - longest / 1e9)
+        self.last = now
+        return self.seconds
+
+
 def wait_until(condition, what, seconds=5):
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
+    end = clock() + seconds
+    while clock() < end:
         value = condition()
         if value:
             return value
@@ -30,12 +67,12 @@ def at_rest(seconds=0.2):
     """Waits until no window has moved for a moment. While Sway rearranges
     windows, it can lose a click that no person would be fast enough to make."""
     last = windows()
-    since = time.monotonic()
-    while time.monotonic() - since < seconds:
+    since = clock()
+    while clock() - since < seconds:
         time.sleep(0.02)
         if windows() != last:
             last = windows()
-            since = time.monotonic()
+            since = clock()
 
 
 class Screen:
@@ -65,6 +102,7 @@ class Screen:
 
 
 started = []
+clock = Clock()
 is_starting = False
 is_stopped = False
 

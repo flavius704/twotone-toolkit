@@ -220,11 +220,16 @@ tti_rect tti_title_close_box(tti_rect bar)
     return (tti_rect){bar.x, bar.y, bar.height + 2 * TTI_BORDER, bar.height};
 }
 
+int tti_title_width(const char *title)
+{
+    return tti_text_width(&tti_font_bold, title) + 2 * (TTI_TITLE_PADDING + TTI_BORDER);
+}
+
 /* The bar with the title in the middle, and as much free at both sides. */
 static void bar_with_title(tti_picture *picture, tti_rect rect, const char *title, int side)
 {
     int edges = 2 * (TTI_TITLE_PADDING + TTI_BORDER);
-    int width = tti_text_width(&tti_font_bold, title) + edges;
+    int width = tti_title_width(title);
     int most = rect.width - 2 * side;
     tti_rect plate;
 
@@ -300,8 +305,45 @@ void tti_paint_menu(tti_picture *picture, tti_rect rect)
     tti_fill(picture, tti_rect_grown(box, -TTI_BORDER), TTI_PAPER);
 }
 
+void tti_paint_drawing(tti_picture *picture, int x, int y, const char *const *rows, int count,
+                       int colour)
+{
+    for (int row = 0; row < count; row++)
+        for (int column = 0; rows[row][column] != '\0'; column++)
+            if (rows[row][column] == '#')
+                tti_fill(picture, (tti_rect){x + column, y + row, 1, 1}, colour);
+}
+
+static void draw_tick(tti_picture *picture, int x, int y, int colour)
+{
+    static const char *const rows[TTI_TICK_HEIGHT] = {
+        "...........#  ", "...........## ", "..........####", ".........#### ",
+        "........####  ", "..#....####   ", ".###..####    ", "#########     ",
+        ".#######      ", "..#####       ", "...####       ", "....##        "};
+
+    tti_paint_drawing(picture, x, y, rows, TTI_TICK_HEIGHT, colour);
+}
+
+void tti_paint_menu_line(tti_picture *picture, tti_rect rect)
+{
+    rect = tti_rect_sane(rect);
+    for (int x = 0; x < rect.width; x += 2 * TTI_BORDER)
+        tti_fill(picture, tti_rect_common(rect, (tti_rect){rect.x + x, rect.y, TTI_BORDER,
+                                                           TTI_BORDER}), TTI_INK);
+}
+
+void tti_paint_help(tti_picture *picture, tti_rect rect, const char *text)
+{
+    rect = tti_rect_sane(rect);
+    tti_fill(picture, rect, TTI_PAPER);
+    tti_fill(picture, (tti_rect){rect.x, rect.y, rect.width, TTI_BORDER}, TTI_INK);
+    rect = tti_rect_sane((tti_rect){rect.x + TTI_MARGIN, rect.y + TTI_BORDER,
+                                    rect.width - 2 * TTI_MARGIN, rect.height - TTI_BORDER});
+    tti_paint_text(picture, rect, &tti_font_normal, text, TTI_AT_LEFT, TTI_INK);
+}
+
 void tti_paint_menu_entry(tti_picture *picture, tti_rect rect, const char *text,
-                          const char *shortcut, int state)
+                          const char *shortcut, int indent, int state)
 {
     int inside = (state & TTI_PRESSED) && !(state & TTI_DISABLED) ? TTI_INK : TTI_PAPER;
     int colour = inside == TTI_INK ? TTI_PAPER : TTI_INK;
@@ -312,8 +354,11 @@ void tti_paint_menu_entry(tti_picture *picture, tti_rect rect, const char *text,
     tti_fill(picture, rect, inside);
     if (state & TTI_DISABLED)
         tti_dotted_frame(picture, tti_rect_grown(rect, -TTI_BORDER), 0);
-    room = tti_rect_sane((tti_rect){rect.x + TTI_MENU_PADDING, rect.y,
-                                    rect.width - 2 * TTI_MENU_PADDING, rect.height});
+    if (state & TTI_CHOSEN)
+        draw_tick(picture, rect.x + TTI_MENU_PADDING,
+                  rect.y + (rect.height - TTI_TICK_HEIGHT) / 2, colour);
+    room = tti_rect_sane((tti_rect){rect.x + TTI_MENU_PADDING + indent, rect.y,
+                                    rect.width - 2 * TTI_MENU_PADDING - indent, rect.height});
     /* If there is no room for both, the text is more important. */
     if (shortcut_width > 0 &&
         tti_text_width(&tti_font_bold, text) + TTI_MENU_PADDING + shortcut_width <= room.width)

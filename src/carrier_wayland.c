@@ -6,6 +6,7 @@
  * are the same unless TT_SCALE says otherwise. */
 #include "carrier.h"
 #include "clipboard.h"
+#include "editor.h"
 #include "twotone.h"
 
 #include "primary-selection-client.h"
@@ -29,7 +30,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 enum { OUTPUTS_MOST = 16, /* the numbers from the evdev protocol */
-       BUTTON_LEFT = 0x110, BUTTON_MIDDLE = 0x112 };
+       BUTTON_LEFT = 0x110, BUTTON_RIGHT = 0x111, BUTTON_MIDDLE = 0x112 };
 
 typedef struct {
     struct wl_buffer *buffer;
@@ -120,6 +121,13 @@ static struct {
     int64_t next;        /* milliseconds */
     int rate, delay;     /* what the user has chosen: times per second, milliseconds */
 } repeat = {.code = -1, .rate = 25, .delay = 600};
+
+/* The letter may be one of a password. */
+static void stop_repeating(void)
+{
+    repeat.code = -1;
+    tti_editor_wipe(repeat.text, sizeof repeat.text);
+}
 
 /* There are no timers in the library. But while a key is held or a long text is on its
  * way, the server can tell us at each new frame of the screen that it is time to go on. */
@@ -382,13 +390,18 @@ static void pointer_button(void *data, struct wl_pointer *which, uint32_t serial
 
     (void)data;
     (void)which;
-    if (pointer_window < 0 || (button != BUTTON_LEFT && button != BUTTON_MIDDLE))
+    if (pointer_window < 0 || (button != BUTTON_LEFT && button != BUTTON_MIDDLE && button != BUTTON_RIGHT))
         return;
     if (pressed)
         note_press(serial);
     if (button == BUTTON_MIDDLE) {
         if (pressed)
             tti_middle(pointer_window, pointer_x, pointer_y, time);
+        return;
+    }
+    if (button == BUTTON_RIGHT) {
+        if (pressed)
+            tti_right(pointer_window, pointer_x, pointer_y, time);
         return;
     }
     tti_pointer(pointer_window, pressed ? TTI_PRESS : TTI_RELEASE, pointer_x, pointer_y, time);
@@ -611,6 +624,8 @@ static void keyboard_enter(void *data, struct wl_keyboard *which, uint32_t seria
     (void)keys;
     keyboard_window = find_window(surface);
     keyboard_lost = 0;
+    if (keyboard_window >= 0)
+        tti_window_focused(keyboard_window);
 }
 
 static void keyboard_leave(void *data, struct wl_keyboard *which, uint32_t serial,
@@ -624,7 +639,7 @@ static void keyboard_leave(void *data, struct wl_keyboard *which, uint32_t seria
     (void)surface;
     keyboard_window = -1;
     keyboard_lost = 1;
-    repeat.code = -1;
+    stop_repeating();
     if (window >= 0)
         tti_keyboard_left(window);
     /* The server did not do this for a menu that it does not know. And it must not
@@ -714,6 +729,7 @@ static void keyboard_key(void *data, struct wl_keyboard *which, uint32_t serial,
         note_press(serial);
     keysym = xkb_state_key_get_one_sym(key_state, code + 8); /* 8 is a rule of xkb */
     if (is_down) {
+        stop_repeating(); /* a dead key ends it, too */
         xkb_state_key_get_utf8(key_state, code + 8, text, sizeof text);
         if (!compose(&keysym, text, sizeof text))
             return;
@@ -725,10 +741,9 @@ static void keyboard_key(void *data, struct wl_keyboard *which, uint32_t serial,
     repeats = tti_key(keyboard_window, is_down ? TTI_KEY_DOWN : TTI_KEY_UP, (int)(code & 0xFFFF),
                       key, modifiers, text, time);
     if (!is_down && (int)(code & 0xFFFF) == repeat.code)
-        repeat.code = -1;
+        stop_repeating();
     if (!is_down)
         return;
-    repeat.code = -1;
     if (!repeats || repeat.rate <= 0 || !xkb_keymap_key_repeats(keymap, code + 8))
         return;
     repeat.code = (int)(code & 0xFFFF);
@@ -751,7 +766,7 @@ static void repeat_key(void)
         repeat.next = now;
     if (keyboard_window < 0 || !tti_key(keyboard_window, TTI_KEY_AGAIN, repeat.code, repeat.key,
                                         repeat.modifiers, repeat.text, (uint32_t)now))
-        repeat.code = -1;
+        stop_repeating();
 }
 
 static void keyboard_modifiers(void *data, struct wl_keyboard *which, uint32_t serial,
@@ -762,7 +777,7 @@ static void keyboard_modifiers(void *data, struct wl_keyboard *which, uint32_t s
     (void)which;
     (void)serial;
     /* Shift means something else from now on, for a key that is held, too. */
-    repeat.code = -1;
+    stop_repeating();
     if (key_state != NULL)
         xkb_state_update_mask(key_state, depressed, latched, locked, 0, 0, group);
     tti_modifiers(key_state != NULL ? modifiers_now() : 0);
@@ -1083,6 +1098,7 @@ static void continue_answer(void)
             return;
         close_answer();
         tti_clipboard_end(count == 0);
+        tti_editor_wipe(bytes, sizeof bytes); /* it may be a password */
     }
 }
 
@@ -2000,7 +2016,7 @@ static int wayland_connect(void)
         return TT_ERROR_NO_SERVER;
     wl_log_set_handler_client(silent); /* errors are returned, not printed */
     pointer_window = keyboard_window = touch_window = -1;
-    repeat.code = -1;
+    stop_repeating();
     xkb = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     registry = wl_display_get_registry(display);
     wl_registry_add_listener(registry, &registry_listener, NULL);

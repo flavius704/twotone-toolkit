@@ -4,6 +4,7 @@
  * managers treat our windows like any others. */
 #include "carrier.h"
 #include "clipboard.h"
+#include "editor.h"
 #include "twotone.h"
 
 #include <X11/XKBlib.h>
@@ -48,6 +49,7 @@ static int focus_is_new; /* it came from another window, not from a grab */
 static Time last_time; /* of the last key or click: the clipboard belongs to the newest */
 static XIM input_method;
 static int input_method_tried;
+static int input_method_gone; /* while a text field was in use, perhaps */
 static Window owner;  /* never seen; other programs ask it for what we copied */
 static Window asker;  /* the same for our question to them, and only for this one */
 static int in_parts;  /* the answer comes piece by piece */
@@ -282,6 +284,12 @@ static void x_close(int window)
     memset(&windows[window], 0, sizeof windows[window]);
 }
 
+static int no_more_than(int length, int most, int least)
+{
+    most = most > least ? most : least;
+    return length > most ? most : length;
+}
+
 static int x_open(int window, const tti_opening *opening)
 {
     x_window *w = &windows[window];
@@ -297,6 +305,13 @@ static int x_open(int window, const tti_opening *opening)
     w->height = opening->height * scale;
     if (w->width > TTI_PICTURE_SIDE_MOST || w->height > TTI_PICTURE_SIDE_MOST)
         return TT_ERROR_VALUE;
+    /* Its lower end, with the buttons, would be out of reach. */
+    if (opening->kind != TTI_MENU && !opening->one_size) {
+        w->width = no_more_than(w->width, DisplayWidth(display, DefaultScreen(display)),
+                                opening->least_width * scale);
+        w->height = no_more_than(w->height, DisplayHeight(display, DefaultScreen(display)),
+                                 opening->least_height * scale);
+    }
     /* No background: the server would paint it before our picture arrives. */
     attributes.background_pixmap = None;
     attributes.bit_gravity = NorthWestGravity;
@@ -471,6 +486,7 @@ static void on_input_method_gone(XIM which, XPointer data, XPointer call)
     (void)call;
     input_method = NULL;
     input_method_tried = 0;
+    input_method_gone = 1;
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
         windows[i].typing = NULL;
 }
@@ -533,6 +549,19 @@ static void x_text_input(int window, int on)
         XSetICFocus(w->typing);
     else
         XUnsetICFocus(w->typing);
+}
+
+/* Otherwise nobody could type more than ASCII until another item gets the keyboard. Not in
+ * the callback itself: there, Xlib is still busy with the old one. */
+static void replace_input_method(void)
+{
+    input_method_gone = 0;
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++) {
+        if (windows[i].id == 0 || !windows[i].has_text)
+            continue;
+        windows[i].has_text = 0;
+        x_text_input(i, 1);
+    }
 }
 
 /* What the key types, in UTF-8. Uses the buffer, or returns memory in *more. */
@@ -813,7 +842,11 @@ static void handle_key(int window, XKeyEvent *event, int is_repeat)
     }
     tti_key(window, what, (int)(event->keycode % 256), key, modifiers, text,
             (uint32_t)event->time);
+    /* It may be a letter of a password. */
+    if (more != NULL)
+        tti_editor_wipe(more, (int)strlen(more));
     free(more);
+    tti_editor_wipe(buffer, sizeof buffer);
 }
 
 static void handle_message(int window, XClientMessageEvent *event)
@@ -924,6 +957,9 @@ static void handle(XEvent *event)
         else if (event->type == ButtonPress && event->xbutton.button == Button2)
             tti_middle(window, event->xbutton.x, event->xbutton.y,
                        (uint32_t)event->xbutton.time);
+        else if (event->type == ButtonPress && event->xbutton.button == Button3)
+            tti_right(window, event->xbutton.x, event->xbutton.y,
+                      (uint32_t)event->xbutton.time);
         else if (event->type == ButtonPress &&
                  (event->xbutton.button == Button4 || event->xbutton.button == Button5))
             tti_wheel(window, event->xbutton.x, event->xbutton.y,
@@ -941,6 +977,7 @@ static void handle(XEvent *event)
             tti_pointer(window, TTI_LEAVE, event->xcrossing.x, event->xcrossing.y,
                         (uint32_t)event->xcrossing.time);
         break;
+    case FocusIn: tti_window_focused(window); break;
     case FocusOut: tti_keyboard_left(window); break;
     default: break;
     }
@@ -956,6 +993,8 @@ static int x_receive(void)
         if (!lost)
             handle(&event);
     }
+    if (input_method_gone && !lost)
+        replace_input_method();
     return lost ? TT_ERROR_SERVER_LOST : 0;
 }
 

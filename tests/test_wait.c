@@ -121,7 +121,7 @@ static void check_waiting(void)
     start = now_ms();
     CHECK(tt_wait(&event, -1) == 1 && event.type == TT_EVENT_WAKE);
     CHECK(event.window == 0 && event.item == 0 && event.age == -1 &&
-          event.reserved[6] == 0);
+          event.reserved[5] == 0);
 
     /* More wake-ups than fit in the pipe: never blocks, never lost. */
     for (int i = 0; i < 100000; i++)

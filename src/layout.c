@@ -22,6 +22,7 @@ enum { ACROSS, DOWN };
 static int is_opening; /* the first size of a window, not its least */
 static int label_width;
 static int out_of_memory;
+static int is_narrow; /* optional items are left out */
 
 static int greater(int a, int b) { return a > b ? a : b; }
 static int limited(int64_t size) { return size > ROOM_MOST ? ROOM_MOST : (int)size; }
@@ -29,6 +30,12 @@ static int limited(int64_t size) { return size > ROOM_MOST ? ROOM_MOST : (int)si
 static int text_width(const tti_font *font, const char *text)
 {
     return limited(tti_text_width(font, text));
+}
+
+/* Menus have no place in the grid, and an optional item may have none now. */
+static int is_absent(const tti_item *item)
+{
+    return tti_item_is_menu(item->kind) || (item->optional && is_narrow);
 }
 
 /* Fills the grid row by row, in the order the items were made. A window or a panel is a
@@ -46,9 +53,10 @@ static void fill_grid(int grid)
         tti_item *item = &tti_items[i];
         int width = item->span_columns < columns ? item->span_columns : columns;
         int fits = 0;
-        if (item->kind == TTI_MENU_TITLE)
-            continue; /* it is in the menu bar */
-        tti_items[grid].own_sizes |= item->weighted;
+        if (tti_item_is_menu(item->kind))
+            continue;
+        /* An optional item that is absent keeps its cell, or all others would move up. */
+        tti_items[grid].own_sizes |= item->weighted | item->optional;
         while (!fits) {
             if (column + width > columns) {
                 column = 0;
@@ -74,6 +82,7 @@ static void fill_grid(int grid)
 
 typedef struct {
     int need, weight;
+    int used;  /* something is in it, and only in it */
     int start; /* from the corner of the grid */
 } track;
 
@@ -160,9 +169,20 @@ static void need_own(int grid, int axis, track *tracks)
     for (int i = tti_items[grid].first; i >= 0; i = tti_items[i].next) {
         const tti_item *item = &tti_items[i];
         int last = first_of(item, axis) + span_of(grid, item, axis) - 1;
+        if (is_absent(item))
+            continue;
+        tracks[last].used |= last == first_of(item, axis);
         tracks[last].weight = greater(tracks[last].weight, weight_of(grid, i, axis));
         if (last == first_of(item, axis))
             tracks[last].need = greater(tracks[last].need, need_of(item, axis));
+    }
+    /* Where only absent items are, there is not even a gap. */
+    for (int i = tti_items[grid].first; i >= 0 && is_narrow; i = tti_items[i].next) {
+        const tti_item *item = &tti_items[i];
+        int first = first_of(item, axis);
+        for (int t = first; item->optional && t < first + span_of(grid, item, axis); t++)
+            if (!tracks[t].used)
+                tracks[t].need = -TTI_GAP;
     }
     for (int i = tti_items[grid].first; i >= 0; i = tti_items[i].next) {
         const tti_item *item = &tti_items[i];
@@ -170,6 +190,8 @@ static void need_own(int grid, int axis, track *tracks)
         int last = first + span_of(grid, item, axis) - 1;
         int missing = need_of(item, axis) - TTI_GAP * (last - first);
         int taker = last;
+        if (is_absent(item))
+            continue;
         for (int t = first; t <= last; t++)
             missing -= tracks[t].need;
         while (taker > first && tracks[taker].weight == 0)
@@ -351,6 +373,7 @@ static int need_leaf(const tti_item *item, int axis)
                                             item->centred));
         return tti_label_width(item->font, item->text,
                                item->centred ? TTI_LABEL_WIDTH_MOST : label_width);
+    case TTI_SIGN: return TTI_BUTTON_HEIGHT;
     default: return 0;
     }
 }
@@ -378,6 +401,10 @@ static void measure(int index, int axis)
     }
     edges_of(item, axis, &before, &after);
     need = limited((int64_t)need + before + after);
+    if (axis == ACROSS && (item->kind == TTI_PANEL || item->kind == TTI_SCROLL) &&
+        item->text[0] != '\0')
+        need = greater(need, limited((int64_t)tti_title_width(item->text) + 2 * TTI_BORDER +
+                                     TTI_WINDOW_SHADOW));
     if (item->kind != TTI_WINDOW)
         need = greater(need, axis == ACROSS ? item->wish_width : item->wish_height);
     if (axis == ACROSS)
@@ -438,7 +465,7 @@ static int has_one_height(int kind)
 {
     return kind == TTI_CHECK || kind == TTI_OPTIONS || kind == TTI_DROPDOWN ||
            kind == TTI_SLIDER || kind == TTI_PROGRESS || kind == TTI_FIELD ||
-           kind == TTI_NUMBER;
+           kind == TTI_NUMBER || kind == TTI_SIGN;
 }
 
 static void put_inside(int index, int axis, int start, int length)
@@ -459,6 +486,8 @@ static void put_inside(int index, int axis, int start, int length)
         int from = tracks[first].start;
         int size = tracks[end].start - from - TTI_GAP;
         int need = need_of(item, axis);
+        if (tti_item_is_menu(item->kind))
+            continue;
         /* Beside something higher, a button keeps its height. Others always do. */
         if (axis == DOWN && size > need &&
             (has_one_height(item->kind) || (!even && tracks[end - 1].weight == 0 &&
@@ -535,7 +564,8 @@ static void show(int index, tti_rect view)
     if (item->kind == TTI_PANEL || item->kind == TTI_SCROLL || item->kind == TTI_PAGES)
         view = tti_rect_common(view, tti_layout_inside(item));
     for (int i = item->first; i >= 0; i = tti_items[i].next) {
-        int hidden = item->kind == TTI_PAGES && number++ != item->value;
+        int hidden = (item->kind == TTI_PAGES && number++ != item->value) ||
+                     is_absent(&tti_items[i]);
         show(i, hidden ? (tti_rect){0, 0, 0, 0} : view);
     }
 }
@@ -635,6 +665,8 @@ static void need_window(int window_item, int *width, int *height)
         *width = greater(*width, limited(bar));
         *height += TTI_MENU_BAR_HEIGHT + TTI_BORDER;
     }
+    if (tti_windows[tti_items[window_item].window].has_help)
+        *height += TTI_HELP_HEIGHT + TTI_BORDER;
     *width = *width > SIZE_MOST ? SIZE_MOST : *width;
     *height = *height > SIZE_MOST ? SIZE_MOST : *height;
 }
@@ -643,6 +675,7 @@ int tti_layout_need(int window_item, int inside_width, int comfortable, int *wid
 {
     out_of_memory = 0;
     is_opening = comfortable;
+    is_narrow = !comfortable;
     label_width = comfortable ? TTI_LABEL_WIDTH_MOST : TTI_LABEL_WIDTH_LEAST;
     measure(window_item, ACROSS);
     need_window(window_item, width, height);
@@ -650,6 +683,20 @@ int tti_layout_need(int window_item, int inside_width, int comfortable, int *wid
     measure(window_item, DOWN);
     need_window(window_item, width, height);
     return out_of_memory ? TT_ERROR_MEMORY : 0;
+}
+
+/* Are the optional items there, in this width? */
+static void make_room(int window_item, int width)
+{
+    tti_window *w = &tti_windows[tti_items[window_item].window];
+
+    w->is_narrow = 0;
+    if (w->has_optional) {
+        is_narrow = 0;
+        measure(window_item, ACROSS);
+        is_narrow = w->is_narrow = tti_items[window_item].need_width > width;
+        measure(window_item, ACROSS);
+    }
 }
 
 int tti_layout_place(int window_item, tti_rect inside)
@@ -663,6 +710,9 @@ int tti_layout_place(int window_item, tti_rect inside)
         rect.y += TTI_MENU_BAR_HEIGHT + TTI_BORDER;
         rect.height -= TTI_MENU_BAR_HEIGHT + TTI_BORDER;
     }
+    if (tti_windows[tti_items[window_item].window].has_help)
+        rect.height -= TTI_HELP_HEIGHT + TTI_BORDER;
+    make_room(window_item, rect.width);
     put(window_item, ACROSS, rect.x, rect.width);
     measure(window_item, DOWN);
     put(window_item, DOWN, rect.y, rect.height);
@@ -686,7 +736,7 @@ static int count_framed(int index)
     for (int i = tti_items[index].first; i >= 0; i = tti_items[i].next) {
         int kind = tti_items[i].kind;
         int inside = kind == TTI_GRID ? count_framed(i) : 1;
-        if (kind == TTI_MENU_TITLE)
+        if (tti_item_is_menu(kind))
             continue;
         if (inside < 0 ||
             (kind != TTI_GRID && kind != TTI_PANEL && kind != TTI_SCROLL && kind != TTI_PAGES))
@@ -712,6 +762,14 @@ static void open_list(tti_item *list, int *width, int *height)
     *height = list->seen + 2 * TTI_BORDER + TTI_WINDOW_SHADOW;
 }
 
+int tti_layout_menu_indent(int menu)
+{
+    for (int i = tti_items[menu].first; i >= 0; i = tti_items[i].next)
+        if (tti_items[i].ticks)
+            return TTI_TICK_ROOM;
+    return 0;
+}
+
 void tti_layout_menu(int menu, int *width, int *height)
 {
     char shortcut[TTI_SHORTCUT_SIZE];
@@ -730,10 +788,11 @@ void tti_layout_menu(int menu, int *width, int *height)
     }
     if (widest_shortcut > 0)
         widest = limited((int64_t)widest + TTI_MENU_SHORTCUT_GAP + widest_shortcut);
+    widest = limited((int64_t)widest + tti_layout_menu_indent(menu));
     for (int i = tti_items[menu].first; i >= 0; i = tti_items[i].next) {
-        tti_items[i].rect =
-            (tti_rect){TTI_BORDER, y, widest + 2 * TTI_MENU_PADDING, TTI_MENU_ENTRY_HEIGHT};
-        y = limited(y + TTI_MENU_ENTRY_HEIGHT);
+        int row = tti_items[i].kind == TTI_MENU_LINE ? TTI_BORDER : TTI_MENU_ENTRY_HEIGHT;
+        tti_items[i].rect = (tti_rect){TTI_BORDER, y, widest + 2 * TTI_MENU_PADDING, row};
+        y = limited(y + row);
     }
     *width = limited(widest + 2 * TTI_MENU_PADDING + 2 * TTI_BORDER + TTI_WINDOW_SHADOW);
     *height = limited(y + TTI_BORDER + TTI_WINDOW_SHADOW);

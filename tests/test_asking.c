@@ -1,0 +1,333 @@
+/* Context menus, the help line, and everything that asks the user something. */
+#include "menu.h"
+#include "redraw.h"
+#include "rows.h"
+#include "user.h"
+
+static int window;
+
+static tti_item *it(int item) { return &tti_items[tti_item_find(item)]; }
+
+static int value(int item)
+{
+    int result = -100;
+
+    CHECK(tt_value(item, &result) == 0);
+    return result;
+}
+
+/* The last event of this kind since the last call: its item, or 0. */
+static int last(int type)
+{
+    int item = 0;
+
+    while (tt_wait(&event, 0) > 0)
+        if (event.type == type)
+            item = event.item;
+    return item;
+}
+
+static const char *help(void) { return tti_input_help(tti_window_find(window)); }
+
+static tti_rect middle_of(int item)
+{
+    tti_rect rect = it(item)->rect;
+
+    return (tti_rect){rect.x + rect.width / 2, rect.y + rect.height / 2, 1, 1};
+}
+
+static void right(int x, int y)
+{
+    tti_right(tti_window_find(window), x, y, 0);
+    settle();
+}
+
+/* A click on an entry of the open menu. */
+static void choose(int entry)
+{
+    tti_rect at = middle_of(entry);
+
+    tti_pointer(tti_menu_window(), TTI_PRESS, at.x, at.y, 0);
+    tti_pointer(tti_menu_window(), TTI_RELEASE, at.x, at.y, 0);
+}
+
+static void check_ticks(void)
+{
+    int menu = tt_menu(window, "View");
+    int first = tt_menu_item(menu, "Play");
+    int line = tt_line(menu);
+    int full = tt_check(menu, "Full screen");
+    int gone = tt_check(menu, "Remove");
+
+    CHECK(first > 0 && line > 0 && full > 0 && gone > 0);
+    CHECK(tt_set_key(full, TT_KEY_F1 + 10, 0) == 0 && tt_set_enabled(gone, 0) == 0);
+    CHECK(tt_value(first, &full) == TT_ERROR_HANDLE && value(full) == 0);
+    CHECK(tt_set_value(first, 1) == TT_ERROR_HANDLE && tt_set_value(full, 2) == TT_ERROR_VALUE);
+    CHECK(tt_set_text(line, "x") == TT_ERROR_HANDLE && tt_set_enabled(line, 0) == TT_ERROR_HANDLE);
+    settle();
+    key(window, TT_KEY_F1 + 10, 0);
+    CHECK(last(TT_EVENT_CHANGE) == full && value(full) == 1);
+    key(window, TT_KEY_F1 + 9, 0);
+    settle();
+    CHECK(is_drawn_completely());
+    /* The line is never selected, and nothing disabled is. */
+    CHECK(tti_menu_selected() == tti_item_find(first));
+    key(window, TT_KEY_DOWN, 0);
+    CHECK(tti_menu_selected() == tti_item_find(full));
+    key(window, TT_KEY_DOWN, 0);
+    CHECK(tti_menu_selected() == tti_item_find(first));
+    key(window, TT_KEY_UP, 0);
+    settle();
+    CHECK(is_drawn_completely());
+    key(window, ' ', 0);
+    CHECK(last(TT_EVENT_CHANGE) == full && value(full) == 0 && tti_menu_window() < 0);
+    /* What the program does is not reported. */
+    CHECK(tt_set_value(full, 1) == 0 && last(TT_EVENT_CHANGE) == 0);
+    tti_menu_open(tti_item_find(menu), 0);
+    settle();
+    CHECK(it(line)->rect.height == TTI_BORDER && it(full)->rect.y == it(line)->rect.y + TTI_BORDER);
+    choose(line);
+    CHECK(tti_menu_window() >= 0 && pressed() == 0);
+    CHECK(tt_set_value(full, 0) == 0);
+    settle();
+    CHECK(is_drawn_completely());
+    tti_menu_close();
+}
+
+static void check_context(void)
+{
+    int list = tt_list(window);
+    int button = tt_button(window, "Button");
+    int menu = tt_context_menu(list);
+    int remove = tt_menu_item(menu, "Remove");
+    int others = tt_context_menu(window);
+    int about = tt_menu_item(others, "About");
+    tti_rect row;
+    tti_rect at;
+
+    CHECK(menu > 0 && remove > 0 && others > 0 && about > 0);
+    CHECK(tt_context_menu(list) == TT_ERROR_VALUE && tt_context_menu(remove) == TT_ERROR_HANDLE);
+    CHECK(tt_context_menu(menu) == TT_ERROR_HANDLE && tt_button(menu, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_weight(menu, 1, 1) == TT_ERROR_HANDLE && tt_set_text(menu, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_set_key(remove, TT_KEY_DELETE, 0) == 0);
+    for (int i = 0; i < 5; i++)
+        tt_add(list, "Row");
+    settle();
+    /* The row there is chosen first, and the menu opens at the pointer. */
+    row = tti_rows_rect(it(list), 3);
+    right(row.x + 30, row.y + 5);
+    CHECK(tti_menu_window() >= 0 && value(list) == 3);
+    CHECK(tti_windows[tti_menu_window()].placed_x == row.x + 30);
+    CHECK(is_drawn_completely());
+    choose(remove);
+    CHECK(pressed() == remove && tti_menu_window() < 0);
+    /* Its key works although nothing of it can be seen. */
+    key(window, TT_KEY_DELETE, 0);
+    CHECK(pressed() == remove);
+
+    /* The button has none, so it is that of the window. */
+    at = middle_of(button);
+    right(at.x, at.y);
+    CHECK(tti_menu_window() >= 0 && tti_windows[tti_menu_window()].item == tti_item_find(others));
+    CHECK(value(list) == 3);
+    /* A right click beside it closes it and opens the one that belongs there. */
+    right(row.x + 30, row.y + 5);
+    CHECK(tti_menu_window() >= 0 && tti_windows[tti_menu_window()].item == tti_item_find(menu));
+    key(window, TT_KEY_RIGHT, 0); /* there is nothing beside it */
+    CHECK(tti_menu_window() >= 0);
+    key(window, TT_KEY_ESCAPE, 0);
+    CHECK(tti_menu_window() < 0);
+
+    /* With the keyboard: below the chosen row. */
+    CHECK(tt_set_focus(list) == 0);
+    key(window, TT_KEY_F1 + 9, TT_SHIFT);
+    settle();
+    CHECK(tti_menu_window() >= 0 && tti_menu_selected() == tti_item_find(remove));
+    CHECK(tti_windows[tti_menu_window()].placed_y == row.y + row.height);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(pressed() == remove);
+    key(window, TT_KEY_MENU, 0);
+    CHECK(tti_menu_window() >= 0);
+    tti_menu_close();
+
+    /* A finger that stays. A button is pressed, however long it takes. */
+    tti_pointer(tti_window_find(window), TTI_PRESS, row.x + 30, row.y + 5, 5000);
+    tti_pointer(tti_window_find(window), TTI_RELEASE, row.x + 32, row.y + 5, 5300);
+    CHECK(tti_menu_window() < 0);
+    tti_pointer(tti_window_find(window), TTI_PRESS, row.x + 30, row.y + 5, 7000);
+    tti_pointer(tti_window_find(window), TTI_RELEASE, row.x + 90, row.y + 5, 7900);
+    CHECK(tti_menu_window() < 0);
+    tti_pointer(tti_window_find(window), TTI_PRESS, row.x + 30, row.y + 5, 9000);
+    tti_pointer(tti_window_find(window), TTI_RELEASE, row.x + 32, row.y + 5, 9900);
+    CHECK(tti_menu_window() >= 0);
+    tti_menu_close();
+    last(0);
+    tti_pointer(tti_window_find(window), TTI_PRESS, at.x, at.y, 15000);
+    tti_pointer(tti_window_find(window), TTI_RELEASE, at.x, at.y, 19000);
+    CHECK(tti_menu_window() < 0 && pressed() == button);
+
+    /* With several chosen rows, the menu is for all of them. */
+    CHECK(tt_set_multiple(list, 1) == 0 && tt_set_selected(list, 0, 1) == 0);
+    right(row.x + 30, row.y + 5);
+    CHECK(tt_selected(list, 0) == 1 && tt_selected(list, 3) == 1);
+    tti_menu_close();
+    row = tti_rows_rect(it(list), 1);
+    right(row.x + 30, row.y + 5);
+    CHECK(tt_selected(list, 0) == 0 && tt_selected(list, 1) == 1);
+}
+
+static void check_help(void)
+{
+    int panel = tt_panel(window, "Panel");
+    int first = tt_button(panel, "First");
+    int second = tt_button(panel, "Second");
+    int menu = tt_menu(window, "File");
+    int entry = tt_menu_item(menu, "Save");
+    int height;
+    tti_rect at;
+
+    settle();
+    height = it(panel)->rect.height;
+    CHECK(strcmp(help(), "") == 0);
+    CHECK(tt_set_help(first, "The first one") == 0 && tt_set_help(panel, "This panel") == 0);
+    settle();
+    CHECK(it(panel)->rect.height == height - TTI_HELP_HEIGHT - TTI_BORDER);
+    CHECK(tt_set_help(window, "Nothing\nmoves") == 0 && tt_set_help(entry, "Writes the file") == 0);
+    CHECK(tt_set_help(first, NULL) == TT_ERROR_VALUE && tt_set_help(7, "x") == TT_ERROR_HANDLE);
+    settle();
+    CHECK(strcmp(help(), "Nothing?moves") == 0 && is_drawn_completely());
+    point(TTI_MOVE, first);
+    CHECK(strcmp(help(), "The first one") == 0);
+    settle();
+    CHECK(is_drawn_completely());
+    /* It has none itself. */
+    at = middle_of(second);
+    tti_pointer(tti_window_find(window), TTI_MOVE, at.x, at.y, 0);
+    CHECK(strcmp(help(), "This panel") == 0);
+    /* What is done last counts. */
+    CHECK(tt_set_focus(first) == 0 && strcmp(help(), "The first one") == 0);
+    tti_pointer(tti_window_find(window), TTI_MOVE, at.x, at.y, 0);
+    CHECK(strcmp(help(), "This panel") == 0);
+    tti_pointer(tti_window_find(window), TTI_LEAVE, 0, 0, 0);
+    CHECK(strcmp(help(), "The first one") == 0);
+    key(window, TT_KEY_F1 + 9, 0);
+    CHECK(strcmp(help(), "Writes the file") == 0);
+    settle();
+    CHECK(is_drawn_completely());
+    key(window, TT_KEY_ESCAPE, 0);
+    CHECK(strcmp(help(), "The first one") == 0);
+    settle();
+    CHECK(is_drawn_completely());
+}
+
+/* The list of places in a file chooser is one. */
+static void check_careful(void)
+{
+    int list = tt_list(window);
+    tti_rect row;
+
+    tt_add(list, "Places");
+    tt_add(list, "Home");
+    tt_add(list, "Desktop");
+    tt_add(list, "Mounted");
+    tt_add(list, "/");
+    CHECK(tt_set_entry_heading(list, 0, 1) == 0 && tt_set_entry_heading(list, 3, 1) == 0);
+    CHECK(tt_set_entry_enabled(list, 0, 1) == TT_ERROR_VALUE);
+    CHECK(tt_set_entry_heading(list, 5, 1) == TT_ERROR_VALUE);
+    CHECK(tt_set_careful(list, 1) == 0 && tt_set_careful(window, 1) == TT_ERROR_HANDLE);
+    CHECK(tt_set_value(list, 1) == 0 && tt_set_focus(list) == 0);
+    settle();
+    CHECK(is_drawn_completely());
+    row = tti_rows_rect(it(list), 3);
+    tti_pointer(tti_window_find(window), TTI_PRESS, row.x + 9, row.y + 5, 0);
+    CHECK(value(list) == 1);
+    /* The arrows pass over the heading and choose nothing. */
+    key(window, TT_KEY_DOWN, 0);
+    key(window, TT_KEY_DOWN, 0);
+    CHECK(it(list)->cursor == 4 && value(list) == 1 && last(TT_EVENT_CHANGE) == 0);
+    settle();
+    CHECK(is_drawn_completely());
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(value(list) == 4 && last(TT_EVENT_CHANGE) == list);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(last(TT_EVENT_ACTIVATE) == list);
+    key(window, 'd', 0);
+    CHECK(it(list)->cursor == 2 && value(list) == 4);
+    /* A click does. */
+    row = tti_rows_rect(it(list), 1);
+    tti_pointer(tti_window_find(window), TTI_PRESS, row.x + 9, row.y + 5, 0);
+    CHECK(value(list) == 1 && last(TT_EVENT_CHANGE) == list);
+    /* Back at the first row, its heading is seen again, too. */
+    for (int i = 0; i < 40; i++)
+        tt_add(list, "more");
+    settle();
+    key(window, TT_KEY_END, 0);
+    CHECK(it(list)->offset > 0);
+    key(window, TT_KEY_HOME, 0);
+    CHECK(it(list)->cursor == 1 && it(list)->offset == 0);
+}
+
+static void check_optional(void)
+{
+    int grid = tt_grid(window, 3);
+    int side = tt_panel(grid, "Side");
+    int inside = tt_button(side, "In the panel");
+    int middle = tt_button(grid, "Middle");
+    int last_one = tt_button(grid, "Last");
+    int below = tt_button(grid, "Below");
+    int place = tti_window_find(window);
+    int wide;
+
+    tt_span(below, 3, 1);
+    tt_set_size(side, 200, 0);
+    tt_weight(middle, 1, 1);
+    CHECK(tt_set_optional(side, 1) == 0 && tt_set_optional(window, 1) == TT_ERROR_HANDLE);
+    CHECK(tt_set_optional(inside, 1) == TT_ERROR_HANDLE);
+    settle();
+    CHECK(it(middle)->rect.x == it(side)->rect.x + it(side)->rect.width + TTI_GAP);
+    wide = tti_windows[place].width;
+    CHECK(tti_windows[place].least_width < 400 && !tti_windows[place].is_narrow);
+    CHECK(tt_set_focus(inside) == 0);
+
+    /* No gap is left where it was, and nobody can reach what is in it. */
+    tti_window_resized(place, 330, 420, 1);
+    settle();
+    CHECK(tti_windows[place].is_narrow && it(middle)->rect.x == TTI_MARGIN);
+    CHECK(it(last_one)->rect.x + it(last_one)->rect.width == 330 - TTI_MARGIN);
+    CHECK(it(below)->rect.y > it(middle)->rect.y && it(below)->rect.width == 330 - 2 * TTI_MARGIN);
+    tt_span(below, 1, 1); /* now something else is in that column */
+    settle();
+    CHECK(it(middle)->rect.x == TTI_MARGIN + it(below)->rect.width + TTI_GAP);
+    CHECK(tt_set_focus(inside) == TT_ERROR_VALUE && is_drawn_completely());
+    key(window, ' ', 0);
+    CHECK(pressed() == 0);
+    for (int i = 0; i < 5; i++) {
+        key(window, TT_KEY_TAB, 0);
+        CHECK(!has_frame(inside));
+    }
+    tti_window_resized(place, wide, 420, 1);
+    settle();
+    CHECK(!tti_windows[place].is_narrow && it(side)->rect.width == 200 && is_drawn_completely());
+}
+
+static void with_window(void (*check)(void))
+{
+    window = tt_window("Asking", TT_COLOURS_2);
+    CHECK(window > 0 && tt_set_size(window, 700, 420) == 0 && tt_show(window) == 0);
+    settle();
+    check();
+    settle();
+    CHECK(tt_close(window) == 0);
+}
+
+int main(void)
+{
+    CHECK(tt_init(TT_API_1) == 0);
+    with_window(check_ticks);
+    with_window(check_context);
+    with_window(check_help);
+    with_window(check_careful);
+    with_window(check_optional);
+    tt_quit();
+    return check_failures != 0;
+}

@@ -13,6 +13,7 @@ enum {
     TTI_BUTTON,
     TTI_DISPLAY,
     TTI_LABEL,
+    TTI_SIGN, /* "!" in a black square: only in our own questions */
     TTI_LINE,
     TTI_CHECK,
     TTI_OPTIONS,
@@ -31,7 +32,9 @@ enum {
     TTI_PAGES,
     TTI_PAGE,
     TTI_MENU_TITLE,
-    TTI_MENU_ENTRY
+    TTI_CONTEXT, /* a menu that belongs to an item, and is seen only while it is open */
+    TTI_MENU_ENTRY,
+    TTI_MENU_LINE
 };
 
 enum { TTI_KEYS_MOST = 4, TTI_COLUMNS_MOST = 64, TTI_DEPTH_MOST = 8 };
@@ -67,6 +70,10 @@ typedef struct {
 
     const tti_font *font;
     int disabled, stop, centred;
+    int ticks;      /* a menu entry that can be ticked: then it has a value, 0 or 1 */
+    int belongs_to; /* of a context menu: the item that the user points at */
+    int optional;   /* it goes away when the window is too narrow */
+    char *help;     /* for the line at the bottom of the window, or NULL */
     struct {
         int key, modifiers;
     } keys[TTI_KEYS_MOST]; /* unused ones are 0 */
@@ -83,6 +90,10 @@ int tti_item_add(int kind, int window, int parent, const char *text);
 int tti_item_after(int item);
 /* The same, but leaves out what lies on closed pages. */
 int tti_item_after_open(int item);
+/* A menu, which has no place among the other items of its window. */
+int tti_item_is_menu(int kind);
+/* A menu or something in it. */
+int tti_item_is_of_menu(int kind);
 /* Can the program put items into this kind? */
 int tti_item_holds_items(int kind);
 /* A page by its number, or -1. */

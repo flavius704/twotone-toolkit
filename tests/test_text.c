@@ -1,4 +1,5 @@
 /* Fields, numbers and text areas, as the user meets them. */
+#include "redraw.h"
 #include "clipboard.h"
 #include "field.h"
 #include "user.h"
@@ -409,10 +410,317 @@ static void check_repeats(void)
     CHECK(has(field, "aa") && has(other, "s"));
 }
 
+/* Is the table of lines the same as after breaking everything? */
+static int is_broken_right(int item)
+{
+    tti_field *field = tti_items[tti_item_find(item)].field;
+    int count = field->line_count;
+    int *lines = malloc((size_t)count * sizeof *lines);
+    int width = field->width;
+    int is_right;
+
+    if (lines == NULL)
+        return 0;
+    memcpy(lines, field->lines, (size_t)count * sizeof *lines);
+    field->width = -1;
+    tti_field_fit(tti_item_find(item));
+    is_right = field->width == width && field->line_count == count &&
+               memcmp(lines, field->lines, (size_t)count * sizeof *lines) == 0;
+    free(lines);
+    return is_right;
+}
+
+/* An input method can send a whole sentence. It is one change, and one undo. */
+static void check_sentence(void)
+{
+    int area = tt_area(window, "");
+    char sentence[600];
+    char text[1300];
+
+    for (int i = 0; i < 200; i++)
+        strcpy(text + 6 * i, "short\n");
+    for (int i = 0; i < 299; i++)
+        strcpy(sentence + 2 * i, i % 9 ? "\xC4\x85" : " x");
+    CHECK(tt_set_text(area, text) == 0 && tt_set_focus(area) == 0);
+    settle();
+    key(window, TT_KEY_HOME, TT_CTRL);
+    tti_key(place_of(window), TTI_KEY_DOWN, 50, 0, 0, sentence, 0);
+    settle();
+    CHECK(tt_text(area, NULL, 0) == 1200 + 598 && is_broken_right(area));
+    /* The same instead of a selection. */
+    key(window, TT_KEY_END, TT_CTRL | TT_SHIFT);
+    tti_key(place_of(window), TTI_KEY_DOWN, 50, 0, 0, sentence, 0);
+    CHECK(tt_text(area, NULL, 0) == 598 + 598 && is_broken_right(area));
+    key(window, 'z', TT_CTRL);
+    CHECK(tt_text(area, NULL, 0) == 1200 + 598 && is_broken_right(area));
+    key(window, 'z', TT_CTRL);
+    CHECK(tt_text(area, sentence, sizeof sentence) == 1200 && is_broken_right(area));
+    CHECK(strncmp(sentence, text, sizeof sentence - 1) == 0);
+}
+
+/* What the user is typing into a number counts before the program hears of anything else,
+ * whatever it is. */
+static void check_number_first(void)
+{
+    int number = tt_number(window, 0);
+    int check = tt_check(window, "Check");
+    int pages = tt_pages(window);
+    int button = tt_button(tt_page(pages, "One"), "Button");
+    int other = tt_window("Other", 2);
+    int elsewhere = tt_button(other, "Elsewhere");
+    int item = tti_item_find(number);
+
+    tt_page(pages, "Two");
+    CHECK(tt_set_range(number, 0, 1000, 1) == 0 && tt_set_key(check, TT_KEY_F1, 0) == 0);
+    CHECK(tt_show(other) == 0 && button > 0);
+    settle();
+    for (int how = 0; how < 5; how++) {
+        int is_first = 0;
+        CHECK(tt_set_value(number, 5) == 0 && tt_set_focus(number) == 0);
+        settle();
+        key(window, '1', 0);
+        key(window, '9', 0);
+        CHECK(value_of(number) == 5);
+        switch (how) {
+        case 0: key(window, TT_KEY_F1 + 4, 0); break;
+        case 1: key(window, TT_KEY_F1, 0); break;
+        case 2: key(window, TT_KEY_PAGE_DOWN, TT_CTRL); break;
+        case 3:
+            point(TTI_PRESS, elsewhere);
+            point(TTI_RELEASE, elsewhere);
+            break;
+        default: tti_input_close(place_of(window)); break;
+        }
+        CHECK(value_of(number) == 19);
+        while (tt_wait(&event, 0) > 0)
+            if (!is_first) {
+                CHECK(event.type == TT_EVENT_CHANGE && event.item == number);
+                is_first = 1;
+            }
+        CHECK(is_first);
+    }
+
+    /* Another size of a window is nothing that the user says. */
+    CHECK(tt_set_value(number, 5) == 0);
+    key(window, 'a', TT_CTRL);
+    key(window, '1', 0);
+    tti_input_tell(TT_EVENT_SIZE, item);
+    CHECK(value_of(number) == 5);
+    /* A program that shows its state again and again does not disturb. */
+    CHECK(tt_set_value(number, 5) == 0 && tt_set_range(number, 0, 500, 1) == 0);
+    key(window, '7', 0);
+    CHECK(has(number, "17"));
+    /* Another value is meant: then what was typed goes. */
+    CHECK(tt_set_value(number, 6) == 0 && has(number, "6"));
+    key(window, 'a', TT_CTRL);
+    key(window, '3', 0);
+    CHECK(tt_set_enabled(number, 0) == 0 && has(number, "6"));
+    settle();
+    key(window, TT_KEY_TAB, 0);
+    CHECK(!heard(number) && value_of(number) == 6);
+}
+
+static int is_ink(int x, int y)
+{
+    const tti_picture *picture = &tti_windows[place_of(window)].picture;
+
+    return picture->bits[y * picture->stride + x / 8] >> (x % 8) & 1;
+}
+
+/* The cursor after the last letter is a line as high as a selection. */
+static int sees_cursor(int item)
+{
+    const tti_item *it = &tti_items[tti_item_find(item)];
+    int top = it->rect.y + (it->rect.height - TTI_SELECTION_HEIGHT) / 2;
+    int height = 0;
+
+    for (int x = it->rect.x + 12; x < it->rect.x + it->rect.width - TTI_BORDER; x++) {
+        for (height = 0; height < TTI_SELECTION_HEIGHT && is_ink(x, top + height); height++)
+            ;
+        /* A black mark is higher. */
+        if (height == TTI_SELECTION_HEIGHT && !is_ink(x, top - 1))
+            return 1;
+    }
+    return 0;
+}
+
+static void check_cursor_at_end(void)
+{
+    int items[3];
+
+    items[0] = tt_field(window, "");
+    items[1] = tt_password(window);
+    items[2] = tt_field(window, "");
+    CHECK(tt_set_valid(items[2], 0) == 0);
+    settle();
+    for (int i = 0; i < 3; i++) {
+        CHECK(tt_set_focus(items[i]) == 0);
+        for (int letters = 0; letters < 60; letters++) {
+            key(window, 'n', 0);
+            settle();
+            CHECK(sees_cursor(items[i]));
+        }
+        key(window, TT_KEY_HOME, 0);
+        settle();
+        CHECK(sees_cursor(items[i]));
+    }
+}
+
+/* Another program was asked for its text, and has not answered yet. If the user does
+ * something else in the meantime, the answer comes too late. */
+static void check_late_answer(void)
+{
+    static const int keys[][2] = {{TT_KEY_LEFT, 0}, {TT_KEY_END, 0}, {'x', TT_CTRL},
+                                  {'z', TT_CTRL}, {'n', 0}, {TT_KEY_BACKSPACE, 0}};
+    int field = tt_field(window, "text");
+    char before[20];
+    char after[20];
+
+    CHECK(tt_set_focus(field) == 0);
+    settle();
+    for (int i = 0; i < 6; i++) {
+        key(window, 'v', TT_CTRL);
+        key(window, keys[i][0], keys[i][1]);
+        tt_text(field, before, sizeof before);
+        CHECK(tti_clipboard_part("late", 4) == 0);
+        tti_clipboard_end(1);
+        tt_text(field, after, sizeof after);
+        CHECK(strcmp(before, after) == 0);
+        settle();
+    }
+}
+
+/* Scrolling selects nothing, so the middle button of other programs still puts in what
+ * was selected last. */
+static void check_bar(void)
+{
+    int area = tt_area(window, "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nn\no\np\nq\nr\ns\nt");
+    tti_rect bar;
+    int length;
+
+    CHECK(tt_set_focus(area) == 0);
+    settle();
+    key(window, 'a', TT_CTRL);
+    tti_clipboard_offer(TTI_SELECTED, "other", 5);
+    bar = tti_layout_scroll_bar(&tti_items[tti_item_find(area)]);
+    tti_pointer(place_of(window), TTI_PRESS, bar.x + 5, bar.y + bar.height - 5, 0);
+    tti_pointer(place_of(window), TTI_RELEASE, bar.x + 5, bar.y + bar.height - 5, 0);
+    CHECK(tti_items[tti_item_find(area)].offset > 0);
+    CHECK(strcmp(tti_clipboard_text(TTI_SELECTED, &length), "other") == 0);
+}
+
+/* The eye shows the password until it is pressed again or the user goes elsewhere. */
+static void check_eye(void)
+{
+    int secret = tt_password(window);
+    int plain = tt_field(window, "");
+    const tti_item *it = &tti_items[tti_item_find(secret)];
+    int length;
+
+    CHECK(tt_set_focus(secret) == 0);
+    settle();
+    type("horse");
+    for (int how = 0; how < 6; how++) {
+        CHECK(!it->field->revealed && tt_set_focus(secret) == 0);
+        tti_pointer(place_of(window), TTI_PRESS, it->rect.x + it->rect.width - 20,
+                    it->rect.y + 20, 0);
+        tti_pointer(place_of(window), TTI_RELEASE, it->rect.x + it->rect.width - 20,
+                    it->rect.y + 20, 0);
+        CHECK(it->field->revealed && has_frame(secret) && has(secret, "horse"));
+        settle();
+        CHECK(is_drawn_completely());
+        /* It can be seen, but still not copied. */
+        tti_clipboard_offer(TTI_CLIPBOARD, "old", 3);
+        key(window, 'a', TT_CTRL);
+        key(window, 'c', TT_CTRL);
+        CHECK(strcmp(tti_clipboard_text(TTI_CLIPBOARD, &length), "old") == 0);
+        switch (how) {
+        case 0: key(window, 'e', TT_CTRL); break;
+        case 1: key(window, TT_KEY_TAB, 0); break;
+        case 2: point(TTI_PRESS, plain); point(TTI_RELEASE, plain); break;
+        case 3: CHECK(tt_set_enabled(secret, 0) == 0 && tt_set_enabled(secret, 1) == 0); break;
+        case 4: CHECK(tt_set_read_only(secret, 1) == 0 && tt_set_read_only(secret, 0) == 0); break;
+        default: CHECK(tt_set_text(secret, "") == 0); break;
+        }
+        settle();
+        CHECK(is_drawn_completely());
+    }
+    CHECK(!it->field->revealed);
+    CHECK(tt_set_focus(secret) == 0);
+    key(window, 'e', TT_CTRL);
+    CHECK(it->field->revealed);
+    /* In other fields, that key is for the program. */
+    CHECK(tt_set_focus(plain) == 0);
+    settle();
+    key(window, 'e', TT_CTRL);
+    CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_KEY && event.key == 'e');
+}
+
+/* Nothing of a password stays in its memory. */
+static void check_forgotten(void)
+{
+    int secret = tt_password(window);
+    tti_editor *editor = &tti_items[tti_item_find(secret)].field->editor;
+
+    CHECK(tt_set_focus(secret) == 0);
+    settle();
+    /* What was in fresh memory before is not ours. */
+    key(window, 'c', 0);
+    CHECK(editor->length == 1 && editor->room > 22);
+    memset(editor->bytes + 1, 0, (size_t)editor->room - 1);
+    for (const char *at = "orrect horse battery"; *at != '\0'; at++)
+        key(window, *at, 0);
+    CHECK(editor->length == 21);
+    key(window, TT_KEY_BACKSPACE, 0);
+    key(window, TT_KEY_HOME, 0);
+    key(window, TT_KEY_DELETE, 0);
+    CHECK(has(secret, "orrect horse batter"));
+    for (int i = editor->length; i < editor->room; i++)
+        CHECK(editor->bytes[i] == 0);
+    key(window, 'a', TT_CTRL);
+    key(window, TT_KEY_DELETE, 0);
+    for (int i = 0; i < editor->room; i++)
+        CHECK(editor->bytes[i] == 0);
+}
+
+/* The cursor stays in sight when the window gets narrower, but nothing moves for a reader. */
+static void check_resized(void)
+{
+    int area = tt_area(window, "");
+    char text[3000] = "";
+    const tti_item *item;
+
+    for (int i = 0; i < 40; i++)
+        strcat(text, "Some words that need more than one line in a narrow window\n");
+    CHECK(tt_set_text(area, text) == 0 && tt_set_focus(area) == 0);
+    settle();
+    item = &tti_items[tti_item_find(area)];
+    tti_window_resized(place_of(window), 700, 300, 1);
+    settle();
+    for (int i = 0; i < 31; i++)
+        key(window, TT_KEY_DOWN, 0);
+    tti_window_resized(place_of(window), 250, 260, 1);
+    settle();
+    {
+        int line = 0;
+        while (line + 1 < item->field->line_count && item->field->lines[line + 1] <= cursor(area))
+            line++;
+        CHECK(line > 40 && line * TTI_AREA_LINE + TTI_AREA_ABOVE >= item->offset);
+        CHECK((line + 1) * TTI_AREA_LINE + TTI_AREA_ABOVE <= item->offset + item->seen);
+    }
+    tti_input_scroll_to(tti_item_find(area), 0);
+    tti_window_resized(place_of(window), 500, 300, 1);
+    settle();
+    CHECK(item->offset == 0);
+}
+
 int main(void)
 {
     static void (*const checks[])(void) = {check_calls, check_field, check_focus, check_mouse,
-                                           check_password,
+                                           check_password, check_sentence, check_number_first,
+                                           check_forgotten, check_resized,
+                                           check_cursor_at_end, check_eye,
+                                           check_late_answer, check_bar,
                                            check_number, check_area, check_repeats};
 
     setenv("TT_SCALE", "1", 1);

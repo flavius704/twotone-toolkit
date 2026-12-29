@@ -107,6 +107,7 @@ void tti_window_placed(int window, int x, int y); /* a menu, in its owner */
 /* The server draws no title bar for this window. */
 void tti_window_own_title(int window, int on);
 void tti_window_close_wanted(int window);
+void tti_window_focused(int window); /* it has got the keyboard */
 void tti_window_dismissed(int window); /* a menu was closed by the server */
 
 enum { TTI_MOVE = 1, TTI_PRESS = 2, TTI_RELEASE = 3, TTI_LEAVE = 4 };
@@ -120,8 +121,9 @@ void tti_wheel(int window, int x, int y, int down, uint32_t time);
 /* The left Alt key alone, which opens the menus. Not for programs. */
 enum { TTI_KEY_ALT = 0x110201 };
 
-/* The middle button of a mouse. */
+/* The middle and the right button of a mouse, when they go down. */
 void tti_middle(int window, int x, int y, uint32_t time);
+void tti_right(int window, int x, int y, uint32_t time);
 
 enum { TTI_KEY_UP, TTI_KEY_DOWN, TTI_KEY_AGAIN /* it is still held down */ };
 /* code is the number of the key on the keyboard. text is what the key types in a text,

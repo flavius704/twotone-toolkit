@@ -9,7 +9,7 @@ user = User()
 program = Program(sys.argv[1])
 TITLE = "TwoTone Parts (Sampler)"
 wait_shown(TITLE)
-wait_until(lambda: window(TITLE)[3:5] == (900, 682), f"its size: {window(TITLE)}")
+wait_until(lambda: window(TITLE)[3:5] == (900, 716), f"its size: {window(TITLE)}")
 left, top = window(TITLE)[1:3]
 
 
@@ -97,8 +97,37 @@ def choices():
     changes((154, 511, 620, 26), "the progress", *click(816, 570))
 
 
+def asking():
+    answers = (232, 470, 600, 170)
+    user.do(*click(462, 70))
+    at_rest()
+    for how in ("key Return", "key Escape"):
+        user.do(*click(100, 174))
+        wait_until(lambda: window("Message") and window("Message")[5], "the message")
+        changes(answers, "its answer", how)
+        wait_until(lambda: not window("Message"), "the end of the message")
+    user.do(*click(100, 230))
+    wait_until(lambda: window("Name of the copy") and window("Name of the copy")[5], "the line")
+    changes(answers, "the line that was typed", "key a", "key b", "key Return")
+    # A folder that every system has. The chooser closes itself after the answer.
+    user.do(*click(100, 398))
+    wait_until(lambda: window("Choose a folder") and window("Choose a folder")[5], "the chooser")
+    at_rest()
+    x, y, width, height = window("Choose a folder")[1:5]
+    user.click(x + 300, y + 34)
+    user.do("key a ctrl", "key slash", "key u", "key s", "key r", "key Return")
+    at_rest()
+    changes(answers, "the folder", f"move {x + width - 51} {y + height - 36}",
+            f"move {x + width - 50} {y + height - 36}", "down", "up")
+    wait_until(lambda: not window("Choose a folder"), "the end of the chooser")
+    # The context menu: the second row is chosen first, and "Play" is the first entry.
+    changes((236, 200, 612, 210), "the context menu", f"move {left + 300} {top + 260}", "right")
+    changes(answers, "Play", *click(330, 278))
+
+
 structure()
 choices()
+asking()
 user.click(left + 450, top + 60)
 at_rest()
 user.do("key q ctrl")

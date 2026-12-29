@@ -46,6 +46,8 @@ void tti_input_disabled(int item);
 
 /* TTI_PRESSED and so on, for painting an item. */
 int tti_input_state(int item);
+/* The text that explains what the user is at, or "". */
+const char *tti_input_help(int window);
 /* Draws an item again. */
 void tti_input_changed(int item);
 

@@ -163,14 +163,24 @@ void tti_paint_heading(tti_picture *picture, tti_rect rect, const char *text, in
     tti_paint_text(picture, room, &tti_font_bold, text, side, TTI_INK);
     if (side == TTI_AT_RIGHT)
         room.x += room.width - width;
-    if (state & TTI_PRESSABLE)
-        tti_fill(picture,
-                 (tti_rect){room.x, room.y + (room.height + tti_font_bold.height) / 2 +
-                                        TTI_UNDERLINE - TTI_BORDER, width, 1}, TTI_INK);
+    tti_fill(picture,
+             (tti_rect){room.x, room.y + (room.height + tti_font_bold.height) / 2 +
+                                    TTI_UNDERLINE - TTI_BORDER, width, 1}, TTI_INK);
     if (is_sorted)
         tti_paint_arrow(picture, (tti_rect){room.x + width + TTI_ARROW_GAP, room.y,
                                             TTI_ARROW_WIDTH, room.height},
                         (state & TTI_DOWNWARDS) != 0, TTI_INK);
+}
+
+void tti_paint_section(tti_picture *picture, tti_rect rect, const char *text, int has_line)
+{
+    tti_rect room = tti_rect_sane(rect);
+
+    tti_fill(picture, room, TTI_PAPER);
+    if (has_line)
+        tti_fill(picture, (tti_rect){room.x, room.y, room.width, TTI_BORDER}, TTI_INK);
+    room.x += TTI_MENU_PADDING - TTI_CELL_PADDING; /* above the texts of the rows */
+    tti_paint_heading(picture, room, text, TTI_AT_LEFT, 0);
 }
 
 /* How far the handle can go. */
@@ -247,7 +257,6 @@ static tti_rect moving_block(tti_rect room, int step)
 
 void tti_paint_progress(tti_picture *picture, tti_rect rect, tti_measure measure, int step)
 {
-    tti_rect before = picture->clip;
     tti_rect room;
     tti_rect done;
 
@@ -258,17 +267,10 @@ void tti_paint_progress(tti_picture *picture, tti_rect rect, tti_measure measure
     tti_fill(picture, room, TTI_PAPER);
     if (measure.value < 0) {
         done = moving_block(room, step);
-        picture->clip = tti_rect_common(before, tti_picture_pixels(picture, room));
-        tti_fill(picture,
-                 (tti_rect){done.x - TTI_BORDER, done.y, done.width + 2 * TTI_BORDER, done.height},
-                 TTI_INK);
     } else if (measure.most > 0) {
         done.width = (int)((int64_t)room.width * measure.value / measure.most);
     } else {
         done.width = 0;
     }
-    /* The strokes stand still while the bar grows. */
-    picture->clip = tti_rect_common(picture->clip, tti_picture_pixels(picture, done));
-    tti_hatch(picture, measure.value < 0 ? done : room);
-    picture->clip = before;
+    tti_fill(picture, done, TTI_INK);
 }

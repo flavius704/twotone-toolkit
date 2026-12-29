@@ -4,6 +4,7 @@
  *   move X Y          the pointer, in pixels of the 1280 x 800 screen
  *   down | up         the left button
  *   middle            the middle button, pressed and let go
+ *   right             the same with the right one
  *   key NAME [ctrl] [alt] [shift]    press and release, xkb name of the key
  *   keydown NAME | keyup NAME
  *
@@ -178,6 +179,11 @@ static void obey(char *line)
     } else if (strcmp(line, "middle\n") == 0) {
         for (uint32_t down = 2; down-- > 0;) {
             zwlr_virtual_pointer_v1_button(pointer, milliseconds(), 0x112, down);
+            zwlr_virtual_pointer_v1_frame(pointer);
+        }
+    } else if (strcmp(line, "right\n") == 0) {
+        for (uint32_t down = 2; down-- > 0;) {
+            zwlr_virtual_pointer_v1_button(pointer, milliseconds(), 0x111, down);
             zwlr_virtual_pointer_v1_frame(pointer);
         }
     } else if (sscanf(line, "wheel %d", &y) == 1) { /* steps, down is positive */

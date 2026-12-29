@@ -40,7 +40,7 @@ static int alt_alone; /* Alt is down, and nothing else happened since */
 
 /* ---- What belongs to a window ---- */
 
-static void finish_typing(int window);
+static void user_event(const tt_event *event);
 
 /* The dialog that was opened last, or -1. */
 static int dialog_of(int window)
@@ -63,17 +63,16 @@ void tti_input_close(int window)
         tti_window_close(window);
         return;
     }
-    finish_typing(window);
     event.type = TT_EVENT_CLOSE;
     event.window = tti_item_handle(tti_windows[window].item);
-    tti_event_add(&event);
+    user_event(&event);
 }
 
 void tti_input_changed(int item)
 {
     const tti_item *it = &tti_items[item];
 
-    if (it->kind == TTI_MENU_ENTRY) {
+    if (it->kind == TTI_MENU_ENTRY || it->kind == TTI_MENU_LINE) {
         if (tti_menu_holds(item))
             tti_window_changed(tti_menu_window(), it->rect);
         return;
@@ -137,6 +136,27 @@ int tti_input_state(int item)
     return state;
 }
 
+/* What an item does not explain itself, the one around it may explain. */
+static const char *help_of(int item)
+{
+    for (; item >= 0; item = tti_items[item].parent)
+        if (tti_items[item].help != NULL)
+            return tti_items[item].help;
+    return "";
+}
+
+const char *tti_input_help(int window)
+{
+    const tti_window *w = &tti_windows[window];
+    int selected = tti_menu_selected();
+
+    if (selected >= 0 && tti_items[selected].window == window)
+        return help_of(selected);
+    if (w->hovered >= 0)
+        return help_of(w->hovered);
+    return help_of(w->focus >= 0 && w->focus_shown ? w->focus : w->item);
+}
+
 /* The user pressed a button or chose from a menu. A dialog has nothing to say
  * to the program; every button closes it. */
 void tti_input_press(int item, int x, int y, int modifiers)
@@ -144,7 +164,6 @@ void tti_input_press(int item, int x, int y, int modifiers)
     int window = tti_items[item].window;
     tt_event event = {0};
 
-    finish_typing(window);
     if (tti_windows[window].ours) {
         tti_window_close(window);
         return;
@@ -155,7 +174,7 @@ void tti_input_press(int item, int x, int y, int modifiers)
     event.modifiers = modifiers;
     event.x = x;
     event.y = y;
-    tti_event_add(&event);
+    user_event(&event);
 }
 
 void tti_input_tell(int type, int item)
@@ -165,7 +184,10 @@ void tti_input_tell(int type, int item)
     event.type = type;
     event.window = tti_item_handle(tti_windows[tti_items[item].window].item);
     event.item = tti_item_handle(item);
-    tti_event_add(&event);
+    if (type == TT_EVENT_SIZE) /* that is not something the user says */
+        tti_event_add(&event);
+    else
+        user_event(&event);
 }
 
 void tti_input_tell_change(int item) { tti_input_tell(TT_EVENT_CHANGE, item); }
@@ -209,8 +231,20 @@ static int usable_option(int item, int number, int step)
     return number >= 0 && number < entries->count ? number : -1;
 }
 
+/* Is it in a part that went away because the window is too narrow? */
+static int is_left_out(int item)
+{
+    if (!tti_windows[tti_items[item].window].is_narrow)
+        return 0;
+    while (item >= 0 && !tti_items[item].optional)
+        item = tti_items[item].parent;
+    return item >= 0;
+}
+
 static int can_focus(int item)
 {
+    if (is_left_out(item))
+        return 0;
     switch (tti_items[item].kind) {
     case TTI_FIELD:
     case TTI_NUMBER:
@@ -294,6 +328,8 @@ static void set_focus(int window, int item, int shown)
     if (item >= 0 && item != w->focus && shown && tti_items[item].kind == TTI_OPTIONS)
         tti_items[item].cursor = tti_items[item].value >= 0 ? tti_items[item].value
                                                             : usable_option(item, 0, 1);
+    if (item >= 0 && item != w->focus && tti_rows_are(item))
+        tti_rows_enter(item);
     w->focus = item;
     /* Who types has to see where, also after a click. */
     w->focus_shown = item >= 0 && (shown || tti_field_is(item));
@@ -309,6 +345,7 @@ static void set_focus(int window, int item, int shown)
 /* Not with a click, which also says where in the text. */
 static void focus_without_pointer(int window, int item)
 {
+    tti_windows[window].hovered = -1; /* what the user does last is explained */
     set_focus(window, item, 1);
     if (tti_field_is(item))
         tti_field_enter(item);
@@ -342,13 +379,16 @@ int tti_input_has_focus(int item)
     return tti_windows[tti_items[item].window].focus == item && !tti_items[item].disabled;
 }
 
-/* The program may ask for a number as soon as it hears of anything else. */
-static void finish_typing(int window)
+/* The program may ask for a number as soon as it hears of anything else, also from another
+ * window. It must not get the old one: it may start a machine with it. */
+static void user_event(const tt_event *event)
 {
-    int focus = tti_windows[window].focus;
-
-    if (focus >= 0 && tti_field_is(focus))
-        tti_field_leave(focus);
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++) {
+        int focus = tti_windows[i].kind == 0 ? -1 : tti_windows[i].focus;
+        if (focus >= 0 && tti_field_is(focus))
+            tti_field_finish(focus);
+    }
+    tti_event_add(event);
 }
 
 /* Is it on a page that is open? */
@@ -393,6 +433,8 @@ void tti_input_disabled(int item)
 {
     if (held.item == item)
         tti_input_let_go();
+    if (tti_field_is(item))
+        tti_field_give_up(item);
     if (tti_menu_holds(item) && tti_items[item].kind != TTI_MENU_ENTRY)
         tti_menu_close();
 }
@@ -607,8 +649,7 @@ static int item_at(int window, int x, int y)
     int found = -1;
 
     for (int i = tti_item_after_open(tti_windows[window].item); i >= 0; i = tti_item_after_open(i))
-        if (tti_items[i].kind != TTI_MENU_TITLE && tti_items[i].kind != TTI_MENU_ENTRY &&
-            is_over(i, x, y))
+        if (!tti_item_is_of_menu(tti_items[i].kind) && is_over(i, x, y))
             found = i;
     return found;
 }
@@ -759,7 +800,7 @@ static void press_field(int item, int x, int y, int clicks)
     if (part == TTI_NOWHERE)
         tti_field_press(item, x, y, clicks);
     else
-        tti_field_step(item, part == TTI_ABOVE);
+        tti_field_press_button(item, part);
     tti_input_changed(item);
 }
 
@@ -851,14 +892,92 @@ static void item_pressed(int item, int x, int y)
         tti_input_user_value(item, held.entry);
 }
 
+/* ---- Context menus ---- */
+
+/* The context menu of this item, or of what it lies in; or -1. */
+static int context_of(int window, int item)
+{
+    for (; item >= 0; item = tti_items[item].parent)
+        for (int i = tti_items[tti_windows[window].item].first; i >= 0; i = tti_items[i].next)
+            if (tti_items[i].kind == TTI_CONTEXT && tti_items[i].belongs_to == item &&
+                tti_items[i].first >= 0)
+                return i;
+    return -1;
+}
+
+/* The menu is for what the user points at, so that gets chosen first. 0 if there is no
+ * menu. */
+static int open_context(int window, int x, int y)
+{
+    int item = item_at(window, x, y);
+    int context = context_of(window, item >= 0 ? item : tti_windows[window].item);
+
+    if (context < 0)
+        return 0;
+    tti_input_let_go();
+    if (item >= 0 && can_focus(item) && !tti_field_is(item)) {
+        set_focus(window, item, 0);
+        if (tti_rows_are(item))
+            tti_rows_point(item, x, y);
+    }
+    tti_menu_open_at(context, (tti_rect){x, y, 1, 1}, 1);
+    return 1;
+}
+
+/* Below the row that is chosen, or else at the item. */
+static int open_context_with_key(int window)
+{
+    const tti_window *w = &tti_windows[window];
+    int item = w->focus >= 0 && !is_left_out(w->focus) ? w->focus : w->item;
+    int context = context_of(window, item);
+    tti_rect place;
+
+    if (context < 0)
+        return 0;
+    if (item != w->item)
+        reveal(item);
+    place = item == w->item ? tti_window_inside(w) : focus_rect(item);
+    if (tti_rows_are(item) && tti_items[item].value >= 0)
+        place = tti_rect_common(tti_rows_rect(&tti_items[item], tti_items[item].value), place);
+    else if (item == w->item)
+        place.height = 1;
+    tti_menu_open_at(context, place, 0);
+    return 1;
+}
+
+/* A finger has no second button. It opens the menu by staying for a while. That is only
+ * noticed when it leaves: until then there is no event, and we have no timer. A button
+ * that is held down is meant to be pressed, however long it takes. */
+static struct {
+    int window, x, y;
+    uint32_t time;
+} pressed = {-1, 0, 0, 0};
+
+static int was_held_long(int window, int x, int y, uint32_t time)
+{
+    enum { LONG = 600, NEAR = 8 }; /* milliseconds, logical units */
+    int is_free = held.item < 0 || (tti_field_is(held.item) && held.part == TTI_NOWHERE);
+
+    return is_free && pressed.window == window && pressed.time != 0 && time != 0 &&
+           time - pressed.time >= LONG && time - pressed.time < INT_MAX &&
+           x - pressed.x <= NEAR && pressed.x - x <= NEAR && y - pressed.y <= NEAR &&
+           pressed.y - y <= NEAR;
+}
+
 static void item_pointer(int window, int what, int x, int y, uint32_t time)
 {
     int item = held.item;
 
     if (what == TTI_PRESS) {
+        pressed.window = window;
+        pressed.x = x;
+        pressed.y = y;
+        pressed.time = time;
         press_item(window, x, y, count_clicks(window, x, y, time));
         return;
     }
+    if (what == TTI_RELEASE && was_held_long(window, x, y, time) && open_context(window, x, y))
+        return;
     if (item < 0 || tti_items[item].window != window)
         return;
     if (what == TTI_MOVE) {
@@ -880,8 +999,8 @@ static void item_pointer(int window, int what, int x, int y, uint32_t time)
     }
     held.item = -1;
     tti_input_changed(item);
-    if (tti_field_is(item))
-        tti_field_release(item);
+    if (tti_field_is(item) && held.part == TTI_NOWHERE)
+        tti_field_release(item); /* and not of its scroll bar or its buttons */
     else if (what == TTI_RELEASE)
         item_pressed(item, x, y);
 }
@@ -896,6 +1015,19 @@ static int units(int pixels, int scale)
     return pixels < 0 ? -1 - (-1 - pixels) / scale : pixels / scale;
 }
 
+static void hover(int window, int what, int x, int y)
+{
+    tti_window *w = &tti_windows[window];
+    int item;
+
+    if (!w->has_help || dialog_of(window) >= 0)
+        return;
+    item = what == TTI_LEAVE ? -1 : item_at(window, x, y);
+    if (item == w->hovered)
+        return;
+    w->hovered = item;
+}
+
 void tti_pointer(int window, int what, int x, int y, uint32_t time)
 {
     const tti_window *w = &tti_windows[window];
@@ -907,6 +1039,8 @@ void tti_pointer(int window, int what, int x, int y, uint32_t time)
     tti_event_time(time);
     if (what != TTI_MOVE)
         alt_alone = 0;
+    if (w->kind != TTI_MENU)
+        hover(window, what, x, y);
     if (tti_menu_window() >= 0)
         tti_menu_pointer(window, what, x, y);
     else if (!title_pointer(window, what, x, y) && dialog_of(window) < 0)
@@ -931,6 +1065,26 @@ void tti_middle(int window, int x, int y, uint32_t time)
     tti_event_time(time);
     set_focus(window, item, 1);
     tti_field_middle(item, x, y);
+    tti_event_time(0);
+}
+
+void tti_right(int window, int x, int y, uint32_t time)
+{
+    const tti_window *w = &tti_windows[window];
+
+    if (w->picture.scale == 0)
+        return;
+    x = units(x, w->picture.scale);
+    y = units(y, w->picture.scale);
+    tti_event_time(time);
+    if (window == tti_menu_window() &&
+        tti_rect_contains((tti_rect){0, 0, w->width, w->height}, x, y)) {
+        tti_event_time(0);
+        return;
+    }
+    tti_menu_close();
+    if (tti_windows[window].kind != 0 && dialog_of(window) < 0)
+        open_context(window, x, y);
     tti_event_time(0);
 }
 
@@ -1031,7 +1185,7 @@ static void press_with_key(int item, int code, int modifiers)
         key_held.code = code;
         tti_input_changed(item);
     }
-    if (tti_items[item].kind == TTI_CHECK)
+    if (tti_items[item].kind == TTI_CHECK || tti_items[item].ticks)
         tti_input_user_value(item, !tti_items[item].value);
     else
         tti_input_press(item, 0, 0, modifiers);
@@ -1110,8 +1264,10 @@ static int holder_key(int window, int key, int modifiers)
     /* Also after a click, when the frame is not there yet. */
     if (w->focus >= 0 && tti_rows_are(w->focus) && can_focus(w->focus) &&
         tti_rows_key(w->focus, key, modifiers)) {
-        tti_windows[window].focus_shown = 1;
-        reveal(w->focus);
+        if (w->focus_shown)
+            reveal(w->focus);
+        else
+            set_focus(window, w->focus, 1); /* draws the frame, even if no row has changed */
         return 1;
     }
     if (key == TT_KEY_PAGE_UP || key == TT_KEY_PAGE_DOWN) {
@@ -1300,6 +1456,9 @@ static void key_down(int window, int code, int key, int modifiers, const char *t
             repeat_later(window, code);
         return;
     }
+    if ((key == TT_KEY_MENU || (key == TT_KEY_F1 + 9 && modifiers == TT_SHIFT)) &&
+        open_context_with_key(window))
+        return;
     if ((key == TT_KEY_F1 + 9 && modifiers == 0 && tti_menu_open_for(window, 0)) ||
         (plain_modifiers == TT_ALT && tti_menu_open_for(window, plain_key)) ||
         tti_windows[window].ours)
@@ -1312,7 +1471,7 @@ static void key_down(int window, int code, int key, int modifiers, const char *t
     event.window = tti_item_handle(tti_windows[window].item);
     event.key = key;
     event.modifiers = modifiers;
-    tti_event_add(&event);
+    user_event(&event);
 }
 
 int tti_key(int window, int what, int code, int key, int modifiers, const char *text,

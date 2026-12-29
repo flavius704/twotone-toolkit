@@ -108,7 +108,7 @@ static void draw_anything(tti_picture *picture)
         case 1: tti_paint_display(picture, rect, text); break;
         case 2: tti_paint_title_bar(picture, rect, text, state); break;
         case 3: tti_paint_menu(picture, rect); break;
-        default: tti_paint_menu_entry(picture, rect, text, "Ctrl+Q", state); break;
+        default: tti_paint_menu_entry(picture, rect, text, "Ctrl+Q", 0, state); break;
         }
     }
 }
@@ -200,7 +200,7 @@ static void check_long_text(void)
     text[size] = '\0';
     CHECK(tti_picture_resize(&picture, 200, 60, 1) == 0);
     tti_paint_button(&picture, (tti_rect){5, 5, 150, 44}, &tti_font_bold, text, 0);
-    tti_paint_menu_entry(&picture, (tti_rect){5, 5, 150, 44}, text, "", 0);
+    tti_paint_menu_entry(&picture, (tti_rect){5, 5, 150, 44}, text, "", 0, 0);
     tti_paint_display(&picture, (tti_rect){5, 5, 150, 44}, text);
     CHECK(clock() - start < CLOCKS_PER_SEC);
     free(text);

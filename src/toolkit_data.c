@@ -159,7 +159,23 @@ int tt_set_entry_enabled(int handle, int entry, int enabled)
 
     if (item < 0)
         return item;
+    if (tti_items[item].entries->table[entry].heading)
+        return TT_ERROR_VALUE;
     tti_items[item].entries->table[entry].disabled = !enabled;
+    tti_input_changed(item);
+    return 0;
+}
+
+int tt_set_entry_heading(int handle, int entry, int heading)
+{
+    int item = find_entry(handle, entry);
+
+    if (item < 0)
+        return item;
+    if (tti_items[item].kind != TTI_LIST)
+        return TT_ERROR_HANDLE;
+    tti_items[item].entries->table[entry].heading = heading != 0;
+    tti_items[item].entries->table[entry].disabled = heading != 0;
     tti_input_changed(item);
     return 0;
 }
@@ -309,6 +325,17 @@ int tt_set_order(int handle, const int *numbers, int count)
 }
 
 /* ---- Several rows ---- */
+
+int tt_set_careful(int handle, int careful)
+{
+    int item = find_rows(handle);
+
+    if (item < 0)
+        return item;
+    tti_items[item].entries->careful = careful != 0;
+    tti_input_changed(item);
+    return 0;
+}
 
 int tt_set_multiple(int handle, int multiple)
 {
