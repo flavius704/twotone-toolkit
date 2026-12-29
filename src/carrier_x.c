@@ -19,6 +19,7 @@
 typedef struct {
     Window id; /* 0: not open */
     int kind, one_size;
+    int owner;         /* of a menu: the window that it belongs to */
     int width, height; /* pixels, as last reported by the server */
     XIC typing;        /* turns keys into text here, or NULL */
     int has_text;      /* a text field has the keyboard */
@@ -301,6 +302,7 @@ static int x_open(int window, const tti_opening *opening)
         return TT_ERROR_SERVER_LOST;
     w->kind = opening->kind;
     w->one_size = opening->one_size;
+    w->owner = opening->owner;
     w->width = opening->width * scale;
     w->height = opening->height * scale;
     if (w->width > TTI_PICTURE_SIDE_MOST || w->height > TTI_PICTURE_SIDE_MOST)
@@ -874,6 +876,18 @@ static int menu_is_open(void)
     return 0;
 }
 
+/* Another window has the focus now, but an open menu would go on taking all keys and
+ * clicks. If we are slow, it can even open after the user has gone. Our own grab moves the
+ * focus as well: that is no reason. */
+static void close_menus_of(int window, int mode)
+{
+    if (mode != NotifyNormal && mode != NotifyWhileGrabbed)
+        return;
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        if (windows[i].id != 0 && windows[i].kind == TTI_MENU && windows[i].owner == window)
+            tti_window_dismissed(i);
+}
+
 /* The input method takes the keys it needs, for instance a dead key, but only while a
  * text field has the keyboard: everywhere else, a key is a key. */
 static int is_filtered(XEvent *event)
@@ -980,7 +994,10 @@ static void handle(XEvent *event)
                         (uint32_t)event->xcrossing.time);
         break;
     case FocusIn: tti_window_focused(window); break;
-    case FocusOut: tti_keyboard_left(window); break;
+    case FocusOut:
+        tti_keyboard_left(window);
+        close_menus_of(window, event->xfocus.mode);
+        break;
     default: break;
     }
 }

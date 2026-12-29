@@ -156,6 +156,11 @@ if(TWOTONE_WAYLAND AND PYTHON3)
             $<TARGET_FILE:window_program>)
         server_test(drive_text ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_text.py
             $<TARGET_FILE:text_program>)
+        if(TWOTONE_DEMO)
+            # A short taste, like the random test: the seed, and how many rounds.
+            server_test(drive_menus ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_menus.py
+                $<TARGET_FILE:calculator> 1 20)
+        endif()
         server_test(drive_colours ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_colours.py
             $<TARGET_FILE:colour_program>)
         foreach(calculator ${calculators})
