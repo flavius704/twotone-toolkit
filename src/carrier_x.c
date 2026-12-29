@@ -268,7 +268,7 @@ static void x_set_least(int window, int width, int height)
 
     if (lost || w->kind == TTI_MENU)
         return;
-    hints.flags = PMinSize;
+    hints.flags = PMinSize | (w->kind == TTI_DIALOG ? PPosition : 0);
     hints.min_width = width * scale;
     hints.min_height = height * scale;
     if (w->one_size) {
@@ -310,29 +310,36 @@ static void describe(int window, const tti_opening *opening)
     }
 }
 
-/* Below its title, but on the screen. */
-static void place_menu(int window, const tti_opening *opening, int width, int height, int *x,
-                       int *y)
+/* A menu: below its title. A dialog: over the middle of its window. That is only a wish, but
+ * without it old window managers put it into a corner. Both on the screen. */
+static void place(int window, const tti_opening *opening, int width, int height, int *x, int *y)
 {
+    const x_window *owner = &windows[opening->owner];
     int owner_x = 0;
     int owner_y = 0;
     int screen = DefaultScreen(display);
     tti_rect anchor = opening->anchor;
     Window child;
 
-    XTranslateCoordinates(display, windows[opening->owner].id, RootWindow(display, screen), 0, 0,
-                          &owner_x, &owner_y, &child);
-    *x = owner_x + anchor.x * scale;
-    *y = owner_y + (anchor.y + anchor.height) * scale;
+    XTranslateCoordinates(display, owner->id, RootWindow(display, screen), 0, 0, &owner_x,
+                          &owner_y, &child);
+    if (opening->kind == TTI_MENU) {
+        *x = owner_x + anchor.x * scale;
+        *y = owner_y + (anchor.y + anchor.height) * scale;
+        if (*y + height > DisplayHeight(display, screen))
+            *y -= height + anchor.height * scale;
+    } else {
+        *x = owner_x + (owner->width - width) / 2;
+        *y = owner_y + (owner->height - height) / 2;
+    }
     if (*x + width > DisplayWidth(display, screen))
         *x = DisplayWidth(display, screen) - width;
-    if (*y + height > DisplayHeight(display, screen))
-        *y -= height + anchor.height * scale;
     if (*x < 0)
         *x = 0;
     if (*y < 0)
         *y = 0;
-    tti_window_placed(window, *x - owner_x, *y - owner_y);
+    if (opening->kind == TTI_MENU)
+        tti_window_placed(window, *x - owner_x, *y - owner_y);
 }
 
 /* While a menu is open, it gets all clicks, so that one outside of our windows closes it.
@@ -393,8 +400,8 @@ static int x_open(int window, const tti_opening *opening)
     attributes.event_mask = ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask |
                             ButtonPressMask | ButtonReleaseMask | PointerMotionMask |
                             LeaveWindowMask | FocusChangeMask | KeymapStateMask;
-    if (opening->kind == TTI_MENU)
-        place_menu(window, opening, w->width, w->height, &x, &y);
+    if (opening->kind != TTI_NORMAL)
+        place(window, opening, w->width, w->height, &x, &y);
     w->id = XCreateWindow(display, DefaultRootWindow(display), x, y, (unsigned)w->width,
                           (unsigned)w->height, 0, CopyFromParent, InputOutput, CopyFromParent,
                           CWBackPixmap | CWBitGravity | CWOverrideRedirect | CWSaveUnder |

@@ -258,6 +258,19 @@ static int is_menu_open(void)
     return result;
 }
 
+/* On the screen, from the left or from above. */
+static int middle_of(Window window, int is_down)
+{
+    XWindowAttributes about;
+    Window child;
+    int x;
+    int y;
+
+    XGetWindowAttributes(outside, window, &about);
+    XTranslateCoordinates(outside, window, DefaultRootWindow(outside), 0, 0, &x, &y, &child);
+    return is_down ? y + about.height / 2 : x + about.width / 2;
+}
+
 /* An open menu does not take the keyboard from other programs. And some window managers take
  * the focus away and give it back at once. */
 static void check_focus_and_menu(void)
@@ -277,6 +290,7 @@ static void check_focus_and_menu(void)
     CHECK(tt_show(handle) == 0);
     settle();
     window = find_window("Focus");
+    XMoveWindow(outside, window, 300, 200);
     XSetInputFocus(outside, window, RevertToNone, CurrentTime);
     settle();
     press_after_focus(window, NotifyUngrab, code);
@@ -328,6 +342,9 @@ static void check_focus_and_menu(void)
     CHECK(tt_add(list, "One") >= 0 && tt_set_focus(list) == 0);
     CHECK(tt_show(question) == 0);
     settle();
+    /* Over the middle of its window. */
+    CHECK(middle_of(find_window("Question"), 0) - middle_of(window, 0) == 0 &&
+          middle_of(find_window("Question"), 1) - middle_of(window, 1) == 0);
     XSetInputFocus(outside, window, RevertToNone, CurrentTime);
     settle();
     press_after_focus(window, NotifyUngrab, XKeysymToKeycode(outside, XK_space));

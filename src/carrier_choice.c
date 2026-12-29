@@ -73,6 +73,7 @@ int tti_key_from_keysym(uint32_t keysym)
         {0xFF55, TT_KEY_PAGE_UP}, {0xFF9A, TT_KEY_PAGE_UP},
         {0xFF56, TT_KEY_PAGE_DOWN}, {0xFF9B, TT_KEY_PAGE_DOWN},
         {0xFF63, TT_KEY_INSERT}, {0xFF9E, TT_KEY_INSERT}, {0xFF67, TT_KEY_MENU},
+        {0x1008FF65, TT_KEY_MENU}, /* the same key on some systems */
         {0xFFBD, '='},
         /* Letters that had a number before Unicode keep it. These are the
          * Lithuanian ones. */
