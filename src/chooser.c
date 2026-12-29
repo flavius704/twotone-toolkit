@@ -886,7 +886,15 @@ static void ask_for_name(tti_chooser *chooser)
     chooser->message_means = NEW_NAME;
 }
 
-/* In the folder that is shown. */
+/* In the folder that is shown. So the line for the folder has to say the same. */
+static void begin_folder(tti_chooser *chooser)
+{
+    if (is_going_elsewhere(chooser))
+        take_path(chooser);
+    else
+        ask_for_name(chooser);
+}
+
 static void make_folder(tti_chooser *chooser, int question)
 {
     int length = tt_answer(question, NULL, 0);
@@ -1138,7 +1146,7 @@ int tti_chooser_event(tti_chooser *chooser, const tt_event *event)
     else if (event->type == TT_EVENT_PRESS && event->item == chooser->up)
         go_up(chooser);
     else if (event->type == TT_EVENT_PRESS && event->item == chooser->make)
-        ask_for_name(chooser);
+        begin_folder(chooser);
     else if (event->type == TT_EVENT_PRESS && event->item == chooser->confirm)
         confirm(chooser);
     return TTI_NOT_YET;

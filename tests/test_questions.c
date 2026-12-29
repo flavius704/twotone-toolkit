@@ -11,6 +11,7 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -456,6 +457,17 @@ static void check_nowhere(void)
 }
 
 /* Answers the question for the name of a new folder. */
+/* This stands before the one of the system, also for the library: a disk that does not
+ * answer must never hold up the window. */
+static pthread_t main_thread;
+static int made_in_main_thread;
+
+int mkdir(const char *path, mode_t mode)
+{
+    made_in_main_thread += pthread_equal(pthread_self(), main_thread) != 0;
+    return mkdirat(AT_FDCWD, path, mode);
+}
+
 static void name_folder(int question, const char *name)
 {
     int line;
@@ -489,6 +501,8 @@ static void check_new_folder(void)
     static const char *const made[] = {"new", "new/K\xC4\x97 2", "new/K\xC4\x97 2/..."};
     static const int kinds[] = {TT_FILE_OPEN, TT_FILE_SAVE, TT_FILE_FOLDER};
 
+    main_thread = pthread_self();
+    made_in_main_thread = 0;
     for (int i = 0; i < 3; i++) {
         struct stat about;
         int question = tt_ask_file(window, kinds[i], "Ask", in_root(starts[i]), NULL);
@@ -544,12 +558,19 @@ static void check_new_folder(void)
             name_folder(question, "x");
             CHECK(is_told(question, "The folder cannot be made: "));
             CHECK(rename(in_root("old"), in_root("new")) == 0);
+            /* The line says another folder than what is shown: first it goes there. */
+            tt_set_text(part(question, TTI_FIELD, 0), in_root(""));
+            click(part(question, TTI_BUTTON, NEW_FOLDER));
+            CHECK(message_of(question) == 0 && has(part(question, TTI_FIELD, 0), in_root("")));
+            name_folder(question, "here");
+            CHECK(rmdir(in_root("here")) == 0);
             tt_close(question);
         }
         settle();
     }
     for (int i = 2; i >= 0; i--)
         CHECK(rmdir(in_root(made[i])) == 0);
+    CHECK(made_in_main_thread == 0);
 }
 
 /* The line for the folder says something else than what is shown: first it goes there. */

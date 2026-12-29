@@ -154,11 +154,30 @@ static void check_scheme(int bits)
     XCloseDisplay(outside);
 }
 
+/* With 16 bits these two are the same, and all is black on white. Then a photograph must
+ * not be turned round for a light ink. */
+static void check_no_difference(void)
+{
+    static const unsigned char dark[] = {0xFF};
+    int window;
+    int picture;
+
+    setenv("TT_COLOURS", "#070307 on black", 1);
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Photograph", TT_COLOURS_2);
+    picture = tt_picture(window);
+    CHECK(tt_set_picture(picture, TT_PICTURE_PHOTO, 8, 1, 1, dark) == 0);
+    CHECK(tti_items[tti_item_find(picture)].image->bits[0] == 0xFF);
+    tt_quit();
+}
+
 int main(int count, char **arguments)
 {
     int bits = count > 1 ? atoi(arguments[1]) : 24;
 
     check_scheme(bits);
+    if (bits == 16)
+        check_no_difference();
     unsetenv("TT_COLOURS");
     CHECK(tt_init(TT_API_1) == 0);
     if (bits > 8) {

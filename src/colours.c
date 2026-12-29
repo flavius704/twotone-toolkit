@@ -75,19 +75,25 @@ int tti_pair_read(const char *text, tti_pair *pair)
 }
 
 /* One place for all programs: later, the Compositor or the Manager writes there. Until
- * then it is the first line of a small file, or TT_COLOURS for a single program. */
+ * then it is the first line of a small file, or TT_COLOURS for a single program.
+ *
+ * This waits for the disk with the user's folder. A thread would not help: a window has to
+ * have its colours before it is shown. With TT_COLOURS, the file is left alone. */
 void tti_scheme_read(void)
 {
     const char *wish = getenv("TT_COLOURS");
-    char *home = tti_home();
-    char *file = home == NULL ? NULL : tti_config_file(home, "/twotone/colours");
-    char *text = file == NULL ? NULL : tti_read_file(file);
+    char *home;
+    char *file;
+    char *text;
 
     tti_scheme = black_on_white;
+    if (wish != NULL && tti_pair_read(wish, &tti_scheme))
+        return;
+    home = tti_home();
+    file = home == NULL ? NULL : tti_config_file(home, "/twotone/colours");
+    text = file == NULL ? NULL : tti_read_file(file);
     if (text != NULL)
         tti_pair_read(text, &tti_scheme);
-    if (wish != NULL)
-        tti_pair_read(wish, &tti_scheme);
     free(text);
     free(file);
     free(home);
@@ -125,8 +131,8 @@ static tti_rect piece_of_button(tti_rect inside, int piece)
                       inside.width - 2 * insets[row], 1};
 }
 
-/* A piece of what lies inside the frame. The frame itself, the shadow and the sign for the
- * keyboard belong to the scheme. */
+/* A piece of what lies inside the frame. The frame itself and the shadow belong to the
+ * scheme, and so does what lies around them. */
 static tti_rect piece_of(const tti_item *item, int piece)
 {
     static const tti_rect nothing = {0, 0, 0, 0};

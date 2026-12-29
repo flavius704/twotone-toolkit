@@ -66,12 +66,21 @@ static const char *name_of_language(void)
     return "C";
 }
 
-/* Some systems know the name, but still compare bytes. Our own order is better then: the
- * capitals of every language stand among its small letters. */
+/* Some systems know the name, but still compare bytes. Our own order is better then. One
+ * pair in another order than that of the bytes is enough: Latin letters, or for Korean and
+ * Japanese, where all capitals come first, their own signs. */
 static int knows_letters(locale_t which)
 {
-    return strcmp(nl_langinfo_l(CODESET, which), "UTF-8") == 0 &&
-           strcoll_l("a", "B", which) < 0 && strcoll_l("A", "b", which) < 0;
+    static const char *const pairs[][2] = {{"a", "B"},
+                                           {"\xEA\xB0\x80", "\xE4\xBC\xBD"},
+                                           {"\xE4\xBA\x9C", "\xE4\xB8\x80"}};
+
+    if (strcmp(nl_langinfo_l(CODESET, which), "UTF-8") != 0)
+        return 0;
+    for (size_t i = 0; i < sizeof pairs / sizeof *pairs; i++)
+        if (strcoll_l(pairs[i][0], pairs[i][1], which) < 0)
+            return 1;
+    return 0;
 }
 
 static void read_language(void)

@@ -384,7 +384,7 @@ TT_PUBLIC int tt_set_key(int item, int key, int modifiers);
  * frame around it stays as it is. A button that is pressed, or a row that is chosen, has
  * both the other way round; a stop button has them so at rest that background is what is
  * seen most. TT_COLOUR_OF_USER twice takes them away again. TT_ERROR_COLOURS in a window
- * with two colours.
+ * with two colours, and TT_ERROR_VALUE for the same colour twice.
  *
  * For buttons, labels, displays, fields, text areas, logs, lists, tables, drop-down lists and
  * progress bars. Never let a colour alone say something: not everybody can see it. */

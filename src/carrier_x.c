@@ -170,7 +170,8 @@ static unsigned long number_in_table(uint32_t colour)
     return ink; /* then both are the same, and that is noticed */
 }
 
-/* Where the display cannot tell both colours apart, it is black on white after all. */
+/* Where the display cannot tell both colours apart, it is black on white after all. The
+ * scheme says so then, too: a photograph has to know which one is light. */
 static void find_scheme(void)
 {
     int screen = DefaultScreen(display);
@@ -182,6 +183,7 @@ static void find_scheme(void)
         paper = x_has_colours() ? number_of(tti_scheme.paper) : number_in_table(tti_scheme.paper);
     }
     if (ink == paper) {
+        tti_scheme = (tti_pair){0x000000, 0xFFFFFF};
         ink = BlackPixel(display, screen);
         paper = WhitePixel(display, screen);
     }

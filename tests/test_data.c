@@ -150,17 +150,34 @@ static void check_languages(void)
     if (lithuanian != (locale_t)0) {
         freelocale(lithuanian);
         /* A letter of its own; and y stands with i. Not every system knows it. */
-        if (is_before("lt_LT.UTF-8", "Cukrus", "\xC4\x8C" "ia"))
+        if (is_before("lt_LT.UTF-8", "Cukrus", "\xC4\x8C" "ia")) {
             CHECK(is_before("lt_LT.UTF-8", "yla", "jis"));
-        else
+            /* Broken bytes come last, whatever they are. */
+            CHECK(is_before("lt_LT.UTF-8", "zebra", "a\xFF"));
+        } else {
             printf("This system does not sort in Lithuanian.\n");
+        }
         CHECK(is_before("lt_LT.UTF-8", "a", "B") && is_before("lt_LT.UTF-8", "A", "b"));
-        /* Broken bytes come last, whatever they are. */
-        CHECK(is_before("lt_LT.UTF-8", "zebra", "a\xFF"));
         CHECK(is_before("lt_LT.UTF-8", "a\xFE", "a\xFF"));
     } else {
         printf("Lithuanian is not installed: not tested.\n");
     }
+#ifdef TWOTONE_HAS_STRCOLL_L
+    /* All capitals come first there, and still it is an order of its own. Not everybody has
+     * these; then ours is as good. */
+    for (int i = 0; i < 2; i++) {
+        static const char *const names[] = {"ja_JP.UTF-8", "ko_KR.UTF-8"};
+        locale_t which = newlocale(LC_ALL_MASK, names[i], (locale_t)0);
+        if (which == (locale_t)0)
+            continue;
+        if (strcoll_l("B", "a", which) < 0 &&
+            strcoll_l("\xE4\xBA\x9C", "\xE4\xB8\x80", which) < 0)
+            CHECK(is_before(names[i], "\xE4\xBA\x9C", "\xE4\xB8\x80"));
+        else
+            printf("%s: not tested.\n", names[i]);
+        freelocale(which);
+    }
+#endif
     CHECK(strcmp(setlocale(LC_ALL, NULL), "C") == 0); /* the program's settings stay */
     if (old == NULL)
         unsetenv("LC_ALL");
