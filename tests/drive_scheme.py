@@ -46,8 +46,9 @@ def use(scheme, ink, paper):
     assert colours(whole) == {ink, paper}, f"{scheme}: {colours(whole)}"
     page = [[each == ink for each in row] for row in whole]
     left, top = window(TITLE)[1:3]
-    open_menu(user, lambda: pixels(4, 40, 40, 20) != [[ink] * 40] * 20,
-              (left, top + 34, 200, 160), "the menu", *click(30, 16))
+    before = pixels(4, 40, 150, 40)
+    open_menu(user, lambda: pixels(4, 40, 150, 40) != before, (left, top + 34, 200, 160),
+              "the menu", *click(30, 16))
     at_rest()
     menu = pixels(0, 0, 200, 90)
     assert colours(menu) == {ink, paper}, colours(menu)
