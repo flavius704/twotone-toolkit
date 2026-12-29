@@ -349,43 +349,44 @@ static void x_set_least(int window, int width, int height)
 }
 
 /* Several sizes in one: each is its width, its height, and its pixels as 0xAARRGGBB. Xlib
- * wants a long for each number, whatever the size of a long is. Without memory for it there
- * is no icon, and that is no reason not to open the window. */
+ * wants a long for each number, whatever the size of a long is. */
+static unsigned long icon_number(const tti_icon *icon, int step, int at)
+{
+    int width = icon->width * step;
+    int x;
+    int y;
+
+    if (at < 2)
+        return (unsigned long)(at == 0 ? width : icon->height * step);
+    x = (at - 2) % width / step;
+    y = (at - 2) / width / step;
+    return 0xFF000000 | (icon->bits[y * icon->stride + x / 8] >> (7 - x % 8) & 1
+                             ? tti_scheme.ink : tti_scheme.paper);
+}
+
+/* In pieces that fit into the smallest buffer of Xlib: if the server is lost while it sends
+ * more than that, some versions never return. And all sizes at once would need memory that the
+ * program keeps for ever, just for this. */
 static void set_icon(Window id)
 {
     enum { PIECE = 500 }; /* numbers of 4 bytes; the smallest buffer has 2048 */
     const tti_icon *icon = tti_icon_now();
     int longer = icon->width > icon->height ? icon->width : icon->height;
-    size_t count = 0;
-    size_t at = 0;
-    unsigned long *numbers;
+    int mode = PropModeReplace;
+    unsigned long piece[PIECE];
 
-    for (int step = 1; step <= TTI_ICON_STEPS && longer * step <= TTI_ICON_MOST; step++)
-        count += 2 + (size_t)(icon->width * step) * (size_t)(icon->height * step);
-    numbers = malloc(count * sizeof *numbers);
-    if (numbers == NULL)
-        return;
-    for (int step = 1; at < count; step++) {
-        numbers[at++] = (unsigned long)(icon->width * step);
-        numbers[at++] = (unsigned long)(icon->height * step);
-        for (int y = 0; y < icon->height * step; y++)
-            for (int x = 0; x < icon->width * step; x++) {
-                int column = x / step;
-                int bits = icon->bits[y / step * icon->stride + column / 8];
-                int is_ink = bits >> (7 - column % 8) & 1;
-                numbers[at++] = 0xFF000000 | (is_ink ? tti_scheme.ink : tti_scheme.paper);
-            }
+    for (int step = 1; step <= TTI_ICON_STEPS && longer * step <= TTI_ICON_MOST; step++) {
+        int count = 2 + icon->width * step * icon->height * step;
+        for (int at = 0; at < count && !lost; at += PIECE) {
+            int length = count - at < PIECE ? count - at : PIECE;
+            for (int i = 0; i < length; i++)
+                piece[i] = icon_number(icon, step, at + i);
+            XChangeProperty(display, id, atoms[NET_WM_ICON], XA_CARDINAL, 32, mode,
+                            (unsigned char *)piece, length);
+            XFlush(display);
+            mode = PropModeAppend;
+        }
     }
-    /* In pieces that fit into the smallest buffer of Xlib: if the server is lost while it
-     * sends more than that, some versions never return. */
-    for (at = 0; at < count && !lost; at += PIECE) {
-        size_t rest = count - at;
-        XChangeProperty(display, id, atoms[NET_WM_ICON], XA_CARDINAL, 32,
-                        at == 0 ? PropModeReplace : PropModeAppend,
-                        (unsigned char *)(numbers + at), rest < PIECE ? (int)rest : PIECE);
-        XFlush(display);
-    }
-    free(numbers);
 }
 
 static void describe(int window, const tti_opening *opening)

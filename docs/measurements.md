@@ -88,6 +88,19 @@ So the Calculator grew by 12 KB of its own since M4. The rest of what was seen b
 in M4 and "950 to 1,050 KB" in M6, was the larger library: with only one program running,
 the system counts it as private. Who wants it smaller builds with `MinSizeRel`.
 
+## M7, 2026-12-29
+
+The same measurement at the end of M7 (`tools/measure.sh 30`, X only, Xvfb, two running).
+
+| | Calculator | Parts Sampler |
+|---|---|---|
+| Own memory | 324 KB | 1,052 KB |
+| Shared code | 3,004 KB | 3,000 KB |
+| Start to visible window (middle of 11) | 4 to 5 ms | 39 to 58 ms, on a busy computer |
+| Wake-ups in 30 seconds idle | 0 | 0 |
+
+`libtwotone.so` is 441 KB, 307 KB without the font. 19,039 lines without font data and tests.
+
 ## Other systems, 2026-12-29
 
 A Raspberry Pi 2 (four Cortex-A7 cores, 1 GB) with FreeBSD 14 for armv7, X only, type Release,

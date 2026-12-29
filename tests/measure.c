@@ -147,6 +147,7 @@ int main(int count, char **arguments)
     print_memory(child);
     kill(second, SIGTERM);
     waitpid(second, NULL, 0);
+    sleep(1); /* its window lay on the first one, which draws itself again */
     before = read_number(child, "status", "voluntary_ctxt_switches", NULL);
     sleep((unsigned)atoi(arguments[1]));
     printf("wake-ups in %s seconds: %ld\n", arguments[1],
