@@ -22,13 +22,14 @@ static inline void settle(void)
         ;
 }
 
-/* The server may still answer an older question with a size of its own, so this one is set
- * until it is the last. */
+/* Sway may still answer an older question with a size of its own, so this one is set until it
+ * is the last. Xvfb never does that: there, one time has to be enough. */
 static inline void resize_to(int window, int width, int height)
 {
     const tti_window *w = &tti_windows[tti_window_find(window)];
+    int tries = getenv("TEST_WAYLAND") != NULL ? 10 : 1;
 
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < tries; i++) {
         tti_window_resized(tti_window_find(window), width, height, 1);
         settle();
         if (w->width == width && w->height == height)

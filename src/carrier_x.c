@@ -276,6 +276,7 @@ static int x_connect(void)
     other_error_handler = XSetErrorHandler(on_error);
     other_io_handler = XSetIOErrorHandler(on_io_error);
 #ifdef TWOTONE_X_EXIT_HANDLER
+    lock_functions = NULL; /* if the last server was lost while its connection was closed */
     if (XSetIOErrorExitHandler != NULL)
         XSetIOErrorExitHandler(display, on_lost, NULL);
 #endif
