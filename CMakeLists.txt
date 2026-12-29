@@ -5,6 +5,12 @@ option(TWOTONE_X "Build the X carrier" ON)
 option(TWOTONE_WAYLAND "Build the Wayland carrier" ON)
 option(TWOTONE_TRUETYPE "Use system fonts through fontconfig and FreeType" ON)
 option(TWOTONE_TESTS "Build the tests" ON)
+# Not for users: a newer compiler has new warnings, and then nothing could be built.
+option(TWOTONE_WERROR "Warnings are errors, for work on the toolkit itself" OFF)
+set(warnings -Wall -Wextra -Wpedantic)
+if(TWOTONE_WERROR)
+    list(APPEND warnings -Werror)
+endif()
 # Used by the test of the no-floating-point check: a source file to sneak in.
 set(TWOTONE_EXTRA_SOURCE "" CACHE FILEPATH "For testing the checks only")
 
@@ -149,7 +155,7 @@ set_target_properties(twotone_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(twotone_objects PUBLIC include PRIVATE src ${CMAKE_BINARY_DIR}/protocols
     ${TRUETYPE_INCLUDE_DIRS})
 target_compile_definitions(twotone_objects PRIVATE ${definitions})
-target_compile_options(twotone_objects PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_compile_options(twotone_objects PRIVATE ${warnings})
 target_link_libraries(twotone_objects PUBLIC ${libraries})
 
 add_library(twotone SHARED $<TARGET_OBJECTS:twotone_objects>)

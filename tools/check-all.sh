@@ -24,7 +24,7 @@ build_and_test() { # name, cmake options...
     name=$1
     shift
     rm -f "$work/$name.passed"
-    cmake -S "$root" -B "$work/$name" "$@" > "$work/$name.log" 2>&1 &&
+    cmake -S "$root" -B "$work/$name" -DTWOTONE_WERROR=ON "$@" > "$work/$name.log" 2>&1 &&
         cmake --build "$work/$name" -j 2 >> "$work/$name.log" 2>&1 &&
         ctest --test-dir "$work/$name" --output-on-failure -LE server >> "$work/$name.log" 2>&1 &&
         touch "$work/$name.passed"

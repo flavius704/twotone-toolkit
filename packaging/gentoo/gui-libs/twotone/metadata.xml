@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<!-- maintainer-needed -->
+	<longdescription lang="en">
+		A small C library for making programs with windows, under X and Wayland, for aged and
+		industrial computers. Everything is drawn in two colours.
+	</longdescription>
+	<use>
+		<flag name="samplers">Install the Calculator and the program that shows every part</flag>
+		<flag name="truetype">Let programs use the fonts of the system, not only the bundled one</flag>
+	</use>
+</pkgmetadata>

@@ -1,10 +1,10 @@
 add_executable(calculator calculator.c engine.c)
-target_compile_options(calculator PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_compile_options(calculator PRIVATE ${warnings})
 target_link_libraries(calculator PRIVATE twotone)
 
 # Shows every part in every state.
 add_executable(parts parts.c snail.c)
-target_compile_options(parts PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_compile_options(parts PRIVATE ${warnings})
 target_link_libraries(parts PRIVATE twotone)
 
 # A program has the name of its application ID, by which a desktop finds name and icon.
@@ -24,7 +24,7 @@ endforeach()
 # Two screens that only look. They show that the parts are enough for real programs.
 foreach(name game mill)
     add_executable(mockup-${name} mockup_${name}.c)
-    target_compile_options(mockup-${name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_compile_options(mockup-${name} PRIVATE ${warnings})
     target_link_libraries(mockup-${name} PRIVATE twotone)
 endforeach()
 
