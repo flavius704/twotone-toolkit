@@ -109,8 +109,18 @@ void tti_input_let_go(void)
 
 static void let_key_go(void);
 
+/* The user looks elsewhere: others may look here. */
+static void hide_password(int window)
+{
+    int focus = tti_windows[window].focus;
+
+    if (focus >= 0 && tti_field_is(focus))
+        tti_field_hide(focus);
+}
+
 void tti_input_covered(int window)
 {
+    hide_password(window);
     if (tti_menu_window() >= 0 && tti_windows[tti_menu_window()].owner == window)
         tti_menu_close();
     tti_input_let_go();
@@ -286,6 +296,8 @@ void tti_input_scroll_to(int item, int offset)
     if (offset == it->offset)
         return;
     it->offset = offset;
+    if (tti_rows_are(item))
+        it->entries->wanted = -1; /* the user looks elsewhere now */
     if (it->kind == TTI_SCROLL)
         tti_window_arrange(it->window); /* everything in it moves */
     else
@@ -804,17 +816,18 @@ static void press_field(int item, int x, int y, int clicks)
     tti_input_changed(item);
 }
 
-/* How many times the user clicked here in a short time: 1, 2 or 3. */
-static int count_clicks(int window, int x, int y, uint32_t time)
+/* How many times the user clicked here in a short time: 1, 2 or 3. near is in logical
+ * units. */
+static int count_clicks(int window, int x, int y, uint32_t time, int near)
 {
-    enum { QUICK = 400, NEAR = 4 }; /* milliseconds, logical units */
+    enum { QUICK = 400 }; /* milliseconds */
     static struct {
         int window, x, y, count;
         uint32_t time;
     } last;
     int is_same = window == last.window && time != 0 && time - last.time <= QUICK &&
-                  x - last.x <= NEAR && last.x - x <= NEAR && y - last.y <= NEAR &&
-                  last.y - y <= NEAR;
+                  x - last.x <= near && last.x - x <= near && y - last.y <= near &&
+                  last.y - y <= near;
 
     last.count = is_same ? last.count % 3 + 1 : 1;
     last.window = window;
@@ -835,9 +848,13 @@ static void press_rows(int item, int x, int y, int clicks)
         tti_rows_press(item, x, y, clicks, modifiers_down);
 }
 
-static void press_item(int window, int x, int y, int clicks)
+static void press_item(int window, int x, int y, uint32_t time)
 {
-    int item;
+    /* In a text, two letters are two places. A row is one, and a finger is not exact. */
+    enum { NEAR = 4, NEAR_IN_ROWS = 24 };
+    int item = item_at(window, x, y);
+    int clicks = count_clicks(window, x, y, time,
+                              item >= 0 && tti_rows_are(item) ? NEAR_IN_ROWS : NEAR);
 
     if (tti_menu_title_at(window, x, y) >= 0) {
         tti_menu_open(tti_menu_title_at(window, x, y), 1);
@@ -930,6 +947,7 @@ static int open_context_with_key(int window)
     const tti_window *w = &tti_windows[window];
     int item = w->focus >= 0 && !is_left_out(w->focus) ? w->focus : w->item;
     int context = context_of(window, item);
+    int row = -1;
     tti_rect place;
 
     if (context < 0)
@@ -937,8 +955,10 @@ static int open_context_with_key(int window)
     if (item != w->item)
         reveal(item);
     place = item == w->item ? tti_window_inside(w) : focus_rect(item);
-    if (tti_rows_are(item) && tti_items[item].value >= 0)
-        place = tti_rect_common(tti_rows_rect(&tti_items[item], tti_items[item].value), place);
+    if (tti_rows_are(item))
+        row = tti_rows_point_with_key(item);
+    if (row >= 0)
+        place = tti_rect_common(tti_rows_rect(&tti_items[item], row), place);
     else if (item == w->item)
         place.height = 1;
     tti_menu_open_at(context, place, 0);
@@ -973,7 +993,7 @@ static void item_pointer(int window, int what, int x, int y, uint32_t time)
         pressed.x = x;
         pressed.y = y;
         pressed.time = time;
-        press_item(window, x, y, count_clicks(window, x, y, time));
+        press_item(window, x, y, time);
         return;
     }
     if (what == TTI_RELEASE && was_held_long(window, x, y, time) && open_context(window, x, y))
@@ -1157,13 +1177,36 @@ void tti_key_simplify(int *key, int *modifiers)
         *modifiers &= ~TT_SHIFT;
 }
 
+/* Can the user see it, at least after scrolling? Not on a page that is closed, nor where
+ * the window is too narrow for it. */
+static int is_present(int item)
+{
+    if (is_left_out(item))
+        return 0;
+    for (int page = item; page >= 0; page = tti_items[page].parent) {
+        int pages = tti_items[page].parent;
+        if (tti_items[page].kind == TTI_PAGE &&
+            page != tti_item_page(pages, tti_items[pages].value))
+            return 0;
+    }
+    return 1;
+}
+
+/* A context menu is where the item is that it belongs to. */
+static int owner_of(int item)
+{
+    int menu = tti_items[item].parent;
+
+    return menu >= 0 && tti_items[menu].kind == TTI_CONTEXT ? tti_items[menu].belongs_to : item;
+}
+
 /* The item in this window that has this key, and can be pressed. */
 static int item_for_key(int window, int key, int modifiers)
 {
     for (int i = tti_item_after_open(tti_windows[window].item); i >= 0; i = tti_item_after_open(i))
         for (int k = 0; k < TTI_KEYS_MOST; k++)
             if (tti_items[i].keys[k].key == key && tti_items[i].keys[k].modifiers == modifiers &&
-                !tti_items[i].disabled)
+                !tti_items[i].disabled && is_present(owner_of(i)))
                 return i;
     return -1;
 }
@@ -1259,7 +1302,6 @@ static int holder_key(int window, int key, int modifiers)
     int kind = w->focus >= 0 && w->focus_shown ? tti_items[w->focus].kind : 0;
     int back = key == TT_KEY_PAGE_UP || key == TT_KEY_UP || key == TT_KEY_LEFT;
     int item;
-
 
     /* Also after a click, when the frame is not there yet. */
     if (w->focus >= 0 && tti_rows_are(w->focus) && can_focus(w->focus) &&
@@ -1499,6 +1541,7 @@ void tti_keyboard_left(int window)
     alt_alone = 0;
     modifiers_down = 0;
     again.code = -1;
+    hide_password(window);
     if (key_held.window == window)
         let_key_go();
 }

@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 const char *tti_next_path(const char *list, const char *path)
@@ -71,10 +72,13 @@ static void add(list *to, const char *path)
 static char *read_file(const char *path)
 {
     enum { MOST = 4000000 };
-    int file = open(path, O_RDONLY | O_CLOEXEC | O_NOCTTY);
+    /* Opening something else than a file could wait for ever, or do something. */
+    int file = open(path, O_RDONLY | O_CLOEXEC | O_NOCTTY | O_NONBLOCK);
+    struct stat about;
+    int is_file = file >= 0 && fstat(file, &about) == 0 && S_ISREG(about.st_mode);
     size_t size = 4096;
     size_t used = 0;
-    char *text = file < 0 ? NULL : malloc(size);
+    char *text = is_file ? malloc(size) : NULL;
 
     while (text != NULL) {
         ssize_t count = read(file, text + used, size - used - 1);
@@ -106,7 +110,8 @@ static void add_place(list *places, const char *line, size_t length, const char 
 {
     static const char start[] = "$HOME";
     const char *from = memchr(line, '"', length);
-    const char *to = from == NULL ? NULL : memchr(from + 1, '"', length - (size_t)(from + 1 - line));
+    const char *to = from == NULL ? NULL
+                                  : memchr(from + 1, '"', length - (size_t)(from + 1 - line));
     size_t before = 0;
     char *path;
 
@@ -134,10 +139,11 @@ static void add_place(list *places, const char *line, size_t length, const char 
 
 char *tti_places_in(const char *text, const char *home)
 {
+    enum { LINES_MOST = 1000 }; /* such a file has about ten */
     list places = {NULL, 0, 0};
 
     add(&places, home);
-    while (text != NULL && *text != '\0') {
+    for (int i = 0; i < LINES_MOST && text != NULL && *text != '\0'; i++) {
         const char *end = strchr(text, '\n');
         size_t length = end == NULL ? strlen(text) : (size_t)(end - text);
         add_place(&places, text, length, home);
@@ -146,14 +152,29 @@ char *tti_places_in(const char *text, const char *home)
     return places.bytes;
 }
 
-/* The file with the user's folders, or NULL. */
-static char *read_user_folders(const char *home)
+char *tti_home(void)
+{
+    const char *home = getenv("HOME");
+    size_t length = home == NULL || home[0] != '/' ? 0 : strlen(home);
+    char *copy;
+
+    while (length > 1 && home[length - 1] == '/')
+        length--;
+    copy = malloc(length + 3);
+    if (copy == NULL)
+        return NULL;
+    memcpy(copy, length == 0 ? "/" : home, length == 0 ? 1 : length);
+    length = length == 0 ? 1 : length;
+    copy[length] = copy[length + 1] = '\0';
+    return copy;
+}
+
+char *tti_places_file(const char *home)
 {
     static const char name[] = "/user-dirs.dirs";
     const char *config = getenv("XDG_CONFIG_HOME");
     int is_set = config != NULL && config[0] == '/';
     char *path = malloc(strlen(is_set ? config : home) + sizeof "/.config" + sizeof name);
-    char *text;
 
     if (path == NULL)
         return NULL;
@@ -161,49 +182,62 @@ static char *read_user_folders(const char *home)
     if (!is_set)
         strcat(path, "/.config");
     strcat(path, name);
-    text = read_file(path);
-    free(path);
-    return text;
+    return path;
 }
 
-char *tti_places(const char *mounts, int *shows_hidden)
+/* Is this folder there? If it lies on another disk that may not answer, that is not asked.
+ * Then the user will see. */
+static int may_be_there(const char *path, const char *home, const char *distant)
 {
-    const char *home = getenv("HOME");
-    list places = {NULL, 0, 0};
-    char *text;
-    char *all;
+    struct stat about;
 
-    *shows_hidden = 1;
-    if (home == NULL || home[0] != '/')
-        home = "/";
-    text = read_user_folders(home);
-    all = tti_places_in(text, home);
-    free(text);
-    for (const char *at = NULL; (at = tti_next_path(all, at)) != NULL;) {
-        /* Only what is on the same disk as Home is asked whether it is there. */
-        int is_near = strcmp(tti_mount_of(mounts, at), tti_mount_of(mounts, home)) == 0;
-        if (strcmp(at, home) == 0 || !is_near || access(at, F_OK) == 0)
+    return !tti_is_near(path, home, distant) || stat(path, &about) == 0 || errno != ENOENT;
+}
+
+char *tti_places(const char *home, const char *file, const char *mounts)
+{
+    list places = {NULL, 0, 0};
+    char *text = read_file(file);
+    char *all = tti_places_in(text, home);
+    char *distant = tti_distant_in(mounts);
+
+    for (const char *at = NULL; (at = tti_next_path(all, at)) != NULL;)
+        if (strcmp(at, home) == 0 || may_be_there(at, home, distant))
             add(&places, at);
-    }
+    free(text);
     free(all);
+    free(distant);
     return places.bytes;
 }
 
 /* ---- Mounts ---- */
 
+/* A disk in a network can take minutes to answer, or never do it. The same goes for all
+ * that a program provides, and for what is only mounted when somebody asks for it. */
+static int is_distant(const char *device, const char *path, const char *type)
+{
+    static const char *const types[] = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "ceph",
+                                        "afs", "glusterfs", "davfs", "fuse", "autofs"};
+
+    (void)path;
+    for (size_t i = 0; i < sizeof types / sizeof *types; i++)
+        if (strcmp(type, types[i]) == 0)
+            return 1;
+    /* Others can be recognised by their device, such as host:/folder or //host/folder. In
+     * the names of ZFS, a colon means nothing. */
+    return strncmp(type, "fuse.", 5) == 0 || strncmp(type, "fusefs", 6) == 0 ||
+           strncmp(device, "//", 2) == 0 ||
+           (device[0] != '/' && strchr(device, ':') != NULL && strcmp(type, "zfs") != 0);
+}
+
 /* Is something with this path, on this device and with this kind of file system, a place
  * where the user keeps files? */
 static int is_for_files(const char *device, const char *path, const char *type)
 {
-    static const char *const networks[] = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "ceph",
-                                           "afs", "glusterfs", "davfs", "fuse.sshfs"};
     static const char *const systems[] = {"/run", "/boot", "/efi", "/snap", "/proc", "/sys",
                                           "/dev", "/var", "/usr", "/etc", "/tmp", "/nix",
                                           "/compat"};
-    int is_network = 0;
 
-    for (size_t i = 0; i < sizeof networks / sizeof *networks; i++)
-        is_network |= strcmp(type, networks[i]) == 0;
     if (strcmp(path, "/") == 0)
         return 1;
     if (tti_path_is_in(path, "/run/media")) /* where desktops put a USB stick */
@@ -212,7 +246,8 @@ static int is_for_files(const char *device, const char *path, const char *type)
         if (tti_path_is_in(path, systems[i]))
             return 0;
     /* The disks of ZFS are called pool/name, and not after a device. */
-    return is_network || device[0] == '/' || strcmp(type, "zfs") == 0;
+    return device[0] == '/' || strcmp(type, "zfs") == 0 ||
+           (is_distant(device, path, type) && strcmp(type, "autofs") != 0);
 }
 
 /* Blanks and the like are written as \040. */
@@ -243,7 +278,10 @@ static char *cut_word(char **text)
     return word;
 }
 
-char *tti_mounts_in(const char *text)
+/* The paths of those for which the question is answered with yes. */
+static char *choose_mounts(const char *text, int (*is_meant)(const char *device,
+                                                             const char *path,
+                                                             const char *type))
 {
     list mounts = {NULL, 0, 0};
     char *copy = malloc(strlen(text) + 1);
@@ -261,7 +299,7 @@ char *tti_mounts_in(const char *text)
         device = cut_word(&line);
         path = cut_word(&line);
         unescape(path);
-        if (path[0] == '/' && is_for_files(device, path, cut_word(&line)))
+        if (path[0] == '/' && is_meant(device, path, cut_word(&line)))
             add(&mounts, path);
         line = next;
     }
@@ -269,18 +307,115 @@ char *tti_mounts_in(const char *text)
     return mounts.bytes;
 }
 
-#ifdef TWOTONE_HAS_GETMNTINFO
-/* In places_bsd.c: with what BSD needs for this, POSIX would be hidden here. */
-char *tti_mounts_text(void);
-#else
-static char *tti_mounts_text(void) { return read_file("/proc/self/mounts"); }
-#endif
+char *tti_mounts_in(const char *text) { return choose_mounts(text, is_for_files); }
+char *tti_distant_in(const char *text) { return choose_mounts(text, is_distant); }
 
-char *tti_mounts(void)
+/* ---- Where a path leads ---- */
+
+/* What the link says, or NULL if this is none. */
+static char *link_target(const char *path)
 {
-    char *text = tti_mounts_text();
-    char *mounts = text == NULL ? NULL : tti_mounts_in(text);
+    size_t size = 128;
+    char *target = malloc(size);
 
-    free(text);
-    return mounts;
+    while (target != NULL) {
+        ssize_t length = readlink(path, target, size);
+        char *larger;
+        if (length < 0)
+            break;
+        if ((size_t)length < size) {
+            target[length] = '\0';
+            return target;
+        }
+        size *= 2;
+        larger = realloc(target, size);
+        if (larger == NULL)
+            break;
+        target = larger;
+    }
+    free(target);
+    return NULL;
 }
+
+static int is_near_step(const char *path, const char *from, const char *distant)
+{
+    for (const char *at = NULL; (at = tti_next_path(distant, at)) != NULL;)
+        if (tti_path_is_in(path, at) && !tti_path_is_in(from, at))
+            return 0;
+    return 1;
+}
+
+/* The first bytes of the way, then the target of a link, and then the rest. */
+static char *with_link(const char *way, size_t before, const char *target, const char *rest)
+{
+    char *longer = malloc(before + strlen(target) + strlen(rest) + 2);
+
+    if (longer == NULL)
+        return NULL;
+    memcpy(longer, way, before);
+    longer[before] = '/';
+    strcpy(longer + before + 1, target);
+    strcat(longer, rest);
+    return longer;
+}
+
+/* Is this step "." or ".."? Then it is taken out, and with ".." the one before it, too. */
+static int take_dots(char *way, size_t *known, size_t start, size_t end)
+{
+    size_t length = end - start;
+
+    if (length > 2 || strspn(way + start, ".") < length)
+        return 0;
+    while (length == 2 && *known > 0 && way[--*known] != '/')
+        ;
+    memmove(way + *known, way + end, strlen(way + end) + 1);
+    return 1;
+}
+
+/* The way is cut into steps. Each one is only looked at when it is known to be near. */
+int tti_is_near(const char *path, const char *from, const char *distant)
+{
+    enum { LINKS_MOST = 40 }; /* the system gives up, too */
+    char *way = strdup(path);
+    size_t known = 0; /* so much of it is near, and no link */
+    int links = 0;
+    int is_near = way != NULL;
+
+    while (is_near) {
+        size_t slashes = strspn(way + known, "/");
+        size_t start = known + (slashes > 0);
+        size_t end;
+        char after;
+        char *target;
+        if (slashes > 1) /* the mounts are compared with this, so it has to be tidy */
+            memmove(way + start, way + known + slashes, strlen(way + known + slashes) + 1);
+        end = start + strcspn(way + start, "/");
+        after = way[end];
+        if (end == start)
+            break;
+        if (take_dots(way, &known, start, end))
+            continue;
+        way[end] = '\0';
+        is_near = is_near_step(way, from, distant);
+        target = is_near ? link_target(way) : NULL;
+        way[end] = after;
+        known = target == NULL ? end : target[0] == '/' ? 0 : known;
+        if (target != NULL) {
+            char *longer = with_link(way, known, target, way + end);
+            links++; /* round and round: that leads nowhere */
+            free(way);
+            free(target);
+            way = longer;
+            is_near = way != NULL && links <= LINKS_MOST;
+        }
+    }
+    free(way);
+    return is_near;
+}
+
+#ifdef TWOTONE_HAS_GETMNTINFO
+/* tti_mounts_text() is in places_bsd.c: with what BSD needs for it, POSIX would be hidden
+ * here. */
+#else
+char *tti_mounts_text(void) { return read_file("/proc/self/mounts"); }
+#endif

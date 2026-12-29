@@ -140,7 +140,8 @@ int tt_remove(int handle, int entry)
 
     if (item < 0)
         return item;
-    tti_input_disabled(item); /* what is held may be another one now */
+    if (!tti_rows_are(item)) /* of those, only the scroll bar can be held */
+        tti_input_disabled(item); /* what is held may be another one now */
     tti_rows_remove(item, entry);
     entries_changed(item);
     return 0;
@@ -174,8 +175,9 @@ int tt_set_entry_heading(int handle, int entry, int heading)
         return item;
     if (tti_items[item].kind != TTI_LIST)
         return TT_ERROR_HANDLE;
+    if (heading || tti_items[item].entries->table[entry].heading)
+        tti_items[item].entries->table[entry].disabled = heading != 0;
     tti_items[item].entries->table[entry].heading = heading != 0;
-    tti_items[item].entries->table[entry].disabled = heading != 0;
     tti_input_changed(item);
     return 0;
 }
@@ -272,6 +274,8 @@ int tt_set_column(int handle, int column, const char *heading, int flags)
     free(entries->headings[column].heading);
     entries->headings[column].heading = copy;
     entries->headings[column].flags = flags;
+    if (entries->at_heading == column && sort == 0)
+        entries->at_heading = -1;
     if (entries->sorted == column)
         tti_entries_sort(entries, sort == 0 ? -1 : column, entries->descending);
     entries_changed(item);

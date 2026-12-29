@@ -1,5 +1,6 @@
 #include "chooser.h"
 #include "entries.h"
+#include "event.h"
 #include "field.h"
 #include "folder.h"
 #include "item.h"
@@ -15,12 +16,13 @@
 enum { NAME, SIZE, CHANGED, COLUMNS };
 /* Why we are looking at a path, and what a message of ours was about. */
 enum { TO_GO_THERE, TO_CHOOSE_IT };
-enum { SAID, REPLACE_IT };
+enum { SAID, REPLACE_IT, WAITING };
 
 typedef struct {
     int name; /* where it begins in names */
     int is_folder;
     int64_t size, changed;
+    int is_elsewhere; /* a link to a slow disk. It can be a folder or a file */
 } entry;
 
 struct tti_chooser {
@@ -34,6 +36,10 @@ struct tti_chooser {
     char *wanted; /* the name of the row to choose when the folder has been read, or NULL */
     char *chosen; /* what we are looking at, and in the end the answer */
     char *filters;
+    /* What we have put into the two fields, as the user sees it. As long as that stands
+     * there, the real one is meant, and not what can be read of it. */
+    char *folder_seen;
+    char *offered, *offered_seen;
 
     entry *entries;
     int count, room;
@@ -43,12 +49,15 @@ struct tti_chooser {
     int row_count;
     int is_read;  /* the rows are those of the folder, and not a message */
 
-    int list, look, mounted; /* descriptors, or -1 */
+    int list, look, mounted, placed; /* descriptors, or -1 */
     int look_means;
+    int look_for_folder; /* the path ended with '/' */
     char bytes[32768];       /* what has come from the list, not yet understood */
     int bytes_used;
 
-    char *user_places, *mounts;
+    char *user_places, *own_places, *mounts; /* what the rows at the left show */
+    char *places_read; /* the next ones, not complete yet */
+    int places_used;
 };
 
 /* These stay while the program runs. */
@@ -117,12 +126,28 @@ static char *text_of(int item)
     return text;
 }
 
+/* What cannot be seen is a '?'. Otherwise two files could look the same. */
+static void make_visible(char *text)
+{
+    char *to = text;
+
+    tti_text_repair(text);
+    while (*text != '\0') {
+        const unsigned char *at = (const unsigned char *)text;
+        int is_control = at[0] == 0xC2 && at[1] < 0xA0;
+        int is_mark = at[0] == 0xEF && at[1] == 0xBB && at[2] == 0xBF;
+        *to++ = is_control || is_mark ? '?' : *text;
+        text += is_mark ? 3 : is_control ? 2 : 1;
+    }
+    *to = '\0';
+}
+
 static char *shown(const char *name)
 {
     char *copy = tti_text_copy(name);
 
     if (copy != NULL)
-        tti_text_repair(copy);
+        make_visible(copy);
     return copy;
 }
 
@@ -135,14 +160,32 @@ static int set_shown(int item, const char *name)
     return result;
 }
 
-/* Is this what the user sees of that name? */
-static int is_shown_as(const char *name, const char *text)
+/* Takes the other one. */
+static void replace(char **text, char *other)
 {
-    char *copy = shown(name);
-    int is_same = copy != NULL && strcmp(copy, text) == 0;
+    free(*text);
+    *text = other;
+}
 
-    free(copy);
-    return is_same;
+/* Puts a name into the field. */
+static void offer_name(tti_chooser *chooser, const char *name)
+{
+    if (chooser->name == 0)
+        return;
+    set_shown(chooser->name, name);
+    replace(&chooser->offered, tti_text_copy(name));
+    replace(&chooser->offered_seen, text_of(chooser->name));
+}
+
+static int is_same(const char *text, const char *other)
+{
+    return text != NULL && other != NULL && strcmp(text, other) == 0;
+}
+
+/* To the nearest one. A size can be anything, also the largest number there is. */
+static int64_t in_units(int64_t size, int64_t unit)
+{
+    return size / unit + (size % unit >= unit - size % unit);
 }
 
 /* 12 KB, or 1,1 MB: at least two digits, so that sizes can be compared. */
@@ -156,15 +199,15 @@ static void write_size(int64_t size, char *text)
     text[0] = '\0';
     if (size < 0)
         return;
-    while (which < 6 && (size + unit / 2) / unit >= 1000) {
+    while (which < 6 && in_units(size, unit) >= 1000) {
         unit *= 1000;
         which++;
     }
-    tenths = unit == 1 ? 100 : (size + unit / 20) / (unit / 10);
+    tenths = unit == 1 ? 100 : in_units(size, unit / 10);
     if (tenths < 100)
         tti_number_write((int)tenths, 1, text);
     else
-        tti_number_write((int)((size + unit / 2) / unit), 0, text);
+        tti_number_write((int)in_units(size, unit), 0, text);
     strcat(text, units[which]);
 }
 
@@ -186,7 +229,8 @@ static void write_date(int64_t seconds, char *text, size_t size)
     struct tm yesterday;
 
     text[0] = '\0';
-    if (when != seconds || localtime_r(&when, &day) == NULL || localtime_r(&now, &today) == NULL)
+    if (seconds == TTI_NO_DATE || when != seconds || localtime_r(&when, &day) == NULL ||
+        localtime_r(&now, &today) == NULL)
         return;
     yesterday = today;
     yesterday.tm_mday--;
@@ -199,7 +243,8 @@ static void write_date(int64_t seconds, char *text, size_t size)
     else if (day.tm_year == today.tm_year)
         snprintf(text, size, "%d %s", day.tm_mday, months[day.tm_mon]);
     else
-        snprintf(text, size, "%d %s %d", day.tm_mday, months[day.tm_mon], day.tm_year + 1900);
+        snprintf(text, size, "%d %s %lld", day.tm_mday, months[day.tm_mon],
+                 (long long)day.tm_year + 1900);
 }
 
 /* ---- Filters ---- */
@@ -270,7 +315,7 @@ static int is_wanted(const tti_chooser *chooser, const entry *entry)
     tt_value(chooser->hidden, &is_seen);
     if (name[0] == '.' && !is_seen)
         return 0;
-    if (entry->is_folder)
+    if (entry->is_folder || entry->is_elsewhere)
         return 1;
     if (chooser->what == TT_FILE_FOLDER)
         return 0;
@@ -346,7 +391,7 @@ static int add_row(tti_chooser *chooser, int number)
 
     if (text == NULL)
         return TT_ERROR_MEMORY;
-    tti_text_repair(text);
+    make_visible(text);
     row = tt_add(chooser->table, text);
     free(text);
     if (row < 0)
@@ -395,6 +440,11 @@ static void fill_table(tti_chooser *chooser)
         tt_set_value(chooser->table, choice);
 }
 
+static void set_wanted(tti_chooser *chooser, const char *name)
+{
+    replace(&chooser->wanted, name == NULL ? NULL : tti_text_copy(name));
+}
+
 /* The entry that is chosen in the table, or NULL. */
 static const entry *chosen_entry(const tti_chooser *chooser)
 {
@@ -406,14 +456,26 @@ static const entry *chosen_entry(const tti_chooser *chooser)
                : NULL;
 }
 
+/* The filter, or whether hidden files are shown. The chosen row stays if it can. */
+static void filter_changed(tti_chooser *chooser)
+{
+    const entry *entry = chosen_entry(chooser);
+
+    if (!chooser->is_read)
+        return;
+    set_wanted(chooser, entry == NULL ? NULL : chooser->names + entry->name);
+    fill_table(chooser);
+    set_wanted(chooser, NULL);
+}
+
 /* ---- Reading a folder ---- */
 
 static void stop_reading(int *descriptor)
 {
     if (*descriptor < 0)
         return;
-    tt_unwatch(*descriptor);
-    close(*descriptor);
+    tti_unwatch(*descriptor);
+    tti_folder_stop(*descriptor);
     *descriptor = -1;
 }
 
@@ -426,7 +488,7 @@ static int start_reading(int *descriptor, int opened)
     if (opened < 0)
         return opened;
     *descriptor = opened;
-    error = tt_watch(opened);
+    error = tti_watch(opened);
     if (error < 0)
         stop_reading(descriptor);
     return error < 0 ? error : 0;
@@ -440,19 +502,10 @@ static void show_unreadable(tti_chooser *chooser, const char *why)
     free(text);
 }
 
-static int set_wanted(tti_chooser *chooser, const char *name)
-{
-    char *copy = name == NULL ? NULL : tti_text_copy(name);
-
-    free(chooser->wanted);
-    chooser->wanted = copy;
-    return copy != NULL;
-}
-
 /* Which row of the list at the left has this path? */
 static const char *path_of_row(const tti_chooser *chooser, int row)
 {
-    const char *const lists[] = {chooser->user_places, own_places, chooser->mounts};
+    const char *const lists[] = {chooser->user_places, chooser->own_places, chooser->mounts};
     int at = 0;
 
     for (int i = 0; i < 3; i++) {
@@ -470,8 +523,10 @@ static void show_where(tti_chooser *chooser)
     int row = -1;
     const char *path;
 
+    if (chooser->folder == NULL)
+        return;
     tt_value(chooser->places, &row);
-    path = row < 0 ? NULL : path_of_row(chooser, row);
+    path = path_of_row(chooser, row);
     if (path != NULL && strcmp(path, chooser->folder) == 0)
         return; /* a mount can be a place as well: the one that was pressed stays */
     for (row = tt_count(chooser->places) - 1; row >= 0; row--) {
@@ -500,6 +555,7 @@ static void open_folder(tti_chooser *chooser, char *path)
     if (text != NULL)
         set_shown(chooser->path, text);
     free(text);
+    replace(&chooser->folder_seen, text_of(chooser->path));
     tt_set_enabled(chooser->up, strcmp(path, "/") != 0);
     show_where(chooser);
     show_remark(chooser, "Reading\xE2\x80\xA6");
@@ -530,7 +586,8 @@ static int keep_entry(tti_chooser *chooser, const tti_found *found, const char *
     memcpy(chooser->names + chooser->names_used, name, (size_t)found->length);
     chooser->names[chooser->names_used + found->length] = '\0';
     chooser->entries[chooser->count++] =
-        (entry){chooser->names_used, found->kind == TTI_IS_FOLDER, found->size, found->changed};
+        (entry){chooser->names_used, found->kind == TTI_IS_FOLDER, found->size, found->changed,
+                found->kind == TTI_IS_ELSEWHERE};
     chooser->names_used += found->length + 1;
     return 1;
 }
@@ -587,14 +644,14 @@ static void read_list(tti_chooser *chooser)
 
 /* ---- Places and mounts ---- */
 
-static int add_place(tti_chooser *chooser, const char *path, const char *name)
+/* Each place has to have its row, so a text that failed is an empty one. */
+static void add_place(tti_chooser *chooser, const char *name)
 {
     char *text = shown(name);
-    int row = text == NULL ? TT_ERROR_MEMORY : tt_add(chooser->places, text);
 
-    (void)path;
+    if (text == NULL || tt_add(chooser->places, text) < 0)
+        tt_add(chooser->places, "");
     free(text);
-    return row;
 }
 
 static void add_heading(tti_chooser *chooser, const char *text)
@@ -603,7 +660,7 @@ static void add_heading(tti_chooser *chooser, const char *text)
 }
 
 /* The rows have to be those of path_of_row(). */
-static void show_places(tti_chooser *chooser)
+static void fill_places(tti_chooser *chooser)
 {
     enum { SHORT = 14 };
     const char *path = NULL;
@@ -611,13 +668,63 @@ static void show_places(tti_chooser *chooser)
     tt_clear(chooser->places);
     add_heading(chooser, "Places");
     while ((path = tti_next_path(chooser->user_places, path)) != NULL)
-        add_place(chooser, path, path == chooser->user_places ? "Home" : last_part(path));
-    while ((path = tti_next_path(own_places, path)) != NULL)
-        add_place(chooser, path, last_part(path));
+        add_place(chooser, path == chooser->user_places ? "Home" : last_part(path));
+    while ((path = tti_next_path(chooser->own_places, path)) != NULL)
+        add_place(chooser, last_part(path));
     if (tti_next_path(chooser->mounts, NULL) != NULL)
         add_heading(chooser, "Mounted");
     while ((path = tti_next_path(chooser->mounts, path)) != NULL)
-        add_place(chooser, path, strlen(path) <= SHORT ? path : last_part(path));
+        add_place(chooser, strlen(path) <= SHORT ? path : last_part(path));
+}
+
+/* Takes the new lists. Who is looking around there stays at the same place: disks come and
+ * go without the user, too. */
+static void show_places(tti_chooser *chooser, char *user_places, char *mounts)
+{
+    tti_item *list = &tti_items[tti_item_find(chooser->places)];
+    const char *path = path_of_row(chooser, list->cursor);
+    char *before = path == NULL ? NULL : tti_text_copy(path);
+    int offset = list->offset;
+    int is_first = list->entries->count == 0;
+
+    if (user_places != chooser->user_places)
+        replace(&chooser->user_places, user_places);
+    if (mounts != chooser->mounts)
+        replace(&chooser->mounts, mounts);
+    fill_places(chooser);
+    show_where(chooser);
+    for (int row = tt_count(chooser->places) - 1; row >= 0 && before != NULL; row--)
+        if (is_same(path_of_row(chooser, row), before))
+            list->cursor = row;
+    if (!is_first) {
+        list->offset = offset;
+        list->entries->wanted = -1;
+    }
+    free(before);
+}
+
+/* The thread has found out which folders of the user there are. */
+static void read_places(tti_chooser *chooser)
+{
+    enum { PART = 4096 };
+    char *larger = realloc(chooser->places_read, (size_t)chooser->places_used + PART);
+    ssize_t count = 0;
+
+    if (larger != NULL) {
+        chooser->places_read = larger;
+        count = read(chooser->placed, larger + chooser->places_used, PART);
+        if (count < 0 && (errno == EINTR || errno == EAGAIN))
+            return;
+        chooser->places_used += count > 0 ? (int)count : 0;
+        if (count > 0)
+            return;
+    }
+    stop_reading(&chooser->placed);
+    /* The last byte is the end of the list. */
+    if (larger == NULL || chooser->places_used < 2 || larger[chooser->places_used - 1] != '\0')
+        return;
+    chooser->places_read = NULL;
+    show_places(chooser, larger, chooser->mounts);
 }
 
 static void say(tti_chooser *chooser, int means, const char *before, const char *name,
@@ -625,13 +732,12 @@ static void say(tti_chooser *chooser, int means, const char *before, const char 
 {
     char *visible = shown(name);
     char *text = visible == NULL ? NULL : joined(before, visible, after);
-    int is_question = means == REPLACE_IT;
+    const char *button = means == REPLACE_IT ? "Replace" : means == WAITING ? "Cancel" : "OK";
 
     /* Without memory for the text there will be none for the window. */
     if (text != NULL)
-        chooser->message = tt_ask(chooser->dialog, "Message", text,
-                                  is_question ? "Replace" : "OK", is_question ? "Cancel" : NULL,
-                                  NULL);
+        chooser->message = tt_ask(chooser->dialog, "Message", text, button,
+                                  means == REPLACE_IT ? "Cancel" : NULL, NULL);
     chooser->message_means = means;
     free(text);
     free(visible);
@@ -644,19 +750,25 @@ static void go_home(tti_chooser *chooser)
     open_folder(chooser, tti_text_copy(home == NULL ? "/" : home));
 }
 
+static char *mounts_now(void)
+{
+    char *text = tti_mounts_text();
+    char *mounts = text == NULL ? NULL : tti_mounts_in(text);
+
+    free(text);
+    return mounts;
+}
+
 /* Something was mounted or removed, perhaps. */
 static void look_at_mounts(tti_chooser *chooser)
 {
-    char *now = tti_mounts();
+    char *now = mounts_now();
     const char *mount = tti_mount_of(chooser->mounts, chooser->folder);
     char *gone = now == NULL || !tti_has_path(chooser->mounts, mount) || tti_has_path(now, mount)
                      ? NULL
                      : tti_text_copy(mount);
 
-    free(chooser->mounts);
-    chooser->mounts = now;
-    show_places(chooser);
-    show_where(chooser);
+    show_places(chooser, chooser->user_places, now);
     if (gone == NULL)
         return;
     stop_reading(&chooser->look);
@@ -686,19 +798,25 @@ void tti_chooser_focused(tti_chooser *chooser)
 
 /* ---- Choosing ---- */
 
-/* Asks what is there, without waiting. Takes the path. */
+/* Asks what is there. The answer is for looked(). Takes the path. */
 static void look_at(tti_chooser *chooser, char *path, int means)
 {
+    enum { SOON_MS = 100 }; /* nobody notices that */
     int error;
 
     if (path == NULL)
         return;
-    free(chooser->chosen);
-    chooser->chosen = path;
+    /* First tidied: "link/.." is not the same for the system, and what we have looked at
+     * has to be what we go to. */
+    chooser->look_for_folder = path[0] != '\0' && path[strlen(path) - 1] == '/';
+    tidy_path(path);
+    replace(&chooser->chosen, path);
     chooser->look_means = means;
     error = start_reading(&chooser->look, tti_folder_look(path));
     if (error != 0)
         say(chooser, SAID, "", tt_error_text(error), ".");
+    else if (!tti_can_read_soon(chooser->look, SOON_MS))
+        say(chooser, WAITING, "\"", last_part(path), "\" has not answered yet.");
 }
 
 /* What the user typed: a whole path, one that begins at Home, or a name in this folder. */
@@ -716,24 +834,39 @@ static char *path_from(const tti_chooser *chooser, const char *typed)
 static void take_path(tti_chooser *chooser)
 {
     char *typed = text_of(chooser->path);
-    char *here = in_folder(chooser->folder, "");
 
-    if (typed != NULL && here != NULL)
-        look_at(chooser, is_shown_as(here, typed) ? tti_text_copy(chooser->folder)
-                                                  : path_from(chooser, typed),
+    if (typed != NULL)
+        look_at(chooser, is_same(typed, chooser->folder_seen) ? tti_text_copy(chooser->folder)
+                                                              : path_from(chooser, typed),
                 TO_GO_THERE);
     free(typed);
-    free(here);
 }
 
+/* Something in the table that is no file, as far as we know. */
 static void open_entry(tti_chooser *chooser, const entry *entry)
 {
+    char *path = in_folder(chooser->folder, chooser->names + entry->name);
+
+    if (entry->is_elsewhere) {
+        look_at(chooser, path, chooser->what == TT_FILE_OPEN ? TO_CHOOSE_IT : TO_GO_THERE);
+        return;
+    }
     set_wanted(chooser, NULL);
-    open_folder(chooser, in_folder(chooser->folder, chooser->names + entry->name));
+    open_folder(chooser, path);
+}
+
+/* Has the user typed another folder, and not gone there yet? */
+static int is_going_elsewhere(const tti_chooser *chooser)
+{
+    char *typed = text_of(chooser->path);
+    int result = typed != NULL && !is_same(typed, chooser->folder_seen);
+
+    free(typed);
+    return result;
 }
 
 /* The button at the lower right. */
-static void confirm(tti_chooser *chooser)
+static void take_chosen(tti_chooser *chooser)
 {
     const entry *entry = chosen_entry(chooser);
     char *typed = chooser->name == 0 ? NULL : text_of(chooser->name);
@@ -744,25 +877,36 @@ static void confirm(tti_chooser *chooser)
                                       : in_folder(chooser->folder, name),
                 TO_CHOOSE_IT);
     else if (typed != NULL && typed[0] != '\0')
-        look_at(chooser, name != NULL && is_shown_as(name, typed)
-                             ? in_folder(chooser->folder, name)
+        look_at(chooser, chooser->offered != NULL && is_same(typed, chooser->offered_seen)
+                             ? in_folder(chooser->folder, chooser->offered)
                              : path_from(chooser, typed),
                 TO_CHOOSE_IT);
-    else if (entry != NULL && entry->is_folder)
+    else if (entry != NULL && (entry->is_folder || entry->is_elsewhere))
         open_entry(chooser, entry);
     else
         tt_set_focus(chooser->name);
     free(typed);
 }
 
+/* The button, or Enter in the line for the name. */
+static void confirm(tti_chooser *chooser)
+{
+    if (is_going_elsewhere(chooser))
+        take_path(chooser); /* first show what is there */
+    else
+        take_chosen(chooser);
+}
+
+/* The next question begins in the same folder. */
 static int choose(tti_chooser *chooser)
 {
-    char *folder = tti_text_copy(chooser->folder);
+    char *folder = tti_text_copy(chooser->chosen);
+    char *slash = folder == NULL ? NULL : strrchr(folder, '/');
 
-    if (folder != NULL) {
-        free(last_folder);
-        last_folder = folder;
-    }
+    if (slash != NULL && chooser->what != TT_FILE_FOLDER)
+        slash[slash == folder] = '\0';
+    if (folder != NULL)
+        replace(&last_folder, folder);
     return TTI_CHOSEN_ONE;
 }
 
@@ -774,12 +918,26 @@ static void go_to_file(tti_chooser *chooser)
 
     if (path == NULL)
         return;
-    tidy_path(path);
     slash = strrchr(path, '/');
     set_wanted(chooser, slash + 1);
-    set_shown(chooser->name, slash + 1);
+    offer_name(chooser, slash + 1);
     slash[slash == path] = '\0';
     open_folder(chooser, path);
+}
+
+/* There is no file, and that is said. For saving, only the folder has to be there. */
+static void say_nothing_there(tti_chooser *chooser, int kind)
+{
+    char *path = tti_text_copy(chooser->chosen);
+    char *slash = path == NULL ? NULL : strrchr(path, '/');
+    int is_folder_meant = chooser->what == TT_FILE_SAVE && chooser->look_means == TO_CHOOSE_IT;
+
+    if (slash == NULL)
+        return;
+    if (is_folder_meant && kind == TTI_IS_NOWHERE && !chooser->look_for_folder)
+        slash[slash == path] = '\0';
+    say(chooser, SAID, is_folder_meant ? "There is no folder \"" : "There is no \"", path, "\".");
+    free(path);
 }
 
 /* We know now what is at the path. */
@@ -792,6 +950,10 @@ static int looked(tti_chooser *chooser)
     if (count < 0 && (errno == EINTR || errno == EAGAIN))
         return TTI_NOT_YET;
     stop_reading(&chooser->look);
+    if (chooser->message != 0) { /* that we are waiting */
+        tt_close(chooser->message);
+        chooser->message = 0;
+    }
     if (count != (ssize_t)sizeof found)
         return TTI_NOT_YET;
     if (found.kind == TTI_IS_UNREADABLE) {
@@ -803,11 +965,12 @@ static int looked(tti_chooser *chooser)
             tt_set_text(chooser->name, "");
         set_wanted(chooser, NULL);
         open_folder(chooser, tti_text_copy(path));
-    } else if (found.kind == TTI_IS_NOTHING) {
-        if (chooser->what == TT_FILE_SAVE && chooser->look_means == TO_CHOOSE_IT)
-            return choose(chooser);
-        say(chooser, SAID, "There is no \"", path, "\".");
-    } else if (chooser->what == TT_FILE_FOLDER) {
+    } else if (found.kind == TTI_IS_NOTHING && chooser->what == TT_FILE_SAVE &&
+               chooser->look_means == TO_CHOOSE_IT && !chooser->look_for_folder) {
+        return choose(chooser);
+    } else if (found.kind != TTI_IS_FILE) {
+        say_nothing_there(chooser, found.kind);
+    } else if (chooser->what == TT_FILE_FOLDER || chooser->look_for_folder) {
         say(chooser, SAID, "\"", last_part(path), "\" is not a folder.");
     } else if (chooser->look_means == TO_GO_THERE) {
         go_to_file(chooser);
@@ -840,8 +1003,8 @@ static void row_changed(tti_chooser *chooser)
 
     if (entry == NULL || chooser->name == 0)
         return;
-    if (!entry->is_folder)
-        set_shown(chooser->name, chooser->names + entry->name);
+    if (!entry->is_folder && !entry->is_elsewhere)
+        offer_name(chooser, chooser->names + entry->name);
     else if (chooser->what == TT_FILE_OPEN) /* a name to save as stays */
         tt_set_text(chooser->name, "");
 }
@@ -858,11 +1021,8 @@ static void changed(tti_chooser *chooser, int item)
             open_folder(chooser, tti_text_copy(path));
     } else if (item == chooser->table) {
         row_changed(chooser);
-    } else if ((item == chooser->filter || item == chooser->hidden) && chooser->is_read) {
-        const entry *entry = chosen_entry(chooser);
-        set_wanted(chooser, entry == NULL ? NULL : chooser->names + entry->name);
-        fill_table(chooser);
-        set_wanted(chooser, NULL);
+    } else if (item == chooser->filter || item == chooser->hidden) {
+        filter_changed(chooser);
     }
 }
 
@@ -872,11 +1032,12 @@ static void activated(tti_chooser *chooser, int item)
 
     if (item == chooser->path) {
         take_path(chooser);
-    } else if (item == chooser->table && entry != NULL && entry->is_folder) {
+    } else if (item == chooser->table && entry != NULL &&
+               (entry->is_folder || entry->is_elsewhere)) {
         open_entry(chooser, entry);
     } else if (item == chooser->table && entry != NULL) {
         row_changed(chooser);
-        confirm(chooser);
+        take_chosen(chooser);
     } else if (item == chooser->name) {
         confirm(chooser);
     }
@@ -891,11 +1052,15 @@ int tti_chooser_event(tti_chooser *chooser, const tt_event *event)
             return looked(chooser);
         if (event->fd == chooser->list)
             read_list(chooser);
+        else if (event->fd == chooser->placed)
+            read_places(chooser);
         else
             read_mounted(chooser);
         return TTI_NOT_YET;
     case TT_EVENT_ANSWER:
         chooser->message = 0;
+        if (chooser->message_means == WAITING)
+            stop_reading(&chooser->look);
         return chooser->message_means == REPLACE_IT && event->value == 1 ? choose(chooser)
                                                                          : TTI_NOT_YET;
     case TT_EVENT_SORT: sort_table(chooser); return TTI_NOT_YET;
@@ -918,7 +1083,8 @@ int tti_chooser_event(tti_chooser *chooser, const tt_event *event)
 
 int tti_chooser_reads(const tti_chooser *chooser, int fd)
 {
-    return fd >= 0 && (fd == chooser->list || fd == chooser->look || fd == chooser->mounted);
+    return fd >= 0 && (fd == chooser->list || fd == chooser->look || fd == chooser->mounted ||
+                       fd == chooser->placed);
 }
 
 int tti_chooser_dialog(const tti_chooser *chooser) { return chooser->dialog; }
@@ -1018,10 +1184,51 @@ static char *folder_of(tti_chooser *chooser, const char *start)
     return folder;
 }
 
+/* Of a list of paths, or of one path. NULL if it is NULL. */
+static char *copy_list(const char *list)
+{
+    size_t length = 1;
+    char *copy;
+
+    for (const char *path = NULL; (path = tti_next_path(list, path)) != NULL;)
+        length += strlen(path) + 1;
+    copy = list == NULL ? NULL : malloc(length);
+    if (copy != NULL)
+        memcpy(copy, list, length);
+    return copy;
+}
+
+/* The list at the left. */
+static int find_places(tti_chooser *chooser)
+{
+    enum { PATIENCE = 100 }; /* milliseconds */
+    char *home = tti_home();
+    char *file = home == NULL ? NULL : tti_places_file(home);
+    char *own = copy_list(own_places);
+    char *user_places = copy_list(home);
+    int error = user_places == NULL ? TT_ERROR_MEMORY : 0;
+    char *text;
+
+    /* First this, so that nothing is missed. If the system does not tell, we look each time
+     * when the window gets the keyboard. */
+    start_reading(&chooser->mounted, tti_folder_watch_mounts());
+    text = tti_mounts_text();
+    chooser->own_places = own;
+    if (file != NULL)
+        start_reading(&chooser->placed, tti_folder_places(home, file, text == NULL ? "" : text));
+    show_places(chooser, user_places, text == NULL ? NULL : tti_mounts_in(text));
+    free(text);
+    free(file);
+    free(home);
+    /* Mostly they are there at once, and then nothing has to move in the open window. */
+    while (chooser->placed >= 0 && tti_can_read_soon(chooser->placed, PATIENCE))
+        read_places(chooser);
+    return error;
+}
+
 static int make(tti_chooser *chooser, int window, const char *title, const char *start)
 {
     enum { WIDTH = 860, HEIGHT = 540 };
-    int shows_hidden;
     char *folder;
     int error;
 
@@ -1035,16 +1242,15 @@ static int make(tti_chooser *chooser, int window, const char *title, const char 
         error = make_buttons(chooser);
     if (error < 0)
         return error;
-    chooser->mounts = tti_mounts();
-    chooser->user_places = tti_places(chooser->mounts, &shows_hidden);
-    tt_set_value(chooser->hidden, shows_hidden);
-    show_places(chooser);
-    start_reading(&chooser->mounted, tti_folder_watch_mounts()); /* or on each focus */
+    tt_set_value(chooser->hidden, 1);
+    error = find_places(chooser);
+    if (error < 0)
+        return error;
     folder = folder_of(chooser, start);
     if (folder == NULL)
         return TT_ERROR_MEMORY;
-    if (chooser->name != 0 && chooser->wanted != NULL)
-        set_shown(chooser->name, chooser->wanted);
+    if (chooser->wanted != NULL)
+        offer_name(chooser, chooser->wanted);
     open_folder(chooser, folder);
     tt_set_size(chooser->dialog, WIDTH, HEIGHT);
     tt_set_focus(chooser->what == TT_FILE_SAVE ? chooser->name : chooser->table);
@@ -1064,7 +1270,7 @@ int tti_chooser_open(tti_chooser **result, int window, int what, const char *tit
     if (chooser == NULL)
         return TT_ERROR_MEMORY;
     chooser->what = what;
-    chooser->list = chooser->look = chooser->mounted = -1;
+    chooser->list = chooser->look = chooser->mounted = chooser->placed = -1;
     chooser->filters = tti_text_copy(filters == NULL ? "" : filters);
     error = chooser->filters == NULL ? TT_ERROR_MEMORY : make(chooser, window, title, start);
     if (error >= 0) {
@@ -1082,7 +1288,11 @@ void tti_chooser_free(tti_chooser *chooser)
     stop_reading(&chooser->list);
     stop_reading(&chooser->look);
     stop_reading(&chooser->mounted);
+    stop_reading(&chooser->placed);
     free(chooser->folder);
+    free(chooser->folder_seen);
+    free(chooser->offered);
+    free(chooser->offered_seen);
     free(chooser->wanted);
     free(chooser->chosen);
     free(chooser->filters);
@@ -1090,6 +1300,8 @@ void tti_chooser_free(tti_chooser *chooser)
     free(chooser->names);
     free(chooser->rows);
     free(chooser->user_places);
+    free(chooser->own_places);
+    free(chooser->places_read);
     free(chooser->mounts);
     free(chooser);
 }

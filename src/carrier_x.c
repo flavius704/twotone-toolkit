@@ -667,6 +667,8 @@ static long read_answer(void)
         } else {
             left = 0;
         }
+        if (bytes != NULL && format == 8)
+            tti_editor_wipe((char *)bytes, (int)count); /* it may be a password */
         if (bytes != NULL)
             XFree(bytes);
         if (!wanted)

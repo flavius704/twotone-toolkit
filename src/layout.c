@@ -345,7 +345,8 @@ static int need_leaf(const tti_item *item, int axis)
         if (axis == DOWN)
             return TTI_FIELD_HEIGHT;
         return greater(TTI_DROPDOWN_WIDTH_LEAST,
-                       limited(item->entries->headings[0].widest + TTI_FIELD_END + 2 * TTI_FIELD_PADDING +
+                       limited(item->entries->headings[0].widest + TTI_FIELD_END +
+                               2 * TTI_FIELD_PADDING +
                                2 * TTI_BORDER));
     case TTI_SLIDER: return axis == DOWN ? TTI_FIELD_HEIGHT : TTI_SLIDER_WIDTH;
     case TTI_PROGRESS: return axis == DOWN ? TTI_PROGRESS_HEIGHT : TTI_SLIDER_WIDTH;

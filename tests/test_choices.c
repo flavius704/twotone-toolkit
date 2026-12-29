@@ -188,6 +188,15 @@ static void check_options(void)
         CHECK(tt_set_entry_enabled(options, i, 0) == 0);
     key(window, TT_KEY_UP, 0);
     CHECK(has_frame(button)); /* nothing left to choose */
+    /* The one that is held goes away. The next one has come to its place. */
+    for (int i = 0; i < 6; i++)
+        CHECK(tt_set_entry_enabled(options, i, 1) == 0);
+    rect = tti_layout_option(item_of(options), 0);
+    changed();
+    pointer(place, TTI_PRESS, rect.x + 3, rect.y + 3);
+    CHECK(tt_remove(options, 0) == 0);
+    pointer(place, TTI_RELEASE, rect.x + 3, rect.y + 3);
+    CHECK(value_of(options) == 4 && changed() == 0);
     CHECK(tt_clear(options) == 0);
     settle();
     CHECK(value_of(options) == -1);

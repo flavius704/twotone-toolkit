@@ -41,6 +41,7 @@ typedef struct tti_entries {
     int multiple; /* several can be chosen: see selected. Otherwise it is the value */
     int anchor;   /* where Shift counts from, or -1 */
     int wanted;   /* scroll to this one as soon as it is known where it is, or -1 */
+    int at_heading; /* the column whose heading the keys mean now, or -1: the rows */
 } tti_entries;
 
 enum { TTI_ENTRIES_MOST = 1000000 };

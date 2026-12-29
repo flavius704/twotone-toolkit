@@ -390,7 +390,8 @@ static void pointer_button(void *data, struct wl_pointer *which, uint32_t serial
 
     (void)data;
     (void)which;
-    if (pointer_window < 0 || (button != BUTTON_LEFT && button != BUTTON_MIDDLE && button != BUTTON_RIGHT))
+    if (pointer_window < 0 || (button != BUTTON_LEFT && button != BUTTON_MIDDLE &&
+                               button != BUTTON_RIGHT))
         return;
     if (pressed)
         note_press(serial);
@@ -731,8 +732,10 @@ static void keyboard_key(void *data, struct wl_keyboard *which, uint32_t serial,
     if (is_down) {
         stop_repeating(); /* a dead key ends it, too */
         xkb_state_key_get_utf8(key_state, code + 8, text, sizeof text);
-        if (!compose(&keysym, text, sizeof text))
+        if (!compose(&keysym, text, sizeof text)) {
+            tti_editor_wipe(text, sizeof text);
             return;
+        }
     }
     modifiers = modifiers_now();
     key = keysym == XKB_KEY_Alt_L ? TTI_KEY_ALT : tti_key_from_keysym(keysym);
@@ -742,16 +745,15 @@ static void keyboard_key(void *data, struct wl_keyboard *which, uint32_t serial,
                       key, modifiers, text, time);
     if (!is_down && (int)(code & 0xFFFF) == repeat.code)
         stop_repeating();
-    if (!is_down)
-        return;
-    if (!repeats || repeat.rate <= 0 || !xkb_keymap_key_repeats(keymap, code + 8))
-        return;
-    repeat.code = (int)(code & 0xFFFF);
-    repeat.key = key;
-    repeat.modifiers = modifiers;
-    memcpy(repeat.text, text, sizeof text);
-    repeat.next = milliseconds() + repeat.delay;
-    keep_pulse();
+    if (is_down && repeats && repeat.rate > 0 && xkb_keymap_key_repeats(keymap, code + 8)) {
+        repeat.code = (int)(code & 0xFFFF);
+        repeat.key = key;
+        repeat.modifiers = modifiers;
+        memcpy(repeat.text, text, sizeof text);
+        repeat.next = milliseconds() + repeat.delay;
+        keep_pulse();
+    }
+    tti_editor_wipe(text, sizeof text); /* it may be from a password */
 }
 
 static void repeat_key(void)
@@ -937,7 +939,8 @@ static void take_offer(int which, const void *offer)
     const wayland_offer *new = &described[which];
 
     forget_offer(&current[which]);
-    if (offer != NULL && (offer == (const void *)new->data || offer == (const void *)new->selected)) {
+    if (offer != NULL &&
+        (offer == (const void *)new->data || offer == (const void *)new->selected)) {
         current[which] = *new;
         memset(&described[which], 0, sizeof described[which]);
     }
@@ -1072,23 +1075,26 @@ static void start_send(int which, int fd)
     keep_pulse();
 }
 
+static char answer_bytes[65536];
+
 static void close_answer(void)
 {
-    if (answer.is_open)
+    if (answer.is_open) {
         close(answer.fd);
+        tti_editor_wipe(answer_bytes, sizeof answer_bytes); /* it may be a password */
+    }
     answer.is_open = 0;
 }
 
 static void continue_answer(void)
 {
-    static char bytes[65536];
     enum { AT_ONCE = 64 }; /* parts; the windows have to stay alive as well */
 
     for (int i = 0; answer.is_open && i < AT_ONCE; i++) {
-        ssize_t count = read(answer.fd, bytes, sizeof bytes);
+        ssize_t count = read(answer.fd, answer_bytes, sizeof answer_bytes);
         if (count > 0) {
             answer.until = milliseconds() + PATIENCE;
-            if (tti_clipboard_part(bytes, (int)count))
+            if (tti_clipboard_part(answer_bytes, (int)count))
                 continue;
             count = 0; /* no more is wanted */
         }
@@ -1098,7 +1104,6 @@ static void continue_answer(void)
             return;
         close_answer();
         tti_clipboard_end(count == 0);
-        tti_editor_wipe(bytes, sizeof bytes); /* it may be a password */
     }
 }
 
@@ -1125,7 +1130,8 @@ static void data_source_target(void *data, struct wl_data_source *source, const 
     (void)type;
 }
 
-static void data_source_send(void *data, struct wl_data_source *source, const char *type, int32_t fd)
+static void data_source_send(void *data, struct wl_data_source *source, const char *type,
+                             int32_t fd)
 {
     (void)data;
     (void)type;

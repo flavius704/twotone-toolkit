@@ -7,10 +7,12 @@
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
-enum { WATCHED_MOST = 64, SERVER = 0, WAKE = 1, FIRST_WATCHED = 2 };
+enum { WATCHED_MOST = 64, OURS_MOST = 64, SERVER = 0, WAKE = 1, FIRST_WATCHED = 2 };
+enum { WOKEN, RUNG }; /* the bytes that wake us */
 
 /* The oldest event is queue[0]. The queue is short: tt_wait() reads new events
  * only when it is empty. */
@@ -23,16 +25,21 @@ static int queue_failed;
 static int happened_known;
 static uint32_t happened;
 
-static int watched[WATCHED_MOST];
+/* Those of the program, and our own ones, which it never sees. */
+static struct {
+    int fd, is_ours;
+} watched[WATCHED_MOST + OURS_MOST];
 static int watched_count;
+static int ours_count;
 
-/* tt_wake() writes a byte to this pipe. That is allowed in a signal handler
- * and from other threads, and it makes poll() return. */
+/* tt_wake() writes a byte to this pair of sockets. That is allowed in a signal handler
+ * and from other threads, and it makes poll() return. Unlike a pipe, it cannot end the
+ * program when a thread of ours is still there after tt_quit(). */
 static int wake_pipe[2] = {-1, -1};
 
 static int open_wake_pipe(void)
 {
-    if (pipe(wake_pipe) != 0) {
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, wake_pipe) != 0) {
         wake_pipe[0] = wake_pipe[1] = -1;
         return TT_ERROR_SYSTEM;
     }
@@ -64,7 +71,7 @@ void tti_events_stop(void)
     free(queue);
     queue = NULL;
     queue_length = queue_room = queue_failed = 0;
-    watched_count = 0;
+    watched_count = ours_count = 0;
 }
 
 static uint32_t milliseconds(void)
@@ -181,10 +188,11 @@ static void add_simple(int type, int fd)
 static void empty_wake_pipe(void)
 {
     char bytes[64];
+    ssize_t count;
     int woken = 0;
 
-    while (read(wake_pipe[0], bytes, sizeof bytes) > 0)
-        woken = 1;
+    while ((count = read(wake_pipe[0], bytes, sizeof bytes)) > 0)
+        woken |= memchr(bytes, WOKEN, (size_t)count) != NULL;
     if (woken)
         add_simple(TT_EVENT_WAKE, 0);
 }
@@ -198,8 +206,22 @@ static int time_left(const struct timespec *start, int timeout_ms)
     clock_gettime(CLOCK_MONOTONIC, &now);
     if (now.tv_sec - start->tv_sec > timeout_ms / 1000 + 1)
         return 0;
-    passed = (int64_t)(now.tv_sec - start->tv_sec) * 1000 + (now.tv_nsec - start->tv_nsec) / 1000000;
+    passed = (int64_t)(now.tv_sec - start->tv_sec) * 1000 +
+             (now.tv_nsec - start->tv_nsec) / 1000000;
     return passed >= timeout_ms ? 0 : (int)(timeout_ms - passed);
+}
+
+int tti_can_read_soon(int fd, int timeout_ms)
+{
+    struct pollfd waiting = {fd, POLLIN, 0};
+    struct timespec start;
+    int ready;
+
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    do
+        ready = poll(&waiting, 1, time_left(&start, timeout_ms));
+    while (ready < 0 && errno == EINTR); /* a signal does not end the time */
+    return ready > 0;
 }
 
 /* Sleeps until something can be read. 1, or 0 when the time is over. */
@@ -207,7 +229,7 @@ static int sleep_until_readable(int timeout_ms)
 {
     int patience = tti_server->patience == NULL ? -1 : tti_server->patience();
     int is_shorter = patience >= 0 && (timeout_ms < 0 || patience < timeout_ms);
-    struct pollfd waiting[FIRST_WATCHED + WATCHED_MOST];
+    struct pollfd waiting[FIRST_WATCHED + WATCHED_MOST + OURS_MOST];
     int count = FIRST_WATCHED + watched_count;
     int ready;
 
@@ -216,7 +238,7 @@ static int sleep_until_readable(int timeout_ms)
         waiting[i].revents = 0;
         waiting[i].fd = i == SERVER ? tti_server->descriptor()
                         : i == WAKE ? wake_pipe[0]
-                                    : watched[i - FIRST_WATCHED];
+                                    : watched[i - FIRST_WATCHED].fd;
     }
     ready = poll(waiting, (nfds_t)count, is_shorter ? patience : timeout_ms);
     if (ready < 0)
@@ -228,7 +250,7 @@ static int sleep_until_readable(int timeout_ms)
             continue;
         /* A closed descriptor would be reported for ever. */
         if (waiting[i].revents & POLLNVAL)
-            tt_unwatch(waiting[i].fd);
+            tti_unwatch(waiting[i].fd);
         add_simple(TT_EVENT_DESCRIPTOR, waiting[i].fd);
     }
     return ready > 0 || is_shorter;
@@ -280,58 +302,112 @@ int tt_wake(void)
 
     if (wake_pipe[1] < 0)
         return TT_ERROR_NOT_STARTED;
-    while (write(wake_pipe[1], "", 1) < 0) {
-        if (errno == EAGAIN)
-            break;
-        if (errno != EINTR) {
+    while (send(wake_pipe[1], &(char){WOKEN}, 1, MSG_NOSIGNAL) < 0) {
+        char old[64];
+        if (errno != EAGAIN && errno != EINTR) {
             result = TT_ERROR_SYSTEM;
             break;
         }
+        /* Full, perhaps only of rings. This byte will do instead of some of the old ones:
+         * after either kind, tt_wait() looks everywhere. */
+        if (errno == EAGAIN)
+            recv(wake_pipe[0], old, sizeof old, 0); /* or somebody else empties it */
     }
     errno = before;
     return result;
 }
 
+int tti_bell(void) { return fcntl(wake_pipe[1], F_DUPFD_CLOEXEC, 0); }
+
+void tti_ring(int bell)
+{
+    /* If there is no room, enough is waiting there already. */
+    while (send(bell, &(char){RUNG}, 1, MSG_NOSIGNAL) < 0 && errno == EINTR)
+        ;
+}
+
+static int place_of(int fd)
+{
+    for (int i = 0; i < watched_count; i++)
+        if (watched[i].fd == fd)
+            return i;
+    return -1;
+}
+
+int tti_watch(int fd)
+{
+    if (ours_count == OURS_MOST)
+        return TT_ERROR_FULL;
+    /* The program may have closed this one, and never said so. */
+    tti_unwatch(fd);
+    watched[watched_count].fd = fd;
+    watched[watched_count++].is_ours = 1;
+    ours_count++;
+    return 0;
+}
+
+void tti_unwatch(int fd)
+{
+    int place = place_of(fd);
+
+    if (place < 0)
+        return;
+    ours_count -= watched[place].is_ours;
+    watched[place] = watched[--watched_count];
+    forget_descriptor(fd);
+}
+
 int tt_watch(int fd)
 {
+    int place;
+
     if (tti_server == NULL)
         return TT_ERROR_NOT_STARTED;
     if (fd < 0 || fcntl(fd, F_GETFD) == -1)
         return TT_ERROR_VALUE;
-    for (int i = 0; i < watched_count; i++)
-        if (watched[i] == fd)
-            return 0;
-    if (watched_count == WATCHED_MOST)
+    place = place_of(fd);
+    if (place >= 0)
+        return watched[place].is_ours ? TT_ERROR_VALUE : 0;
+    if (watched_count - ours_count == WATCHED_MOST)
         return TT_ERROR_FULL;
-    watched[watched_count++] = fd;
+    watched[watched_count].fd = fd;
+    watched[watched_count++].is_ours = 0;
     return 0;
 }
 
 int tt_unwatch(int fd)
 {
+    int place;
+
     if (tti_server == NULL)
         return TT_ERROR_NOT_STARTED;
-    for (int i = 0; i < watched_count; i++) {
-        if (watched[i] == fd) {
-            watched[i] = watched[--watched_count];
-            forget_descriptor(fd);
-            return 0;
-        }
-    }
-    return TT_ERROR_VALUE;
+    place = place_of(fd);
+    if (place < 0 || watched[place].is_ours)
+        return TT_ERROR_VALUE;
+    tti_unwatch(fd);
+    return 0;
 }
 
+/* Ours are left out. Whoever writes to them rings, too, so the list never changes behind
+ * the back of a program with a loop of its own. */
 int tt_descriptors(int *descriptors, int most)
 {
-    int count = FIRST_WATCHED + watched_count;
+    int count = FIRST_WATCHED;
 
     if (tti_server == NULL)
         return TT_ERROR_NOT_STARTED;
     if (most < 0 || (descriptors == NULL && most > 0))
         return TT_ERROR_VALUE;
-    for (int i = 0; i < count && i < most; i++)
-        descriptors[i] = i == SERVER ? tti_server->descriptor()
-                         : i == WAKE ? wake_pipe[0]
-                                     : watched[i - FIRST_WATCHED];
+    if (most > SERVER)
+        descriptors[SERVER] = tti_server->descriptor();
+    if (most > WAKE)
+        descriptors[WAKE] = wake_pipe[0];
+    for (int i = 0; i < watched_count; i++) {
+        if (watched[i].is_ours)
+            continue;
+        if (count < most)
+            descriptors[count] = watched[i].fd;
+        count++;
+    }
     return count;
 }

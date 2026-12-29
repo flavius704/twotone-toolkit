@@ -620,7 +620,7 @@ static void check_eye(void)
     CHECK(tt_set_focus(secret) == 0);
     settle();
     type("horse");
-    for (int how = 0; how < 6; how++) {
+    for (int how = 0; how < 8; how++) {
         CHECK(!it->field->revealed && tt_set_focus(secret) == 0);
         tti_pointer(place_of(window), TTI_PRESS, it->rect.x + it->rect.width - 20,
                     it->rect.y + 20, 0);
@@ -640,6 +640,8 @@ static void check_eye(void)
         case 2: point(TTI_PRESS, plain); point(TTI_RELEASE, plain); break;
         case 3: CHECK(tt_set_enabled(secret, 0) == 0 && tt_set_enabled(secret, 1) == 0); break;
         case 4: CHECK(tt_set_read_only(secret, 1) == 0 && tt_set_read_only(secret, 0) == 0); break;
+        case 5: tti_keyboard_left(place_of(window)); break; /* others may look now */
+        case 6: tt_close(tt_ask(window, "Question", "Sure?", "Yes", NULL, NULL)); break;
         default: CHECK(tt_set_text(secret, "") == 0); break;
         }
         settle();

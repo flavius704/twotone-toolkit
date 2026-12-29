@@ -22,4 +22,14 @@ int tti_event_age(uint32_t now, uint32_t server_time);
 /* Forgets the events of a window that is closed. */
 void tti_events_forget(int window_handle);
 
+/* Descriptors of our own. An event comes for them as after tt_watch(), but the program is
+ * never told to wait for them. So whoever writes to the other end has to ring, too. */
+int tti_watch(int fd); /* 0, or an error */
+void tti_unwatch(int fd);
+/* For a thread of ours: something to ring with, which it closes itself, or -1. */
+int tti_bell(void);
+void tti_ring(int bell);
+/* Waits for this descriptor alone. Only for a time that nobody notices. */
+int tti_can_read_soon(int fd, int timeout_ms);
+
 #endif

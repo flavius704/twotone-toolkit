@@ -10,7 +10,8 @@
 
 /* The least size of what is inside a window, with the menu bar. The height is the
  * one for this width: labels need more lines in a narrow window, and optional items may
- * be there only in a wide one. A comfortable size does not make labels as narrow as they can be. 0, or an error. */
+ * be there only in a wide one. A comfortable size does not make labels as narrow as they
+ * can be. 0, or an error. */
 int tti_layout_need(int window_item, int inside_width, int comfortable, int *width, int *height);
 /* Gives every item its rectangle. Call tti_layout_need() first. 0, or an error. */
 int tti_layout_place(int window_item, tti_rect inside);

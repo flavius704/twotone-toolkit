@@ -176,6 +176,99 @@ static void check_context(void)
     CHECK(tt_selected(list, 0) == 0 && tt_selected(list, 1) == 1);
 }
 
+static void check_careful_menu(void)
+{
+    int list = tt_list(window);
+    int remove = tt_menu_item(tt_context_menu(list), "Remove");
+    tti_rect row;
+
+    for (int i = 0; i < 500; i++)
+        tt_add(list, "Row");
+    tt_set_careful(list, 1);
+    tt_set_value(list, 1);
+    settle();
+    /* The user points at the row that is meant, so it is chosen. */
+    row = tti_rows_rect(it(list), 4);
+    last(0);
+    tti_right(place_of(window), row.x + 20, row.y + 5, 0);
+    CHECK(tti_menu_window() >= 0 && value(list) == 4 && last(TT_EVENT_CHANGE) == list);
+    settle();
+    choose(remove);
+    CHECK(pressed() == remove && tti_menu_window() < 0);
+    CHECK(tt_set_focus(list) == 0);
+    key(window, TT_KEY_DOWN, 0);
+    key(window, TT_KEY_DOWN, 0);
+    CHECK(value(list) == 4);
+    key(window, TT_KEY_MENU, 0);
+    CHECK(tti_menu_window() >= 0 && value(list) == 6);
+    tti_menu_close();
+    /* That row can be far away. It is shown first, and the menu at it. */
+    tti_input_scroll_to(tti_item_find(list), 5000);
+    settle();
+    key(window, TT_KEY_MENU, 0);
+    settle();
+    row = tti_rows_rect(it(list), 6);
+    CHECK(tti_menu_window() >= 0 && row.y >= it(list)->rect.y);
+    CHECK(tti_windows[tti_menu_window()].placed_y == row.y + row.height);
+    tti_menu_close();
+
+    /* Several rows, and careful: the arrows choose nothing, Enter only this one, Space one
+     * more, and with Shift all between. */
+    tt_set_multiple(list, 1);
+    tt_set_value(list, 1);
+    key(window, TT_KEY_DOWN, 0);
+    CHECK(value(list) == 1 && tt_selected(list, 2) == 0);
+    key(window, ' ', 0);
+    CHECK(tt_selected(list, 1) == 1 && tt_selected(list, 2) == 1);
+    key(window, TT_KEY_DOWN, 0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(tt_selected(list, 1) == 0 && tt_selected(list, 2) == 0 && tt_selected(list, 3) == 1);
+    key(window, TT_KEY_DOWN, TT_SHIFT);
+    CHECK(tt_selected(list, 3) == 1 && tt_selected(list, 4) == 1);
+    /* Also one of those that are chosen already. The next Enter opens it. */
+    last(0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(tt_selected(list, 3) == 0 && tt_selected(list, 4) == 1 && value(list) == 4);
+    CHECK(last(TT_EVENT_ACTIVATE) == 0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(last(TT_EVENT_ACTIVATE) == list && value(list) == 4);
+}
+
+/* The keys of a menu that belongs to something nobody can see now. */
+static void check_unreachable(void)
+{
+    int pages = tt_pages(window);
+    int one = tt_page(pages, "One");
+    int two = tt_page(pages, "Two");
+    int list = tt_list(two);
+    int remove = tt_menu_item(tt_context_menu(list), "Remove");
+    int grid = tt_grid(one, 2);
+    int side = tt_panel(grid, "Side");
+    int button = tt_button(side, "Button");
+    int rest = tt_button(grid, "Rest");
+
+    tt_set_key(remove, TT_KEY_DELETE, 0);
+    tt_set_key(button, 'h', 0);
+    settle();
+    last(0);
+    key(window, TT_KEY_DELETE, 0);
+    CHECK(pressed() == 0);
+    key(window, 'h', 0);
+    CHECK(pressed() == button);
+    tt_set_size(side, 300, 0);
+    tt_set_size(rest, 300, 0);
+    tt_set_optional(side, 1);
+    settle();
+    tti_window_resized(place_of(window), 400, 300, 1);
+    settle();
+    CHECK(tti_windows[place_of(window)].is_narrow);
+    key(window, 'h', 0);
+    CHECK(pressed() == 0);
+    tt_set_value(pages, 1);
+    key(window, TT_KEY_DELETE, 0);
+    CHECK(pressed() == remove);
+}
+
 static void check_help(void)
 {
     int panel = tt_panel(window, "Panel");
@@ -350,6 +443,8 @@ int main(void)
     CHECK(tt_init(TT_API_1) == 0);
     with_window(check_ticks);
     with_window(check_context);
+    with_window(check_careful_menu);
+    with_window(check_unreachable);
     with_window(check_help);
     with_window(check_careful);
     with_window(check_optional);

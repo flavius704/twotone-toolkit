@@ -626,7 +626,8 @@ int tt_set_value(int handle, int value)
     if (tti_items[item].kind == TTI_NUMBER)
         return tti_items[item].value == value ? 0 : tti_field_set_number(item, value);
     if (tti_rows_are(item)) {
-        tti_rows_choose(item, value);
+        if (!tti_rows_is_chosen(&tti_items[item], value))
+            tti_rows_choose(item, value);
         return 0;
     }
     if (tti_items[item].kind == TTI_PROGRESS && value < 0)

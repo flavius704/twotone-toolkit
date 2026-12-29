@@ -169,7 +169,7 @@ static void job_panel(int parent)
     row = tt_grid(all, 4);
     tt_set_enabled(tt_button(row, "Resume"), 0);
     tt_button(row, "Pause");
-    tt_button(row, "Pause and lift");
+    tt_button(row, "Pause & lift");
     mill.stop = tt_button(row, "Stop");
     tt_set_stop(mill.stop, 1);
     row = extra_row(all, 1, 4);

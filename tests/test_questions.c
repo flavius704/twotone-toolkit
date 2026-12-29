@@ -1,5 +1,8 @@
 /* Questions: their answers, and the file chooser with a small tree of folders. */
+#define _XOPEN_SOURCE 700 /* for realpath() */
+#include "event.h"
 #include "field.h"
+#include "folder.h"
 #include "menu.h"
 #include "places.h"
 #include "redraw.h"
@@ -7,8 +10,12 @@
 #include "user.h"
 
 #include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int window;
@@ -157,7 +164,7 @@ static void check_lines(void)
 
 static const char *in_root(const char *name)
 {
-    static char paths[4][400];
+    static char paths[4][500];
     static int last;
 
     last = (last + 1) % 4;
@@ -351,6 +358,350 @@ static void check_names(void)
     CHECK(tt_ask_file(0, TT_FILE_OPEN, "Open", NULL, NULL) == TT_ERROR_HANDLE);
 }
 
+static int is_list(const char *list, const char *const *paths, int count)
+{
+    const char *at = NULL;
+
+    for (int i = 0; i < count; i++)
+        if ((at = tti_next_path(list, at)) == NULL || strcmp(at, paths[i]) != 0) {
+            fprintf(stderr, "%s and not %s\n", at == NULL ? "nothing" : at, paths[i]);
+            return 0;
+        }
+    return count == 0 ? tti_next_path(list, NULL) == NULL : tti_next_path(list, at) == NULL;
+}
+
+/* Two names that look the same in part, or have something that cannot be seen. */
+static void check_strange_names(void)
+{
+    static const char *const names[] = {"a.nc", "a\xEF\xBB\xBF.nc", "b\xC2\x85.nc", "c\n.nc"};
+    static const char *const seen[] = {"a.nc", "a?.nc", "b?.nc", "c?.nc"};
+    int question;
+
+    CHECK(mkdir(in_root("strange"), 0700) == 0);
+    for (int i = 0; i < 4; i++) {
+        char path[60];
+        snprintf(path, sizeof path, "strange/%s", names[i]);
+        make_file(path, 0);
+    }
+    for (int i = 0; i < 4; i++) {
+        char path[60];
+        question = tt_ask_file(window, TT_FILE_OPEN, "Open", in_root("strange/"), NULL);
+        CHECK(shows(question, "a.nc|a?.nc|b?.nc|c?.nc"));
+        press_row(question, seen[i], i % 2 + 1);
+        if (i % 2 == 0)
+            click(part(question, TTI_BUTTON, 2));
+        snprintf(path, sizeof path, "strange/%s", names[i]);
+        CHECK(is_answered() && is_path(in_root(path)));
+        settle();
+    }
+    for (int i = 0; i < 4; i++) {
+        char path[60];
+        snprintf(path, sizeof path, "strange/%s", names[i]);
+        unlink(in_root(path));
+    }
+    CHECK(rmdir(in_root("strange")) == 0);
+}
+
+/* Links: what is looked at is what will be opened. */
+static void check_links(void)
+{
+    int question;
+    char text[60];
+
+    CHECK(symlink(in_root("archive/old"), in_root("link")) == 0);
+    CHECK(symlink("nowhere", in_root("dangling")) == 0);
+    question = tt_ask_file(window, TT_FILE_OPEN, "Open", in_root(""), NULL);
+    wait_for_rows(question);
+    /* Without a date, it does not say 1970. */
+    CHECK(tt_cell(table_of(question), row_of(question, "dangling"), 2, text, 60) == 0);
+    tt_set_text(part(question, TTI_FIELD, 0), in_root("link/../Kitchen"));
+    tt_set_focus(part(question, TTI_FIELD, 0));
+    key(question, TT_KEY_ENTER, 0);
+    wait_for_rows(question);
+    CHECK(message_of(question) == 0 && has(part(question, TTI_FIELD, 0), in_root("Kitchen/")));
+    tt_close(question);
+    settle();
+    unlink(in_root("link"));
+    unlink(in_root("dangling"));
+}
+
+/* Where nothing can be saved, that is said. */
+static void check_nowhere(void)
+{
+    static const char *const typed[] = {"nodir/x.nc", "new.nc/", "edge.nc/foo", "edge.nc/"};
+    char text[300];
+
+    for (int i = 0; i < 4; i++) {
+        int question = tt_ask_file(window, TT_FILE_SAVE, "Save", in_root(""), NULL);
+        int name;
+        wait_for_rows(question);
+        name = part(question, TTI_FIELD, 1);
+        tt_set_text(name, typed[i]);
+        tt_set_focus(name);
+        key(question, TT_KEY_ENTER, 0);
+        CHECK(!is_answered() && message_of(question) > 0);
+        tt_text(part(message_of(question), TTI_LABEL, 0), text, sizeof text);
+        CHECK(strstr(text, i < 3 ? "There is no folder" : "is not a folder") != NULL);
+        /* The program's own keys work above it, too, and name the question that it knows. */
+        while (tt_wait(&event, 0) > 0)
+            ;
+        key(message_of(question), TT_KEY_F1 + 11, 0);
+        CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_KEY && event.window == question);
+        tt_close(question);
+        settle();
+    }
+}
+
+/* The line for the folder says something else than what is shown: first it goes there. */
+static void check_line_for_folder(void)
+{
+    static const int kinds[] = {TT_FILE_SAVE, TT_FILE_FOLDER, TT_FILE_OPEN};
+    static const char *const answers[] = {"archive/part.nc", "archive", "archive/part.nc"};
+
+    for (int i = 0; i < 3; i++) {
+        int question = tt_ask_file(window, kinds[i], "Ask", in_root("Kitchen/part.nc"), NULL);
+        wait_for_rows(question);
+        if (kinds[i] == TT_FILE_OPEN)
+            make_file("archive/part.nc", 0);
+        tt_set_text(part(question, TTI_FIELD, 0), in_root("archive"));
+        click(part(question, TTI_BUTTON, 2));
+        CHECK(!is_answered() && message_of(question) == 0);
+        CHECK(has(part(question, TTI_FIELD, 0), in_root("archive/")));
+        if (kinds[i] == TT_FILE_OPEN)
+            press_row(question, "part.nc", 1);
+        click(part(question, TTI_BUTTON, 2));
+        CHECK(is_answered() && is_path(in_root(answers[i])));
+        settle();
+    }
+    unlink(in_root("archive/part.nc"));
+}
+
+/* A row that is pressed twice is clear, whatever the line for the folder says. */
+static void check_row_and_line(void)
+{
+    int question = tt_ask_file(window, TT_FILE_OPEN, "Open", in_root("Kitchen/"), NULL);
+
+    make_file("Kitchen/clear.nc", 0);
+    tt_close(question);
+    settle();
+    question = tt_ask_file(window, TT_FILE_OPEN, "Open", in_root("Kitchen/"), NULL);
+    wait_for_rows(question);
+    tt_set_text(part(question, TTI_FIELD, 0), in_root("arch"));
+    press_row(question, "clear.nc", 2);
+    CHECK(is_answered() && is_path(in_root("Kitchen/clear.nc")));
+    settle();
+    unlink(in_root("Kitchen/clear.nc"));
+}
+
+/* However often the threads ring, the program's own wake-up comes through. */
+static void check_wake(void)
+{
+    int bell = tti_bell();
+    int woken = 0;
+
+    settle();
+    for (int i = 0; i < 100000; i++)
+        tti_ring(bell);
+    CHECK(tt_wake() == 0);
+    while (tt_wait(&event, 0) > 0)
+        woken += event.type == TT_EVENT_WAKE;
+    CHECK(woken == 1);
+    for (int i = 0; i < 1000; i++)
+        tti_ring(bell);
+    CHECK(tt_wait(&event, 0) == 0); /* and this is not one */
+    close(bell);
+}
+
+/* The next question begins where the last answer was, however the user went there. */
+static void check_last_folder(void)
+{
+    int question = tt_ask_file(window, TT_FILE_OPEN, "Open", in_root("Kitchen/"), NULL);
+
+    make_file("archive/f.nc", 1);
+    wait_for_rows(question);
+    tt_set_text(part(question, TTI_FIELD, 1), in_root("archive/f.nc"));
+    tt_set_focus(part(question, TTI_FIELD, 1));
+    key(question, TT_KEY_ENTER, 0);
+    CHECK(is_answered() && is_path(in_root("archive/f.nc")));
+    settle();
+    question = tt_ask_file(window, TT_FILE_OPEN, "Open", NULL, NULL);
+    CHECK(has(part(question, TTI_FIELD, 0), in_root("archive/")));
+    tt_close(question);
+    settle();
+    unlink(in_root("archive/f.nc"));
+}
+
+/* So many names that the thread has to wait until somebody has read the first ones. */
+enum { MANY = 1500 };
+
+static void make_many(void)
+{
+    char name[250];
+
+    CHECK(mkdir(in_root("many"), 0700) == 0);
+    for (int i = 0; i < MANY; i++) {
+        snprintf(name, sizeof name, "many/%0200d", i);
+        make_file(name, 0);
+    }
+}
+
+static void remove_many(void)
+{
+    char name[250];
+
+    for (int i = 0; i < MANY; i++) {
+        snprintf(name, sizeof name, "many/%0200d", i);
+        unlink(in_root(name));
+    }
+    CHECK(rmdir(in_root("many")) == 0);
+}
+
+/* The program's list of descriptors stays the same: it may have given them to the system
+ * once, for good. */
+static void check_other_loop(void)
+{
+    int before[4];
+    int after[4];
+    int question;
+
+    CHECK(tt_descriptors(before, 4) == 2);
+    question = tt_ask_file(window, TT_FILE_OPEN, "Open", in_root("many/"), NULL);
+    for (int i = 0; i < 1000 && tt_count(table_of(question)) != MANY; i++) {
+        struct pollfd both[2] = {{before[0], POLLIN, 0}, {before[1], POLLIN, 0}};
+        while (tt_wait(&event, 0) > 0)
+            CHECK(event.type != TT_EVENT_WAKE); /* this was not the program */
+        CHECK(tt_descriptors(after, 4) == 2 && after[0] == before[0] && after[1] == before[1]);
+        if (tt_count(table_of(question)) != MANY && poll(both, 2, 3000) == 0)
+            break;
+    }
+    CHECK(tt_count(table_of(question)) == MANY);
+    tt_close(question);
+    settle();
+}
+
+/* The thread that reads a folder is in the middle of it when the program calls fork(). The
+ * end of the list has to come although the new process has the thread's end open. */
+static void check_fork(void)
+{
+    char bytes[4096];
+    int ours[2];
+    int list;
+    int is_ended = 0;
+    pid_t child;
+
+    settle();
+    CHECK(tt_descriptors(ours, 2) == 2);
+    list = tti_folder_list(in_root("many"));
+    CHECK(list >= 0);
+    poll(NULL, 0, 200); /* it waits now: nobody has read what it has sent */
+    /* And it has rung already, not only at its end. Otherwise both would wait for ever. */
+    CHECK(poll(&(struct pollfd){ours[1], POLLIN, 0}, 1, 0) == 1);
+    child = fork();
+    if (child == 0) {
+        sleep(20);
+        _exit(0);
+    }
+    while (!is_ended && poll(&(struct pollfd){list, POLLIN, 0}, 1, 3000) == 1)
+        is_ended = read(list, bytes, sizeof bytes) == 0;
+    CHECK(is_ended);
+    tti_folder_stop(list);
+    kill(child, SIGKILL);
+    waitpid(child, NULL, 0);
+}
+
+/* Where a path leads is found out step by step, and never by asking a distant disk. */
+static void check_near(void)
+{
+    static const struct {
+        const char *link, *target, *path;
+        int is_near;
+    } ways[] = {
+        {"one", "archive", "one/old", 1},
+        {"one", "Kitchen", "one", 0},
+        {"one", "Kitchen", "one/more", 0},
+        {"one", "./archive/../archive/.././Kitchen/x", "one", 0},
+        {"one", "archive/../edge.nc", "one", 1},
+        {"one", "Kitchen/../edge.nc", "one", 0}, /* the system would ask there, too */
+        {"one", "archive//..//Kitchen//", "one", 0},
+        {"one", "one", "one", 0}, /* round and round */
+        {"one", "", "Kitchens", 1},
+        {"one", "", "archive/../../../../../../../..", 1},
+    };
+    char mounts[300];
+    char target[400];
+    char *distant;
+    char *base = realpath(root, NULL);
+
+    snprintf(mounts, sizeof mounts, "/dev/sda1 / ext4 rw\nnas:/x %s/Kitchen nfs4 rw\n", base);
+    distant = tti_distant_in(mounts);
+    for (size_t i = 0; i < sizeof ways / sizeof *ways; i++) {
+        for (int absolute = 0; absolute < 2; absolute++) {
+            snprintf(target, sizeof target, "%s%s%s", absolute ? base : "", absolute ? "/" : "",
+                     ways[i].target);
+            if (ways[i].target[0] != '\0')
+                CHECK(symlink(target, in_root(ways[i].link)) == 0);
+            snprintf(target, sizeof target, "%s/%s", base, ways[i].path);
+            CHECK(tti_is_near(target, base, distant) == ways[i].is_near);
+            unlink(in_root(ways[i].link));
+        }
+    }
+    /* Who is there already may go on asking. */
+    snprintf(target, sizeof target, "%s/Kitchen/x", base);
+    CHECK(tti_is_near(target, base, distant) == 0);
+    snprintf(mounts, sizeof mounts, "%s/Kitchen", base);
+    CHECK(tti_is_near(target, mounts, distant) == 1);
+    free(distant);
+    free(base);
+    distant = tti_distant_in("/dev/sda1 / ext4\nnas:/x /a nfs4\n//nas/x /b strange\n"
+                             "pool:x/y /c zfs\nhost@tcp:/x /d lustre\nx /e fuse.rclone\n"
+                             "/dev/sdb1 /f fuseblk\n/dev/fuse /i fusefs.sshfs\n"
+                             "systemd-1 /g autofs\nproc /h proc\n");
+    CHECK(is_list(distant, (const char *const[]){"/a", "/b", "/d", "/e", "/i", "/g"}, 6));
+    free(distant);
+}
+
+/* Folders of the user on another disk are not looked at: that disk could be in a network,
+ * and not answer. */
+static void check_quiet_places(void)
+{
+    static const char *const names[] = {"", "/Kitchen", "/Kitchen/gone", "/way", "/way/in"};
+    char paths[5][300];
+    const char *all[5];
+    char other[300];
+    char file[300];
+    char *list;
+    FILE *text;
+
+    for (int i = 0; i < 5; i++) {
+        snprintf(paths[i], sizeof paths[i], "%s%s", root, names[i]);
+        all[i] = paths[i];
+    }
+    snprintf(file, sizeof file, "%s", in_root("places"));
+    text = fopen(file, "w");
+    CHECK(text != NULL && fputs("XDG_X_DIR=\"$HOME/Kitchen\"\nXDG_Y_DIR=\"$HOME/gone\"\n"
+                                "XDG_Z_DIR=\"$HOME/Kitchen/gone\"\nXDG_W_DIR=\"$HOME/way\"\n"
+                                "XDG_V_DIR=\"$HOME/way/in\"\n",
+                                text) >= 0);
+    fclose(text);
+    /* A link that leads there, and a path that goes through it. */
+    CHECK(symlink("Kitchen/gone", in_root("way")) == 0);
+    snprintf(other, sizeof other, "nas:/x %s/Kitchen fuse.rclone rw 0 0\n", root);
+    list = tti_places(root, file, other);
+    CHECK(is_list(list, all, 5));
+    free(list);
+    list = tti_places(root, file, "");
+    CHECK(is_list(list, all, 2));
+    free(list);
+    /* Something that is no file. Reading it would never end. */
+    unlink(file);
+    CHECK(mkfifo(file, 0600) == 0);
+    list = tti_places(root, file, "");
+    CHECK(is_list(list, all, 1));
+    free(list);
+    unlink(file);
+    unlink(in_root("way"));
+}
+
 static void check_saving(void)
 {
     int question = tt_ask_file(window, TT_FILE_SAVE, "Save", in_root("edge.nc"), NULL);
@@ -425,20 +776,19 @@ static void check_places(void)
     press_row(question, "[ old ]", 2);
     wait_for_rows(question);
     CHECK(value(places) == -1);
+    /* What the program adds now is for the next one: this list stays as it is. */
+    CHECK(tt_add_place(in_root(".hidden")) == 0);
+    for (int i = 4; i < tt_count(places); i++)
+        if (tt_cell(places, i, 0, text, 60) > 0 && strcmp(text, "/") == 0) {
+            tt_set_focus(places);
+            it(places)->cursor = i;
+            key(question, TT_KEY_ENTER, 0);
+            wait_for_rows(question);
+            CHECK(has(part(question, TTI_FIELD, 0), "/"));
+            break;
+        }
     /* A question that is closed by the program takes all with it. */
     CHECK(tt_close(question) == 0 && !is_answered());
-}
-
-static int is_list(const char *list, const char *const *paths, int count)
-{
-    const char *at = NULL;
-
-    for (int i = 0; i < count; i++)
-        if ((at = tti_next_path(list, at)) == NULL || strcmp(at, paths[i]) != 0) {
-            fprintf(stderr, "%s and not %s\n", at == NULL ? "nothing" : at, paths[i]);
-            return 0;
-        }
-    return count == 0 ? tti_next_path(list, NULL) == NULL : tti_next_path(list, at) == NULL;
 }
 
 static void check_lists(void)
@@ -466,6 +816,10 @@ static void check_lists(void)
                          "XDG_MUSIC_DIR=\"$HOME/\"\nXDG_BROKEN=\"\nXDG_WRONG=\"relative\"\nXDG_",
                          "/home/me");
     CHECK(is_list(list, places, 3));
+    free(list);
+    setenv("HOME", "/home/me//", 1);
+    list = tti_home();
+    CHECK(is_list(list, (const char *const[]){"/home/me"}, 1));
     free(list);
 }
 
@@ -524,7 +878,20 @@ int main(void)
     check_opening();
     CHECK(mkdir(in_root("locked"), 0) == 0);
     check_names();
+    check_strange_names();
+    check_links();
     check_saving();
+    check_nowhere();
+    check_line_for_folder();
+    check_row_and_line();
+    check_wake();
+    check_last_folder();
+    make_many();
+    check_other_loop();
+    check_fork();
+    remove_many();
+    check_near();
+    check_quiet_places();
     check_folders();
     check_places();
     /* An open one when the program ends. */

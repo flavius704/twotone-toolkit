@@ -206,9 +206,15 @@ int tti_ask_event(tt_event *event)
 {
     int question;
 
-    /* The program may have a key that stops something. That works at any time. */
-    if (event->type == TT_EVENT_KEY)
+    /* The program may have a key that stops something. That works at any time. It does not
+     * know the messages of the file chooser. */
+    if (event->type == TT_EVENT_KEY) {
+        for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+            if (questions[i].kind == FILE_CHOOSER &&
+                tti_chooser_message(questions[i].chooser) == event->window)
+                event->window = tti_item_handle(tti_windows[i].item);
         return 1;
+    }
     /* What the file chooser has asked is answered to the file chooser. */
     while ((question = question_of(event)) >= 0) {
         int answer = answer_in(question, event);

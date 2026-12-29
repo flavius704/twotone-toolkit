@@ -18,7 +18,7 @@ tti_entries *tti_entries_new(int columns)
         return NULL;
     }
     entries->columns = columns;
-    entries->sorted = entries->anchor = entries->wanted = -1;
+    entries->sorted = entries->anchor = entries->wanted = entries->at_heading = -1;
     return entries;
 }
 

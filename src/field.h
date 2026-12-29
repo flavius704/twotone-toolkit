@@ -47,6 +47,7 @@ int tti_field_key(int item, int key, int modifiers, const char *text);
 void tti_field_enter(int item);
 /* The user goes elsewhere. */
 void tti_field_leave(int item);
+void tti_field_hide(int item); /* a password is dots again */
 /* What was typed into a number counts now. Nothing happens to other fields. */
 void tti_field_finish(int item);
 /* Or it never counts: the number shows its value again, and a password only dots. */

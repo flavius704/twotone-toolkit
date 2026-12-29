@@ -202,13 +202,15 @@ TT_PUBLIC int tt_menu(int window, const char *title);
 TT_PUBLIC int tt_menu_item(int menu, const char *text);
 /* A menu for one item, or for a whole window. It opens where the user presses the right
  * button, or holds a finger for a moment and then lifts it, and with the Menu key or
- * Shift and F10. In a list or a table, the row there is chosen first. What lies in the
- * item belongs to it, unless it has a menu of its own. One for each item. */
+ * Shift and F10. In a list or a table, the row there is chosen first; where there is none
+ * that can be chosen, the chosen one stays. What lies in the item belongs to it, unless it
+ * has a menu of its own. One for each item. */
 TT_PUBLIC int tt_context_menu(int item);
 
 /* Explains an item, or a whole window, in one line at the bottom of the window. That line
  * is there as soon as something in the window has such a text. It shows the text of what
- * the user is at, and if that has none, of what it lies in. Also for menu items. */
+ * the user is at, and if that has none, of what it lies in. Also for menu items. At most
+ * 1000 bytes. */
 TT_PUBLIC int tt_set_help(int item, const char *text);
 
 /* The item covers several cells of its grid. */
@@ -237,7 +239,8 @@ TT_PUBLIC int tt_set_text(int item, const char *text);
 TT_PUBLIC int tt_add(int item, const char *text);
 /* After this there are no entries, and none is chosen. */
 TT_PUBLIC int tt_clear(int item);
-/* Takes one entry away. Those after it get a number that is one less. */
+/* Takes one entry away. Those after it get a number that is one less. If it was the chosen
+ * one, none is, but the keyboard stays at that place. */
 TT_PUBLIC int tt_remove(int item, int entry);
 TT_PUBLIC int tt_count(int item);
 /* An entry that is not enabled can be seen, but not chosen by the user. */
@@ -254,7 +257,9 @@ TT_PUBLIC int tt_set_cell(int item, int entry, int column, const char *text);
 TT_PUBLIC int tt_cell(int item, int entry, int column, char *buffer, int size);
 
 /* Tables: the heading of a column. If no column has one, there is no line for them. flags
- * are added together. Without one of the last three, the user cannot sort by it. */
+ * are added together. Without one of the last three, the user cannot sort by it. With the
+ * keyboard: from the first row Up to the headings, Left and Right, and Space or Enter. A
+ * column that has become wider for a long text stays so until tt_clear(). */
 enum {
     TT_COLUMN_RIGHT = 1,       /* the texts stand at the right, as numbers should */
     TT_COLUMN_SORT_TEXT = 2,   /* pressing the heading sorts by text */
@@ -272,7 +277,9 @@ TT_PUBLIC int tt_sorted(int table, int *descending);
 TT_PUBLIC int tt_set_order(int item, const int *entries, int count);
 
 /* Lists and tables: with the arrow keys the user only looks around. A row is chosen with
- * Enter, Space or a click. For lists where choosing already does something. */
+ * Enter, Space or a click. For lists where choosing already does something. If several
+ * rows can be chosen, Enter chooses only the one, Space one more, and Shift works as in
+ * other lists. */
 TT_PUBLIC int tt_set_careful(int item, int careful);
 /* Lists and tables: the user can choose several rows, with Ctrl and Shift as usual.
  * tt_value() is then one of them, and tt_set_value() chooses only that one. */
@@ -389,7 +396,8 @@ TT_PUBLIC int tt_about(int window, const char *product, const char *version,
  * tt_ask() shows a text and one to three buttons, from left to right; those that are not
  * needed are NULL. The value is 1, 2 or 3 for the button, or 0 if the user closed the
  * question or pressed Escape. The last button has the keyboard: put there what does no
- * harm, or what is most likely meant. Write on it what it does: "Save", not "Yes". */
+ * harm, or what is most likely meant. Write on it what it does: "Save", not "Yes". At most
+ * 1000 bytes on each. */
 TT_PUBLIC int tt_ask(int window, const char *title, const char *text, const char *first,
                      const char *second, const char *third);
 /* Asks for one line. text is what stands there at first. The value is 1 or 0, and

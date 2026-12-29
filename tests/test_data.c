@@ -1,6 +1,7 @@
 /* Lists, tables, logs and pictures. */
 #include "field.h"
 #include "image.h"
+#include "menu.h"
 #include "redraw.h"
 #include "rows.h"
 #include "user.h"
@@ -241,6 +242,22 @@ static void check_several(void)
     CHECK(tt_selected(list, 8) == TT_ERROR_VALUE);
     CHECK(tt_set_value(list, 5) == 0 && strcmp(selected(list), "00000100") == 0);
     CHECK(tt_remove(list, 5) == 0 && value(list) == -1 && strcmp(selected(list), "0000000") == 0);
+    /* Of several, Enter means the one where the keyboard is, and only that has to be enabled. */
+    CHECK(tt_set_entry_enabled(list, 1, 0) == 0 && tt_set_value(list, 1) == 0);
+    CHECK(tt_set_selected(list, 3, 1) == 0 && value(list) == 1);
+    key(window, TT_KEY_DOWN, TT_CTRL);
+    key(window, TT_KEY_DOWN, TT_CTRL);
+    CHECK(it(list)->cursor == 3 && value(list) == 1);
+    count(0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(count(TT_EVENT_ACTIVATE) == 1 && value(list) == 3);
+    CHECK(strcmp(selected(list), "0101000") == 0);
+    CHECK(tt_set_entry_enabled(list, 1, 1) == 0);
+    /* Where it is not chosen, the last one counts. */
+    key(window, TT_KEY_UP, TT_CTRL);
+    CHECK(it(list)->cursor == 2);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(count(TT_EVENT_ACTIVATE) == 1 && value(list) == 3);
     CHECK(tt_set_value(list, 1) == 0 && tt_set_multiple(list, 0) == 0);
     CHECK(value(list) == 1 && tt_selected(list, 1) == 1 && tt_selected(list, 0) == 0);
 }
@@ -432,13 +449,16 @@ static void check_log(void)
     tt_add(log, "5\n6");
     tt_text(log, text, sizeof text);
     CHECK(strcmp(text, "2\n3\n4\n5\n6") == 0);
-    tt_add(log, "a\nb\nc\nd\ne\nf"); /* more than it keeps: only this */
+    tt_add(log, "a\nb\nc\nd\ne\nf"); /* more than it keeps */
     tt_text(log, text, sizeof text);
-    CHECK(strcmp(text, "a\nb\nc\nd\ne\nf") == 0);
+    CHECK(strcmp(text, "b\nc\nd\ne\nf") == 0);
     tt_add(log, "");
     tt_add(log, "");
     tt_text(log, text, sizeof text);
     CHECK(strcmp(text, "d\ne\nf\n\n") == 0);
+    tt_add(log, "1\n2\n3\n4\n\n6\n"); /* seven, two of them are empty */
+    tt_text(log, text, sizeof text);
+    CHECK(strcmp(text, "3\n4\n\n6\n") == 0);
     CHECK(tt_clear(log) == 0 && tt_text(log, NULL, 0) == 0);
     tt_add(log, "x");
     tt_text(log, text, sizeof text);
@@ -497,6 +517,362 @@ static void check_long_log(void)
     CHECK(is_drawn_completely());
 }
 
+static int list_of(int rows)
+{
+    int list = tt_list(window);
+
+    for (int i = 0; i < rows; i++)
+        tt_add(list, "Row");
+    settle();
+    CHECK(tt_set_focus(list) == 0);
+    return list;
+}
+
+/* Rows that nobody can choose do not hold up the keys. */
+static void check_page_keys(void)
+{
+    int list = list_of(60);
+    int page;
+
+    tt_set_entry_heading(list, 0, 1);
+    tt_set_entry_enabled(list, 59, 0);
+    tt_set_value(list, 4);
+    key(window, TT_KEY_PAGE_UP, 0);
+    CHECK(value(list) == 1);
+    tt_set_value(list, 57);
+    key(window, TT_KEY_PAGE_DOWN, 0);
+    CHECK(value(list) == 58);
+    page = it(list)->seen / TTI_ROW_HEIGHT - 1;
+    CHECK(page > 5);
+    key(window, TT_KEY_PAGE_UP, 0);
+    CHECK(value(list) == 58 - page);
+    /* A heading that is none any more; and a row that never was one. */
+    CHECK(tt_set_entry_heading(list, 0, 0) == 0 && tt_set_entry_heading(list, 59, 0) == 0);
+    key(window, TT_KEY_HOME, 0);
+    CHECK(value(list) == 0);
+    key(window, TT_KEY_END, 0);
+    CHECK(value(list) == 58);
+    /* What is disabled is not opened, also if it was chosen before. */
+    tt_set_entry_enabled(list, 58, 0);
+    count(0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(count(TT_EVENT_ACTIVATE) == 0);
+}
+
+static void check_same_value(void)
+{
+    int list = list_of(200);
+    int offset;
+
+    tt_set_value(list, 3);
+    settle();
+    tti_input_scroll_to(tti_item_find(list), 1000);
+    offset = it(list)->offset;
+    tt_set_value(list, 3); /* a program may do this all the time */
+    settle();
+    CHECK(offset == 1000 && it(list)->offset == offset);
+    tt_set_careful(list, 1);
+    for (int i = 0; i < 3; i++) {
+        key(window, TT_KEY_DOWN, 0);
+        tt_set_value(list, 3);
+    }
+    CHECK(it(list)->cursor == 6 && value(list) == 3);
+    /* With several rows, it still chooses only that one. */
+    tt_set_multiple(list, 1);
+    tt_set_selected(list, 5, 1);
+    CHECK(tt_set_value(list, 3) == 0 && tt_selected(list, 5) == 0 && tt_selected(list, 3) == 1);
+}
+
+static void check_removing(void)
+{
+    int list = list_of(300);
+    tti_rect bar;
+    tti_rect handle;
+    int offset;
+
+    /* The keyboard stays where the row was, so that one after the other can go. */
+    tt_set_value(list, 50);
+    settle();
+    offset = it(list)->offset;
+    tt_remove(list, 50);
+    CHECK(value(list) == -1 && it(list)->cursor == 50);
+    key(window, TT_KEY_DOWN, 0);
+    CHECK(value(list) == 50 && it(list)->offset == offset);
+    tt_remove(list, 50);
+    key(window, TT_KEY_UP, 0);
+    CHECK(value(list) == 49);
+    tt_remove(list, 10);
+    CHECK(value(list) == 48 && it(list)->cursor == 48);
+    tt_set_value(list, 296);
+    tt_remove(list, 296);
+    CHECK(it(list)->cursor == 295);
+    /* Where Shift counts from, too. */
+    tt_set_multiple(list, 1);
+    key(window, TT_KEY_HOME, 0);
+    for (int i = 0; i < 5; i++)
+        key(window, TT_KEY_DOWN, 0);
+    tt_remove(list, 0);
+    key(window, TT_KEY_DOWN, TT_SHIFT);
+    CHECK(tt_selected(list, 3) == 0 && tt_selected(list, 4) == 1 && tt_selected(list, 5) == 1);
+    CHECK(tt_selected(list, 6) == 0);
+    /* Chosen and removed before it could be shown. */
+    tt_set_multiple(list, 0);
+    tt_set_value(list, 290);
+    settle();
+    tt_set_value(list, 100);
+    tt_remove(list, 0);
+    settle();
+    CHECK(value(list) == 99 && tti_rows_rect(it(list), 99).y >= it(list)->rect.y);
+    tt_set_value(list, 290);
+    settle();
+    offset = it(list)->offset;
+    tt_add(list, "New");
+    tt_set_value(list, 100); /* this one, too, before it could be shown */
+    tt_remove(list, 0);
+    settle();
+    CHECK(offset > 200 * TTI_ROW_HEIGHT && value(list) == 99);
+    CHECK(tti_rows_rect(it(list), 99).y >= it(list)->rect.y);
+    /* A row far above goes: the user goes on seeing the same ones. */
+    offset = tti_rows_rect(it(list), 105).y;
+    tt_remove(list, 3);
+    settle();
+    CHECK(tti_rows_rect(it(list), 104).y == offset);
+
+    /* The user goes on dragging the scroll bar while the program removes one. */
+    bar = tti_layout_scroll_bar(it(list));
+    handle = tti_scroll_handle(bar, (tti_scrolled){it(list)->offset, it(list)->seen,
+                                                   it(list)->content});
+    tti_pointer(place_of(window), TTI_PRESS, handle.x + 3, handle.y + 3, 0);
+    tti_pointer(place_of(window), TTI_MOVE, handle.x + 3, handle.y + 13, 0);
+    offset = it(list)->offset;
+    tt_remove(list, 0);
+    settle();
+    tti_pointer(place_of(window), TTI_MOVE, handle.x + 3, handle.y + 43, 0);
+    CHECK(it(list)->offset > offset);
+    tti_pointer(place_of(window), TTI_RELEASE, handle.x + 3, handle.y + 43, 0);
+    /* After clearing, it begins at the top. */
+    tt_clear(list);
+    tt_add(list, "x");
+    CHECK(it(list)->offset == 0 && it(list)->entries->headings[0].widest < 20);
+    settle();
+    CHECK(is_drawn_completely());
+}
+
+/* Sorting without a mouse. */
+static void check_heading_keys(void)
+{
+    static const char *const names[] = {"b", "a", "c"};
+    static const char *const sizes[] = {"1", "3", "2"};
+    int table = tt_table(window, 4);
+
+    tt_set_column(table, 0, "Name", TT_COLUMN_SORT_TEXT);
+    tt_set_column(table, 1, "Plain", 0);
+    tt_set_column(table, 2, "Size", TT_COLUMN_SORT_NUMBER);
+    for (int i = 0; i < 3; i++) {
+        tt_add(table, names[i]);
+        tt_set_cell(table, i, 2, sizes[i]);
+    }
+    settle();
+    CHECK(tt_set_focus(table) == 0);
+    key(window, TT_KEY_DOWN, 0);
+    CHECK(value(table) == 0);
+    /* From the first row up to the headings. Nothing else gets chosen by that. */
+    count(0);
+    key(window, TT_KEY_UP, 0);
+    settle();
+    CHECK(is_drawn_completely());
+    key(window, ' ', 0);
+    CHECK(count(TT_EVENT_SORT) == 1 && strcmp(shown(table), "abc") == 0 && value(table) == 0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(count(TT_EVENT_SORT) == 1 && strcmp(shown(table), "cba") == 0);
+    key(window, TT_KEY_RIGHT, 0); /* over the one that does not sort */
+    key(window, TT_KEY_RIGHT, 0);
+    key(window, ' ', 0);
+    CHECK(strcmp(shown(table), "bca") == 0);
+    settle();
+    CHECK(is_drawn_completely());
+    /* Down again, to the row where the keyboard was. */
+    key(window, TT_KEY_DOWN, 0);
+    CHECK(value(table) == 0 && it(table)->entries->at_heading == -1);
+    key(window, TT_KEY_DOWN, 0);
+    CHECK(value(table) == 2);
+    settle();
+    CHECK(is_drawn_completely());
+    /* Everything but the keys for the headings leads back to the rows. */
+    key(window, TT_KEY_HOME, 0);
+    key(window, TT_KEY_UP, 0);
+    CHECK(it(table)->entries->at_heading == 2);
+    tt_menu_item(tt_context_menu(table), "Open");
+    tti_right(place_of(window), tti_rows_rect(it(table), 2).x + 9,
+              tti_rows_rect(it(table), 2).y + 5, 0);
+    settle();
+    tti_menu_close();
+    CHECK(it(table)->entries->at_heading == -1 && value(table) == 2);
+    key(window, TT_KEY_HOME, 0);
+    key(window, TT_KEY_UP, 0);
+    click_row(table, 0, 0, 0);
+    CHECK(it(table)->entries->at_heading == -1 && value(table) == 0);
+    key(window, TT_KEY_HOME, 0);
+    key(window, TT_KEY_UP, 0);
+    CHECK(it(table)->entries->at_heading == 2);
+    CHECK(tt_set_focus(tt_button(window, "Other")) == 0 && tt_set_focus(table) == 0);
+    CHECK(it(table)->entries->at_heading == -1);
+    tt_set_multiple(table, 1);
+    key(window, TT_KEY_HOME, 0);
+    key(window, TT_KEY_UP, 0);
+    CHECK(it(table)->entries->at_heading == 2);
+    key(window, TT_KEY_DOWN, TT_SHIFT);
+    CHECK(it(table)->entries->at_heading == -1 && strcmp(selected(table), "101") == 0);
+    tt_set_multiple(table, 0);
+    settle();
+    CHECK(is_drawn_completely());
+    /* Without headings that sort, the arrow has nowhere to go. */
+    tt_set_column(table, 0, "Name", 0);
+    tt_set_column(table, 2, "Size", 0);
+    key(window, TT_KEY_HOME, 0);
+    key(window, TT_KEY_UP, 0);
+    CHECK(it(table)->entries->at_heading == -1);
+}
+
+/* Sorted by a column that is another kind of column now; and the chosen row is seen
+ * wherever it goes. */
+static void check_sorting_again(void)
+{
+    int table = tt_table(window, 1);
+    char text[20];
+
+    tt_set_column(table, 0, "Name", TT_COLUMN_SORT_TEXT);
+    for (int i = 0; i < 200; i++) {
+        snprintf(text, sizeof text, "%d", i);
+        tt_add(table, text);
+    }
+    tt_sort(table, 0, 0);
+    settle();
+    CHECK(tti_entries_at(it(table)->entries, 1) == 1);
+    CHECK(tti_entries_at(it(table)->entries, 2) == 10);
+    tt_set_column(table, 0, "Name", TT_COLUMN_SORT_NUMBER);
+    settle();
+    CHECK(tti_entries_at(it(table)->entries, 2) == 2);
+    tt_set_value(table, 0);
+    settle();
+    click(table, tti_rows_heading(it(table), 0).x + 10, tti_rows_heading(it(table), 0).y + 5, 0);
+    settle();
+    CHECK(tti_entries_at(it(table)->entries, 199) == 0 && it(table)->offset > 0);
+    CHECK(tti_rows_rect(it(table), 0).y + TTI_TABLE_ROW <=
+          it(table)->rect.y + it(table)->rect.height);
+}
+
+/* The program sorts, after it was told to. The chosen row is seen then, too. */
+static void check_own_sorting(void)
+{
+    enum { ROWS = 200 };
+    int table = tt_table(window, 1);
+    int order[ROWS];
+    tti_rect row;
+
+    tt_set_column(table, 0, "Name", TT_COLUMN_SORT_OWN);
+    for (int i = 0; i < ROWS; i++) {
+        tt_add(table, "Row");
+        order[i] = ROWS - 1 - i;
+    }
+    settle();
+    tt_set_focus(table);
+    key(window, TT_KEY_DOWN, 0);
+    count(0);
+    key(window, TT_KEY_UP, 0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(count(TT_EVENT_SORT) == 1 && it(table)->offset == 0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_SORT);
+    CHECK(tt_set_order(table, order, ROWS) == 0);
+    settle();
+    row = tti_rows_rect(it(table), 0);
+    CHECK(value(table) == 0 && it(table)->offset > 0);
+    CHECK(row.y + row.height <= it(table)->rect.y + it(table)->rect.height);
+    /* Somebody looks elsewhere, and goes back to the rows. */
+    tti_input_scroll_to(tti_item_find(table), 0);
+    key(window, TT_KEY_DOWN, 0);
+    CHECK(it(table)->offset > 0);
+    /* A program that never sorts has to leave the user alone later. */
+    key(window, TT_KEY_HOME, 0);
+    key(window, TT_KEY_UP, 0);
+    CHECK(it(table)->entries->at_heading == 0);
+    key(window, TT_KEY_ENTER, 0);
+    tti_input_scroll_to(tti_item_find(table), 100);
+    tt_add(table, "Row");
+    settle();
+    CHECK(it(table)->offset == 100);
+    /* A sign for the direction in the heading does not take the keyboard away. */
+    tt_set_column(table, 0, "Name, up", TT_COLUMN_SORT_OWN);
+    CHECK(it(table)->entries->at_heading == 0);
+    tt_set_column(table, 0, "Name", 0);
+    CHECK(it(table)->entries->at_heading == -1);
+    tt_set_column(table, 0, "Name", TT_COLUMN_SORT_OWN);
+}
+
+/* At the end of the list, Page Down is for the area around it. */
+static void check_pages_around(void)
+{
+    int area = tt_scroll(window, "Area");
+    int list = tt_list(area);
+
+    for (int i = 0; i < 3; i++)
+        tt_add(list, "Row");
+    tt_set_size(area, 200, 100);
+    for (int i = 0; i < 30; i++)
+        tt_label(area, "Below it");
+    settle();
+    tt_set_focus(list);
+    key(window, TT_KEY_END, 0);
+    CHECK(value(list) == 2);
+    tti_input_scroll_to(tti_item_find(area), 0);
+    key(window, TT_KEY_PAGE_DOWN, 0);
+    CHECK(it(area)->offset > 0);
+}
+
+/* A finger does not come down at exactly the same place. */
+static void check_two_taps(void)
+{
+    int list = list_of(5);
+    tti_rect row = tti_rows_rect(it(list), 2);
+
+    count(0);
+    click(list, row.x + 20, row.y + 4, 5000);
+    click(list, row.x + 32, row.y + 16, 5250);
+    CHECK(count(TT_EVENT_ACTIVATE) == 1);
+    click(list, row.x + 20, row.y + 4, 9000);
+    click(list, row.x + 20, row.y - 4, 9250); /* another row */
+    CHECK(count(TT_EVENT_ACTIVATE) == 0 && value(list) == 1);
+}
+
+/* It follows its end from the beginning, also after it was cleared before it was shown.
+ * Who has scrolled back reads on at the same place when the window gets narrower. */
+static void check_log_place(void)
+{
+    int log = tt_log(window, 1000);
+    char text[300];
+    int before;
+    int after;
+
+    tt_clear(log);
+    for (int i = 0; i < 300; i++) {
+        snprintf(text, sizeof text, "%d and %s %s %s", i,
+                 "some words that go on for much longer than one line can be in this window,",
+                 "so that it has to be broken into several of them, and into even more when it",
+                 "gets narrower than it was before");
+        tt_add(log, text);
+    }
+    settle();
+    CHECK(it(log)->offset > 0 && it(log)->offset == it(log)->content - it(log)->seen);
+    tti_input_scroll_to(tti_item_find(log), it(log)->content / 2);
+    before = it(log)->field->lines[it(log)->offset / TTI_LOG_LINE];
+    tti_window_resized(place_of(window), 420, 420, 1);
+    settle();
+    after = it(log)->field->lines[it(log)->offset / TTI_LOG_LINE];
+    CHECK(after <= before && before - after < 100);
+    CHECK(is_drawn_completely());
+}
+
 static void check_picture(void)
 {
     static uint32_t pixels[20 * 10];
@@ -513,10 +889,15 @@ static void check_picture(void)
     /* The first size arrives by itself. */
     CHECK(tt_picture_size(picture, &width, &height) == 0);
     CHECK(tt_show(colours) == 0);
-    while (tt_wait(&event, 60) > 0)
-        sizes += event.type == TT_EVENT_SIZE && event.item == other;
+    /* The server may take its time. */
+    for (int i = 0; i < 100 && sizes == 0; i++)
+        while (tt_wait(&event, 100) > 0)
+            sizes += event.type == TT_EVENT_SIZE && event.item == other;
     CHECK(sizes >= 1);
     CHECK(tt_picture_size(other, &width, &height) == 0 && width > 0 && height > 0);
+    /* The window is arranged anew, but nothing gets another size. */
+    CHECK(tt_set_size(other, 0, 0) == 0 && tti_windows[it(other)->window].arrange);
+    CHECK(count(TT_EVENT_SIZE) == 0);
 
     /* What is wrong changes nothing. */
     CHECK(tt_set_picture(picture, TT_PICTURE_BITS, 16, 2, 2, bits) == 0);
@@ -577,6 +958,36 @@ static void check_colours(void)
     CHECK(tt_close(colours) == 0);
 }
 
+/* A coloured picture that is half scrolled away is shown only where the area is. */
+static void check_scrolled_colours(void)
+{
+    enum { WIDTH = 60, HEIGHT = 400, BY = 100 };
+    static uint32_t pixels[WIDTH * HEIGHT];
+    int colours = tt_window("Colours", TT_COLOURS_FULL);
+    int area = tt_scroll(colours, "Area");
+    int picture = tt_picture(area);
+    const tti_window *w = &tti_windows[place_of(colours)];
+    tti_coloured shown;
+    tti_rect seen;
+
+    for (int i = 0; i < WIDTH * HEIGHT; i++)
+        pixels[i] = (uint32_t)i;
+    tt_set_size(area, 200, 150);
+    tt_set_size(picture, WIDTH, HEIGHT);
+    CHECK(tt_set_picture(picture, TT_PICTURE_RGB, WIDTH, HEIGHT, WIDTH * 4, pixels) == 0);
+    CHECK(tt_show(colours) == 0);
+    settle();
+    tti_input_scroll_to(tti_item_find(area), BY);
+    settle();
+    CHECK(it(area)->offset == BY);
+    seen = tti_picture_pixels(&w->picture, it(picture)->view);
+    CHECK(tti_window_coloured(place_of(colours), -1, (tti_rect){0, 0, 5000, 5000}, &shown) >= 0);
+    CHECK(shown.rect.y == seen.y && shown.rect.height == seen.height && seen.height < HEIGHT);
+    /* The first one in sight, and not the first of the picture. */
+    CHECK(shown.pixels[0] / WIDTH > 0 && shown.pixels[0] / WIDTH <= BY);
+    CHECK(tt_close(colours) == 0);
+}
+
 static void with_window(void (*check)(void))
 {
     window = tt_window("Data", TT_COLOURS_2);
@@ -600,8 +1011,18 @@ int main(void)
     with_window(check_large_table);
     with_window(check_log);
     with_window(check_long_log);
+    with_window(check_page_keys);
+    with_window(check_same_value);
+    with_window(check_removing);
+    with_window(check_heading_keys);
+    with_window(check_sorting_again);
+    with_window(check_own_sorting);
+    with_window(check_pages_around);
+    with_window(check_two_taps);
+    with_window(check_log_place);
     with_window(check_picture);
     with_window(check_colours);
+    check_scrolled_colours();
     tt_quit();
     return check_failures != 0;
 }

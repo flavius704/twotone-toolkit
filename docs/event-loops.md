@@ -79,7 +79,8 @@ even with a timeout of 0. The program never has to wait for "can be written".
 ## Which descriptors
 
 - The connection to the X or Wayland server.
-- One that `tt_wake()` uses. So `tt_wake()` works from another thread here too.
+- One that `tt_wake()` uses. So `tt_wake()` works from another thread here too. While a
+  file chooser is open, it also becomes readable when more of a folder has been read.
 - Those given to `tt_watch()`. A program with its own loop does not need
   `tt_watch()`; it can wait on its descriptors directly. If it uses it, it must
   read the data when `TT_EVENT_DESCRIPTOR` arrives. Otherwise the event comes

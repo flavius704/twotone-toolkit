@@ -308,10 +308,11 @@ static void show_cursor(int index)
         tti_input_scroll_to(index, top + height + TTI_AREA_ABOVE - item->seen);
 }
 
-/* Then it moves on with each new line. Before it has a size, too. */
+/* Then it moves on with each new line. As long as it has no size, too. */
 static int is_log_at_end(const tti_item *item)
 {
-    return item->kind == TTI_LOG && item->offset >= item->content - item->seen;
+    return item->kind == TTI_LOG &&
+           (item->seen <= 0 || item->offset >= item->content - item->seen);
 }
 
 /* Where the first line is, from the top of the area. The lines of a log that is not full
@@ -330,15 +331,22 @@ void tti_field_fit(int index)
     int width = tti_layout_body(item).width - 2 * padding_of(item) - TTI_CARET;
     int is_at_end = is_log_at_end(item);
     int is_cursor_seen;
+    int first; /* of the lines that are seen, and the letter where it begins */
+    int letter;
 
     if (!has_lines(item)) {
         show_in_line(index);
         return;
     }
+    first = item->offset / line_height(item);
+    letter = first > 0 && first < field->line_count ? field->lines[first] : 0;
     is_cursor_seen = item->kind == TTI_AREA && tti_input_has_focus(index) && can_see_cursor(item);
     if (width != field->width) {
         field->width = width;
         break_all(field);
+        /* The user goes on reading at the same place. */
+        if (letter > 0)
+            item->offset += (line_of(field, letter) - first) * line_height(item);
     }
     measure_area(item);
     /* It may be too far now. */
@@ -604,6 +612,7 @@ int tti_field_log(int index, const char *text)
     char *copy = malloc(size + 2);
     int length;
     int lines;
+    int from = 0;
     int is_first;
     int error;
 
@@ -613,9 +622,12 @@ int tti_field_log(int index, const char *text)
     memcpy(copy + 1, text, size + 1);
     length = tti_editor_clean(&field->editor, copy, (int)size + 1);
     lines = count_feeds(copy, length);
-    drop_old_lines(item, lines, length);
+    for (; lines > field->lines_most; lines--) /* too many already in this text */
+        from += 1 + (int)strcspn(copy + from + 1, "\n");
+    drop_old_lines(item, lines, length - from);
     is_first = field->kept == 0; /* it needs no line feed before it */
-    error = tti_editor_append(&field->editor, copy + is_first, length - is_first);
+    from += is_first;
+    error = tti_editor_append(&field->editor, copy + from, length - from);
     free(copy);
     if (error != 0)
         return error;
@@ -749,6 +761,14 @@ void tti_field_give_up(int index)
     if (tti_items[index].kind == TTI_NUMBER && tti_items[index].field->is_changed)
         tti_field_set_number(index, tti_items[index].value);
     reveal(index, 0);
+}
+
+void tti_field_hide(int index)
+{
+    if (!tti_items[index].field->revealed)
+        return;
+    reveal(index, 0);
+    tti_input_changed(index);
 }
 
 void tti_field_leave(int index)

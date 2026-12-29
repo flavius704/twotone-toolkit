@@ -15,6 +15,7 @@ void tti_rows_draw(tti_picture *picture, int item, int state);
 void tti_rows_choose(int item, int row);
 void tti_rows_set_selected(int item, int row, int selected);
 int tti_rows_selected(const tti_item *item, int row);
+int tti_rows_is_chosen(const tti_item *item, int row); /* this one, and no other */
 void tti_rows_set_multiple(int item, int multiple);
 void tti_rows_remove(int item, int row);
 
@@ -22,6 +23,8 @@ void tti_rows_remove(int item, int row);
 void tti_rows_press(int item, int x, int y, int clicks, int modifiers);
 /* Chooses the row at this place, unless it is chosen already: a menu for it opens. */
 void tti_rows_point(int item, int x, int y);
+/* The same for the row where the keyboard is. Returns that row, or -1. */
+int tti_rows_point_with_key(int item);
 /* The keyboard comes to this item. */
 void tti_rows_enter(int item);
 int tti_rows_key(int item, int key, int modifiers); /* 1 if it used the key */
