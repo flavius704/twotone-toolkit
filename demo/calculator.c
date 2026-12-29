@@ -3,6 +3,7 @@
  *   calculator                   opens the window
  *   calculator --test KEYS...    prints the display after these keys, one line
  *                                for each argument, without a window */
+#include "calculator_icon.h"
 #include "engine.h"
 #include "twotone.h"
 
@@ -78,6 +79,7 @@ static int make_window(void)
     int grid;
 
     checked(tt_set_application("twotone-calculator-sampler"));
+    checked(tt_set_icon(32, 32, 4, icon));
     window = checked(tt_window("TwoTone Calculator (Sampler)", TT_COLOURS_2));
     file = checked(tt_menu(window, "File"));
     help = checked(tt_menu(window, "Help"));

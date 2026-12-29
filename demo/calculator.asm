@@ -26,6 +26,7 @@ extrn tt_menu_item
 extrn tt_quit
 extrn tt_set_application
 extrn tt_set_font
+extrn tt_set_icon
 extrn tt_set_key
 extrn tt_set_text
 extrn tt_show
@@ -224,6 +225,12 @@ make_window:
 
         lea     rdi, [application]
         call    plt tt_set_application
+        call    check
+        mov     edi, 32
+        mov     esi, 32
+        mov     edx, 4
+        lea     rcx, [icon]
+        call    plt tt_set_icon
         call    check
         lea     rdi, [title]
         mov     esi, TT_COLOURS_2
@@ -805,6 +812,23 @@ buttons:
         button  '=', 1, '=', TT_KEY_ENTER, 0, '='
 BUTTONS = ($ - buttons) / BUTTON
 
+; 32 x 32, made by tools/make-icon.py: the same as in calculator_icon.h.
+icon            db 00h, 00h, 00h, 00h, 1Fh, 0FFh, 0FFh, 0F0h
+                db 10h, 00h, 00h, 10h, 10h, 00h, 00h, 1Ch
+                db 13h, 0FFh, 0FFh, 9Ch, 12h, 00h, 00h, 9Ch
+                db 12h, 00h, 4Eh, 9Ch, 12h, 00h, 42h, 9Ch
+                db 12h, 00h, 4Eh, 9Ch, 12h, 00h, 48h, 9Ch
+                db 12h, 00h, 4Eh, 9Ch, 12h, 00h, 00h, 9Ch
+                db 13h, 0FFh, 0FFh, 9Ch, 10h, 00h, 00h, 1Ch
+                db 10h, 00h, 00h, 1Ch, 13h, 0DEh, 0F7h, 9Ch
+                db 13h, 0DEh, 0F7h, 9Ch, 13h, 0DEh, 0F7h, 9Ch
+                db 10h, 00h, 00h, 1Ch, 10h, 00h, 00h, 1Ch
+                db 13h, 0DEh, 0F7h, 9Ch, 13h, 0DEh, 0F7h, 9Ch
+                db 13h, 0DEh, 0F7h, 9Ch, 10h, 00h, 00h, 1Ch
+                db 10h, 00h, 00h, 1Ch, 13h, 0FEh, 0F7h, 9Ch
+                db 13h, 0FEh, 0F7h, 9Ch, 13h, 0FEh, 0F7h, 9Ch
+                db 10h, 00h, 00h, 1Ch, 1Fh, 0FFh, 0FFh, 0FCh
+                db 07h, 0FFh, 0FFh, 0FCh, 07h, 0FFh, 0FFh, 0FCh
 application     db 'twotone-calculator-sampler', 0
 title           db 'TwoTone Calculator (Sampler)', 0
 file_text       db 'File', 0

@@ -413,6 +413,105 @@ static void check_application(void)
     tt_quit();
 }
 
+/* The icon in all its sizes, against a picture in the file format PBM, as text. */
+static void check_icon(Window window, const char *path, unsigned long ink, unsigned long paper)
+{
+    unsigned char *data = NULL;
+    unsigned long count = 0;
+    unsigned long left = 1;
+    unsigned long at = 0;
+    Atom type = None;
+    int bits = 0;
+    int is_ink[32][32];
+    int wrong = 0;
+    FILE *file = fopen(path, "r");
+
+    CHECK(file != NULL);
+    if (file == NULL)
+        return;
+    CHECK(fscanf(file, "P1 #%*[^\n] 32 32") == 0);
+    for (int i = 0; i < 32 * 32; i++)
+        CHECK(fscanf(file, "%d", &is_ink[i / 32][i % 32]) == 1);
+    fclose(file);
+    CHECK(XGetWindowProperty(outside, window, XInternAtom(outside, "_NET_WM_ICON", False), 0,
+                             100000, False, XA_CARDINAL, &type, &bits, &count, &left,
+                             &data) == Success);
+    CHECK(type == XA_CARDINAL && bits == 32 && left == 0);
+    CHECK(count == 3 * 2 + 32 * 32 * (1 + 4 + 9));
+    for (unsigned long step = 1; step <= 3 && count == 3 * 2 + 32 * 32 * 14; step++) {
+        const unsigned long *numbers = (const unsigned long *)data + at;
+        CHECK(numbers[0] == 32 * step && numbers[1] == 32 * step);
+        for (unsigned long i = 0; i < 32 * step * 32 * step; i++) {
+            int dot = is_ink[i / (32 * step) / step][i % (32 * step) / step];
+            wrong += (numbers[2 + i] & 0xFFFFFFFF) != (dot ? ink : paper);
+        }
+        at += 2 + 32 * step * 32 * step;
+    }
+    CHECK(wrong == 0);
+    XFree(data);
+}
+
+static unsigned long icon_count;
+
+static unsigned long icon_number(Window window, unsigned long which)
+{
+    unsigned char *data = NULL;
+    unsigned long left;
+    unsigned long number = 0;
+    Atom type;
+    int bits;
+
+    icon_count = 0;
+    if (window != 0)
+        XGetWindowProperty(outside, window, XInternAtom(outside, "_NET_WM_ICON", False), 0,
+                           100000, False, XA_CARDINAL, &type, &bits, &icon_count, &left, &data);
+    if (which < icon_count)
+        number = ((unsigned long *)data)[which] & 0xFFFFFFFF;
+    XFree(data);
+    return number;
+}
+
+static void check_icons(const char *snail)
+{
+    /* Wider than a byte, with rubbish behind each row, and no room for a second step. */
+    static const unsigned char own[2 * 3] = {0x80, 0x7F, 0xFF, 0x01, 0xAA, 0x55};
+    static unsigned char large[16 * 128];
+    int window;
+
+    CHECK(tt_set_icon(1, 1, 1, own) == TT_ERROR_NOT_STARTED);
+    setenv("TT_COLOURS", "#33FF33 on #000000", 1);
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Snail", 2);
+    CHECK(tt_show(window) == 0);
+    settle();
+    check_icon(find_window("Snail"), snail, 0xFF33FF33, 0xFF000000);
+    CHECK(tt_set_icon(0, 1, 1, own) == TT_ERROR_VALUE);
+    CHECK(tt_set_icon(1, 0, 1, own) == TT_ERROR_VALUE);
+    CHECK(tt_set_icon(129, 1, 17, large) == TT_ERROR_VALUE);
+    CHECK(tt_set_icon(1, 129, 1, large) == TT_ERROR_VALUE);
+    CHECK(tt_set_icon(9, 1, 1, own) == TT_ERROR_VALUE);
+    CHECK(tt_set_icon(-2147483647 - 1, 1, 1, own) == TT_ERROR_VALUE);
+    CHECK(tt_set_icon(128, 128, 16, large) == 0);
+    CHECK(tt_show(tt_window("Large", 2)) == 0);
+    CHECK(tt_set_icon(9, 3, 2, own) == 0);
+    CHECK(tt_show(tt_window("Own", 2)) == 0);
+    settle();
+    CHECK(icon_number(find_window("Large"), 0) == 128 && icon_count == 2 + 128 * 128);
+    CHECK(icon_number(find_window("Own"), 0) == 9 && icon_number(find_window("Own"), 1) == 3);
+    CHECK(icon_count == 6 + 27 * (1 + 4 + 9));
+    CHECK(icon_number(find_window("Own"), 2) == 0xFF33FF33); /* the first pixel */
+    CHECK(icon_number(find_window("Own"), 3) == 0xFF000000);
+    CHECK(icon_number(find_window("Own"), 2 + 8) == 0xFF000000);
+    CHECK(icon_number(find_window("Own"), 2 + 9 + 8) == 0xFF000000);
+    CHECK(icon_number(find_window("Own"), 2 + 18) == 0xFF33FF33);
+    CHECK(tt_set_icon(0, 0, 0, NULL) == 0);
+    CHECK(tt_show(tt_window("Snail again", 2)) == 0);
+    settle();
+    check_icon(find_window("Snail again"), snail, 0xFF33FF33, 0xFF000000);
+    unsetenv("TT_COLOURS");
+    tt_quit();
+}
+
 /* libX11 loads it when it takes a picture for an old cursor, see x_send(). */
 static void check_no_cursor_library(void)
 {
@@ -423,7 +522,7 @@ static void check_no_cursor_library(void)
         dlclose(library);
 }
 
-int main(void)
+int main(int count, char **arguments)
 {
     setenv("TT_BACKEND", "x", 1);
     setenv("LC_ALL", "C", 1);
@@ -443,6 +542,8 @@ int main(void)
     check_dpi("Xft.dpi: 99999999999999999999\n", 3);
     check_dpi("Xft.dpi: nonsense\n", 1);
     check_application();
+    if (count == 2)
+        check_icons(arguments[1]);
     check_no_cursor_library();
     XCloseDisplay(outside);
     return CHECK_RESULT();

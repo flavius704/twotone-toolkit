@@ -5,6 +5,7 @@
 #include "colours.h"
 #include "compare.h"
 #include "event.h"
+#include "icon.h"
 #include "item.h"
 #include "system_font.h"
 #include "window.h"
@@ -63,6 +64,7 @@ void tt_quit(void)
     if (tti_server == NULL)
         return;
     tti_application[0] = '\0';
+    tti_icon_forget();
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
         if (tti_windows[i].kind != 0)
             tti_window_close(i);

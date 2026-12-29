@@ -102,6 +102,8 @@ static void set_any_picture(void)
     pixels[below(100 * 100)] = (uint32_t)next_number() << 15 ^ (uint32_t)next_number();
     check(tt_set_picture(any_handle(), format, width, height, is_small ? 400 : -1,
                          below(9) ? pixels : NULL));
+    if (below(5) == 0)
+        check(tt_set_icon(width, height, is_small ? 400 : -1, below(9) ? pixels : NULL));
 }
 
 /* This stands before the one of the system, also for the library: what a random user calls

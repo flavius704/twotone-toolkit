@@ -36,6 +36,7 @@ set(sources
     src/rows.c
     src/image.c
     src/colours.c
+    src/icon.c
     src/editor.c
     src/field.c
     src/clipboard.c

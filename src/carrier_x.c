@@ -5,6 +5,7 @@
 #include "carrier.h"
 #include "clipboard.h"
 #include "editor.h"
+#include "icon.h"
 #include "twotone.h"
 
 #include <X11/XKBlib.h>
@@ -31,14 +32,15 @@ enum {
     WM_PROTOCOLS, WM_DELETE_WINDOW, NET_WM_PING, NET_WM_PID, NET_WM_NAME,
     UTF8_STRING, NET_WM_WINDOW_TYPE, NET_WM_WINDOW_TYPE_NORMAL, NET_WM_WINDOW_TYPE_DIALOG,
     NET_WM_WINDOW_TYPE_DROPDOWN_MENU, NET_WM_STATE, NET_WM_STATE_MODAL,
-    CLIPBOARD, TARGETS, TIMESTAMP, INCR, ANSWER, ATOMS
+    NET_WM_ICON, CLIPBOARD, TARGETS, TIMESTAMP, INCR, ANSWER, ATOMS
 };
 
 static char *atom_names[ATOMS] = {
     "WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "_NET_WM_PID",
     "_NET_WM_NAME", "UTF8_STRING", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_NORMAL",
     "_NET_WM_WINDOW_TYPE_DIALOG", "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU", "_NET_WM_STATE",
-    "_NET_WM_STATE_MODAL", "CLIPBOARD", "TARGETS", "TIMESTAMP", "INCR", "TWOTONE_ANSWER",
+    "_NET_WM_STATE_MODAL", "_NET_WM_ICON", "CLIPBOARD", "TARGETS", "TIMESTAMP", "INCR",
+    "TWOTONE_ANSWER",
 };
 
 static Display *display;
@@ -297,6 +299,38 @@ static void x_set_least(int window, int width, int height)
                       (unsigned)(w->height < hints.min_height ? hints.min_height : w->height));
 }
 
+/* Several sizes in one: each is its width, its height, and its pixels as 0xAARRGGBB. Xlib
+ * wants a long for each number, whatever the size of a long is. Without memory for it there
+ * is no icon, and that is no reason not to open the window. */
+static void set_icon(Window id)
+{
+    const tti_icon *icon = tti_icon_now();
+    int longer = icon->width > icon->height ? icon->width : icon->height;
+    size_t count = 0;
+    size_t at = 0;
+    unsigned long *numbers;
+
+    for (int step = 1; step <= TTI_ICON_STEPS && longer * step <= TTI_ICON_MOST; step++)
+        count += 2 + (size_t)(icon->width * step) * (size_t)(icon->height * step);
+    numbers = malloc(count * sizeof *numbers);
+    if (numbers == NULL)
+        return;
+    for (int step = 1; at < count; step++) {
+        numbers[at++] = (unsigned long)(icon->width * step);
+        numbers[at++] = (unsigned long)(icon->height * step);
+        for (int y = 0; y < icon->height * step; y++)
+            for (int x = 0; x < icon->width * step; x++) {
+                int column = x / step;
+                int bits = icon->bits[y / step * icon->stride + column / 8];
+                int is_ink = bits >> (7 - column % 8) & 1;
+                numbers[at++] = 0xFF000000 | (is_ink ? tti_scheme.ink : tti_scheme.paper);
+            }
+    }
+    XChangeProperty(display, id, atoms[NET_WM_ICON], XA_CARDINAL, 32, PropModeReplace,
+                    (unsigned char *)numbers, (int)count);
+    free(numbers);
+}
+
 static void describe(int window, const tti_opening *opening)
 {
     Window id = windows[window].id;
@@ -315,6 +349,7 @@ static void describe(int window, const tti_opening *opening)
     XSetWMProtocols(display, id, protocols, 2);
     XChangeProperty(display, id, atoms[NET_WM_PID], XA_CARDINAL, 32, PropModeReplace,
                     (unsigned char *)&process, 1);
+    set_icon(id);
     if (opening->kind == TTI_DIALOG) {
         XSetTransientForHint(display, id, windows[opening->owner].id);
         set_atom(id, NET_WM_WINDOW_TYPE, NET_WM_WINDOW_TYPE_DIALOG);

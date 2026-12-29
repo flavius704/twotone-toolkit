@@ -128,6 +128,16 @@ TT_PUBLIC const char *tt_error_text(int error);
  * of the window is used, and the desktop will hardly find an icon. */
 TT_PUBLIC int tt_set_application(const char *id);
 
+/* The icon of the program: a picture like TT_PICTURE_BITS, 1 to 128 pixels wide and high.
+ * 32 x 32 is a good size. It is shown in the two colours that the user has chosen, and where
+ * there is room for more, enlarged two or three times, never smoothed. It is copied, and
+ * counts for windows that are shown afterwards. Without it, or with NULL, it is the snail of
+ * TwoTone.
+ *
+ * Only for X. Under Wayland a program cannot give an icon to its window: there it comes from
+ * the file ID.desktop, see tt_set_application(). So a program for both needs that file, too. */
+TT_PUBLIC int tt_set_icon(int width, int height, int stride, const void *bits);
+
 /* A new window is not visible until tt_show(). The title is UTF-8. */
 TT_PUBLIC int tt_window(const char *title, int colours);
 TT_PUBLIC int tt_show(int window);

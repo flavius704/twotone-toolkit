@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Draws the icons of the two samplers and writes demo/icons/ID/SIZE.png. Two colours,
-and nothing around it. Small sizes have a drawing of their own; the others are
+"""Draws the icons of the two samplers and writes demo/icons/ID/SIZE.png, and the one of the
+Calculator also as bits for its title bar in X, demo/calculator_icon.h. Two colours, and
+nothing around it. Small sizes have a drawing of their own; the others are
 whole multiples, so every dot stays sharp. Needed only after changing it here."""
 import os
 import struct
@@ -87,5 +88,20 @@ def write(program, small, large):
             file.write(png(rows))
 
 
+def write_bits(rows):
+    """What is around the icon becomes paper: one bit cannot say "nothing"."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "demo",
+                        "calculator_icon.h")
+    with open(path, "w", encoding="ascii") as file:
+        file.write("/* 32 x 32, made by tools/make-icon.py. calculator.asm has the same. */\n"
+                   "static const unsigned char icon[] = {\n")
+        for row in rows:
+            number = int("".join("1" if dot == BLACK else "0" for dot in row), 2)
+            file.write("    " + " ".join(f"0x{byte:02X}," for byte in number.to_bytes(4, "big")) +
+                       "\n")
+        file.write("};\n")
+
+
 write("twotone-calculator-sampler", SMALL, LARGE)
+write_bits(LARGE)
 write("twotone-parts-sampler", PARTS_SMALL, PARTS_LARGE)
