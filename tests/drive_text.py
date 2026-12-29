@@ -10,7 +10,8 @@ import time
 
 from sway import at_rest, clock, start, User, wait_until, window
 
-installed = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.lower()
+installed = subprocess.run(["locale", "-a"], capture_output=True,
+                           text=True).stdout.lower().replace("-", "")
 LANGUAGE = next((name for name in ("lt_LT.UTF-8", "en_US.UTF-8", "C.UTF-8")
                  if name.lower().replace("-", "") in installed), "C")
 FOREIGN = dict(os.environ, WAYLAND_DISPLAY=os.environ["TEST_WAYLAND"])
