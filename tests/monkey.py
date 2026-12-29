@@ -36,6 +36,7 @@ scale = own_title = 0
 is_down = False
 program = None
 jumped = 0
+silent = 0 # Sway kept the keyboard
 wayland = "WAYLAND_DISPLAY" in os.environ
 work = tempfile.mkdtemp(dir=os.environ.get("KEEP_LOGS"))
 log = os.path.join(work, "log")
@@ -182,26 +183,38 @@ def quit_with_mouse():
     user.do(f"move {x + 1} {y}", f"move {x} {y}", "down", "up")
 
 
+def has_ended():
+    limit = time.monotonic() + 10
+    while program.process.poll() is None and time.monotonic() < limit:
+        time.sleep(0.02)
+    return program.process.poll() is not None
+
+
 def still_listens():
     """The real proof: the program ends when it is told to, by turns with the
     keyboard and with the mouse. Escape closes what may be open."""
-    global checked, jumped, program
+    global checked, jumped, silent, program
     swaymsg(CALCULATOR, "focus")
     button(False)
     user.do("key Escape", "key Escape", "key Escape")
-    way = "mouse" if (checked + jumped) % 2 else "keyboard"
+    way = "mouse" if (checked + jumped + silent) % 2 else "keyboard"
     since = os.path.getsize(log) if wayland else 0
     if way == "mouse":
         quit_with_mouse()
     else:
         swaymsg(CALCULATOR, "focus")
         user.do("key q ctrl")
-    limit = time.monotonic() + 10
-    while program.process.poll() is None and time.monotonic() < limit:
-        time.sleep(0.02)
-    if program.process.poll() is not None:
+    if has_ended():
         checked += 1
         return
+    # When one menu follows another at once, Sway can take the keyboard away and never give it
+    # back, although it calls the window active. Then the mouse has to do it.
+    if way == "keyboard" and wayland and not traffic.has_keyboard(log):
+        shutil.copy(log, f"{log}-silent-{silent + 1}")
+        quit_with_mouse()
+        if has_ended():
+            silent += 1
+            return
     if way != "mouse" or not wayland or not traffic.two_sizes_by_turns(log, since):
         sys.exit(f"The {way} has no effect any more, seed {seed}, {actions} actions, see {log}")
     jumped += 1
@@ -237,6 +250,8 @@ def test():
     # Then too little would be proved.
     if jumped > 3 and jumped * 10 > checked:
         sys.exit(f"The window jumped {jumped} times, seed {seed}")
+    if silent > 3 and silent * 20 > checked:
+        sys.exit(f"Sway kept the keyboard {silent} times, seed {seed}, see {work}")
 
 
 try:
@@ -249,8 +264,8 @@ except (SystemExit, ValueError, OSError, AttributeError):
         time.sleep(0.1)
     raise
 print(f"{actions} actions, {starts} starts, still listened {checked} times, "
-      f"the window jumped {jumped} times, seed {seed}")
-if jumped:
+      f"the window jumped {jumped} times, Sway kept the keyboard {silent} times, seed {seed}")
+if jumped or silent:
     print(f"See {work}")
 else:
     shutil.rmtree(work)

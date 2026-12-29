@@ -21,6 +21,16 @@ def new_object(values):
     return next((each.split()[-1] for each in values if each.startswith("new id ")), None)
 
 
+def has_keyboard(path):
+    """What the server said last. Without an "enter" it sends no keys, and a program cannot
+    ask for them."""
+    last = None
+    for sent, thing, name, _ in messages(path):
+        if not sent and thing.startswith("wl_keyboard#") and name in ("enter", "leave"):
+            last = name
+    return last == "enter"
+
+
 def two_sizes_by_turns(path, since):
     """Sway asks for one size, then another, then the first again, and so on. The
     window jumps, and no click can hit. It starts when a program answers later
