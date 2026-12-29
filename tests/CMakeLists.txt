@@ -171,6 +171,11 @@ if(TWOTONE_WAYLAND AND PYTHON3)
             server_test(drive_parts ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_parts.py
                 $<TARGET_FILE:parts>)
         endif()
+        if(TARGET mockup-mill)
+            server_test(drive_mockups ${server} ${PYTHON3}
+                ${CMAKE_CURRENT_SOURCE_DIR}/drive_mockups.py $<TARGET_FILE:mockup-game>
+                $<TARGET_FILE:mockup-mill>)
+        endif()
         if(TARGET calculator-fasm)
             server_test(same_look ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/same_look.py
                 $<TARGET_FILE:calculator> $<TARGET_FILE:calculator-fasm>)

@@ -196,7 +196,7 @@ static uint32_t colour_pixel(uint32_t colour)
  * if there is none left, the program would crash when it draws. */
 static int reserve(int fd, size_t size)
 {
-    static const char zeros[16384];
+    static char zeros[16384]; /* not const: then the library is 16 KB smaller */
 
     while (size > 0) {
         ssize_t written = write(fd, zeros, size < sizeof zeros ? size : sizeof zeros);

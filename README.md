@@ -52,13 +52,13 @@ The usual build types of CMake work as always, for example
 `-DCMAKE_BUILD_TYPE=MinSizeRel` for the smallest library. Without a build type, `CFLAGS`
 alone decide; if there are none either, it is a `Release` build.
 
-To install it for yourself, with the Calculator, its icon and its entry in the menu:
+To install it for yourself, with the two samplers, their icons and entries in the menu:
 
     cmake -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build
     cmake --install build --prefix ~/.local
 
-The entry in the menu works only if `~/.local/bin` is in the `PATH` of the desktop.
+The entries in the menu work only if `~/.local/bin` is in the `PATH` of the desktop.
 
 The checks that run before every merge: `tools/check-all.sh`
 
@@ -68,7 +68,7 @@ The checks that run before every merge: `tools/check-all.sh`
 |---|---|
 | `include/twotone.h` | the public interface |
 | `src/` | the library |
-| `demo/` | TwoTone Calculator (Sampler) with its icon, drawn by `tools/make-icon.py`, and TwoTone Parts (Sampler) |
+| `demo/` | TwoTone Calculator (Sampler) and TwoTone Parts (Sampler), with icons drawn by `tools/make-icon.py`; two mock-ups of larger programs, a long form and the screen of a machine |
 | `docs/` | testing, event loops, measurements |
 | `third_party/` | the source of the bundled font |
 

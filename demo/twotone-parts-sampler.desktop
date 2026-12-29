@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TwoTone Parts (Sampler)
+Comment=Shows every part of the TwoTone Application Toolkit in all its states
+Exec=twotone-parts-sampler
+Icon=twotone-parts-sampler
+StartupWMClass=twotone-parts-sampler
+Terminal=false
+Categories=Development;

@@ -671,6 +671,20 @@ static void need_window(int window_item, int *width, int *height)
     *height = *height > SIZE_MOST ? SIZE_MOST : *height;
 }
 
+/* Finds out if the optional items are there in so much room. The width has been measured
+ * already, and is measured again if that changes something. */
+static void make_room(int window_item, int width)
+{
+    is_narrow = 0;
+    if (!tti_windows[tti_items[window_item].window].has_optional)
+        return;
+    measure(window_item, ACROSS);
+    if (tti_items[window_item].need_width > width) {
+        is_narrow = 1;
+        measure(window_item, ACROSS);
+    }
+}
+
 int tti_layout_need(int window_item, int inside_width, int comfortable, int *width, int *height)
 {
     out_of_memory = 0;
@@ -679,24 +693,13 @@ int tti_layout_need(int window_item, int inside_width, int comfortable, int *wid
     label_width = comfortable ? TTI_LABEL_WIDTH_MOST : TTI_LABEL_WIDTH_LEAST;
     measure(window_item, ACROSS);
     need_window(window_item, width, height);
-    put(window_item, ACROSS, 0, greater(*width, inside_width));
+    inside_width = greater(*width, inside_width);
+    if (!comfortable)
+        make_room(window_item, inside_width);
+    put(window_item, ACROSS, 0, inside_width);
     measure(window_item, DOWN);
-    need_window(window_item, width, height);
+    need_window(window_item, &inside_width, height);
     return out_of_memory ? TT_ERROR_MEMORY : 0;
-}
-
-/* Are the optional items there, in this width? */
-static void make_room(int window_item, int width)
-{
-    tti_window *w = &tti_windows[tti_items[window_item].window];
-
-    w->is_narrow = 0;
-    if (w->has_optional) {
-        is_narrow = 0;
-        measure(window_item, ACROSS);
-        is_narrow = w->is_narrow = tti_items[window_item].need_width > width;
-        measure(window_item, ACROSS);
-    }
 }
 
 int tti_layout_place(int window_item, tti_rect inside)
@@ -713,6 +716,7 @@ int tti_layout_place(int window_item, tti_rect inside)
     if (tti_windows[tti_items[window_item].window].has_help)
         rect.height -= TTI_HELP_HEIGHT + TTI_BORDER;
     make_room(window_item, rect.width);
+    tti_windows[tti_items[window_item].window].is_narrow = is_narrow;
     put(window_item, ACROSS, rect.x, rect.width);
     measure(window_item, DOWN);
     put(window_item, DOWN, rect.y, rect.height);

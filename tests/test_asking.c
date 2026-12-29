@@ -310,6 +310,31 @@ static void check_optional(void)
     CHECK(!tti_windows[place].is_narrow && it(side)->rect.width == 200 && is_drawn_completely());
 }
 
+/* A window opens so large that the optional items have all the room that they need. */
+static void check_optional_height(void)
+{
+    int own = tt_window("Own size", 2);
+    int grid = tt_grid(own, 2);
+    int high = tt_button(grid, "High");
+    int side = tt_panel(grid, "Side");
+    int under = tt_panel(grid, "Under");
+    int log = tt_log(under, 10);
+    int place = tti_window_find(own);
+
+    tt_span(high, 1, 2);
+    tt_button(side, "In the panel");
+    tt_set_size(log, 300, 90);
+    CHECK(tt_set_optional(under, 1) == 0 && tt_show(own) == 0);
+    settle();
+    CHECK(!tti_windows[place].is_narrow && it(log)->rect.height >= 90);
+    CHECK(it(side)->rect.height >= it(side)->need_height);
+    /* Without it, less is enough. */
+    tti_window_resized(place, 250, 100, 1);
+    settle();
+    CHECK(tti_windows[place].is_narrow && tti_windows[place].least_height < 150);
+    CHECK(is_drawn_completely() && tt_close(own) == 0);
+}
+
 static void with_window(void (*check)(void))
 {
     window = tt_window("Asking", TT_COLOURS_2);
@@ -328,6 +353,7 @@ int main(void)
     with_window(check_help);
     with_window(check_careful);
     with_window(check_optional);
+    with_window(check_optional_height);
     tt_quit();
     return check_failures != 0;
 }

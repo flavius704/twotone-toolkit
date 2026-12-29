@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the icon of the Calculator and writes demo/icons/SIZE.png. Two colours,
+"""Draws the icons of the two samplers and writes demo/icons/ID/SIZE.png. Two colours,
 and nothing around it. Small sizes have a drawing of their own; the others are
 whole multiples, so every dot stays sharp. Needed only after changing it here."""
 import os
@@ -33,6 +33,22 @@ LARGE = draw(32, *body(3, 1, 25, 29, 1, 2), (BLACK, 6, 4, 19, 9), (WHITE, 7, 5, 
              *((BLACK, 6 + 5 * i, 15 + 5 * j, 4, 3) for i in range(4) for j in range(2)),
              (BLACK, 6, 25, 9, 3), (BLACK, 16, 25, 4, 3), (BLACK, 21, 25, 4, 3))
 
+# A window with a title, a ticked box, an option, a line of text and a slider.
+PARTS_SMALL = draw(16, *body(0, 1, 14, 12, 1, 2), (BLACK, 1, 3, 12, 1),
+                   *((BLACK, 1 + 2 * i, 2, 1, 1) for i in range(6)),
+                   (BLACK, 2, 5, 3, 3), (BLACK, 6, 6, 6, 1),
+                   (BLACK, 2, 10, 10, 1), (BLACK, 7, 9, 2, 3))
+PARTS_LARGE = draw(32, *body(1, 2, 28, 26, 1, 2), (BLACK, 2, 8, 26, 1),
+                   *((BLACK, 2 + 2 * i + j % 2, 3 + j, 1, 1) for i in range(13) for j in range(5)),
+                   (WHITE, 9, 3, 12, 5), (BLACK, 11, 5, 8, 1),
+                   # the box: a frame, and a cross in it
+                   (BLACK, 4, 11, 7, 7), (WHITE, 5, 12, 5, 5),
+                   *((BLACK, 5 + i, 12 + i, 1, 1) for i in range(5)),
+                   *((BLACK, 9 - i, 12 + i, 1, 1) for i in range(5)),
+                   (BLACK, 13, 12, 12, 1), (BLACK, 13, 15, 8, 1),
+                   # the slider
+                   (BLACK, 4, 22, 22, 1), (BLACK, 15, 20, 4, 5))
+
 
 def with_margin(rows, size):
     margin = (size - len(rows)) // 2
@@ -60,9 +76,16 @@ def png(rows):
         + chunk(b"IDAT", zlib.compress(lines, 9)) + chunk(b"IEND", b"")
 
 
-folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "demo", "icons")
-for size, rows in ((16, SMALL), (22, with_margin(SMALL, 22)), (24, with_margin(SMALL, 24)),
-                   (32, LARGE), (48, larger(SMALL, 3)), (64, larger(LARGE, 2)),
-                   (128, larger(LARGE, 4)), (256, larger(LARGE, 8))):
-    with open(os.path.join(folder, f"{size}.png"), "wb") as file:
-        file.write(png(rows))
+def write(program, small, large):
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "demo", "icons",
+                          program)
+    os.makedirs(folder, exist_ok=True)
+    for size, rows in ((16, small), (22, with_margin(small, 22)), (24, with_margin(small, 24)),
+                       (32, large), (48, larger(small, 3)), (64, larger(large, 2)),
+                       (128, larger(large, 4)), (256, larger(large, 8))):
+        with open(os.path.join(folder, f"{size}.png"), "wb") as file:
+            file.write(png(rows))
+
+
+write("twotone-calculator-sampler", SMALL, LARGE)
+write("twotone-parts-sampler", PARTS_SMALL, PARTS_LARGE)
