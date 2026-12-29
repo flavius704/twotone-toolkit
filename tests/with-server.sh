@@ -122,6 +122,7 @@ END
     export SWAYSOCK TEST_WAYLAND
 fi
 export TEST_SERVER="$server"
+export LC_ALL=C # or texts are sorted differently on each computer; some tests set their own
 result=0
 # In the background, because the shell handles a signal only when it does not
 # wait for a command in the foreground.

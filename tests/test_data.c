@@ -1,4 +1,5 @@
 /* Lists, tables, logs and pictures. */
+#include "compare.h"
 #include "field.h"
 #include "image.h"
 #include "menu.h"
@@ -6,6 +7,7 @@
 #include "rows.h"
 #include "user.h"
 
+#include <locale.h>
 #include <time.h>
 
 static int window;
@@ -119,6 +121,53 @@ static void check_comparing(void)
         }
     CHECK(tti_compare_numbers("-0", "0,00") == 0);
     CHECK(tti_compare_texts("\xFF\xFE", "a") != 0); /* broken bytes are no reason to crash */
+}
+
+/* Is a before b in this language? */
+static int is_before(const char *language, const char *a, const char *b)
+{
+    int result;
+
+    setenv("LC_ALL", language, 1);
+    tti_compare_stop();
+    result = tti_compare_texts(a, b);
+    CHECK((tti_compare_texts(b, a) < 0) == (result > 0));
+    CHECK(tti_compare_texts(a, a) == 0);
+    return result < 0;
+}
+
+static void check_languages(void)
+{
+    const char *before = getenv("LC_ALL");
+    char *old = before == NULL ? NULL : tti_text_copy(before);
+    locale_t lithuanian = newlocale(LC_COLLATE_MASK, "lt_LT.UTF-8", (locale_t)0);
+
+    /* Without a language, C with a caron is a C, and y comes last. */
+    CHECK(is_before("C", "\xC4\x8C" "ia", "Cukrus") && is_before("C", "jis", "yla"));
+    CHECK(is_before("no_SUCH.UTF-8", "\xC4\x8C" "ia", "Cukrus"));
+    CHECK(is_before("C", "a", "B") && is_before("C", "A", "b"));
+    CHECK(is_before("C.UTF-8", "a", "B") && is_before("C.UTF-8", "A", "b"));
+    if (lithuanian != (locale_t)0) {
+        freelocale(lithuanian);
+        /* A letter of its own; and y stands with i. Not every system knows it. */
+        if (is_before("lt_LT.UTF-8", "Cukrus", "\xC4\x8C" "ia"))
+            CHECK(is_before("lt_LT.UTF-8", "yla", "jis"));
+        else
+            printf("This system does not sort in Lithuanian.\n");
+        CHECK(is_before("lt_LT.UTF-8", "a", "B") && is_before("lt_LT.UTF-8", "A", "b"));
+        /* Broken bytes come last, whatever they are. */
+        CHECK(is_before("lt_LT.UTF-8", "zebra", "a\xFF"));
+        CHECK(is_before("lt_LT.UTF-8", "a\xFE", "a\xFF"));
+    } else {
+        printf("Lithuanian is not installed: not tested.\n");
+    }
+    CHECK(strcmp(setlocale(LC_ALL, NULL), "C") == 0); /* the program's settings stay */
+    if (old == NULL)
+        unsetenv("LC_ALL");
+    else
+        setenv("LC_ALL", old, 1);
+    free(old);
+    tti_compare_stop();
 }
 
 static void check_list(void)
@@ -1001,6 +1050,7 @@ static void with_window(void (*check)(void))
 int main(void)
 {
     check_comparing();
+    check_languages();
     CHECK(tt_init(TT_API_1) == 0);
     check_frame_after_click();
     with_window(check_list);

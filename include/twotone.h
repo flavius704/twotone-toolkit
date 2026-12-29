@@ -269,6 +269,9 @@ enum {
 TT_PUBLIC int tt_set_column(int table, int column, const char *heading, int flags);
 /* Sorting changes only the places. An entry keeps its number, so that the number can be
  * its place in your own data. The table stays sorted when entries are added or changed.
+ * Texts are sorted as the user's language has it (LC_COLLATE in the environment). Your
+ * program need not call setlocale() for that, and the toolkit does not do it either. Where
+ * the system does not know the language, letters with accents stand with their plain ones.
  * Column -1 puts them back as they were added. tt_sorted() returns the column. */
 TT_PUBLIC int tt_sort(int table, int column, int descending);
 TT_PUBLIC int tt_sorted(int table, int *descending);

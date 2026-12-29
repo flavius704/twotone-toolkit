@@ -69,12 +69,4 @@ void tti_entries_sort(tti_entries *entries, int column, int descending);
 /* Sorts if it has to be done. */
 void tti_entries_settle(tti_entries *entries);
 
-/* Like strcmp(). Letters with accents stand with their plain ones, and capitals with the
- * small ones; only if all is the same otherwise, that counts, too. */
-int tti_compare_texts(const char *a, const char *b);
-/* A small letter without its accent. */
-int32_t tti_plain_letter(int32_t letter);
-/* The numbers at the beginning, with comma or point. What is no number comes last. */
-int tti_compare_numbers(const char *a, const char *b);
-
 #endif

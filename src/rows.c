@@ -1,4 +1,5 @@
 #include "rows.h"
+#include "compare.h"
 #include "input.h"
 #include "layout.h"
 #include "look.h"

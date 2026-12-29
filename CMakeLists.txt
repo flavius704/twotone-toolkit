@@ -32,6 +32,7 @@ set(sources
     src/input.c
     src/item.c
     src/entries.c
+    src/compare.c
     src/rows.c
     src/image.c
     src/editor.c
@@ -70,6 +71,14 @@ endif()
 if(TWOTONE_HAS_STATVFS_MOUNTS OR TWOTONE_HAS_GETMNTINFO)
     list(APPEND sources src/places_bsd.c)
     list(APPEND definitions TWOTONE_HAS_GETMNTINFO)
+endif()
+
+# In POSIX, but not everywhere. Without it, texts are sorted in an order of our own.
+set(CMAKE_REQUIRED_DEFINITIONS -D_POSIX_C_SOURCE=200809L)
+check_symbol_exists(strcoll_l "string.h;locale.h" TWOTONE_HAS_STRCOLL_L)
+unset(CMAKE_REQUIRED_DEFINITIONS)
+if(TWOTONE_HAS_STRCOLL_L)
+    list(APPEND definitions TWOTONE_HAS_STRCOLL_L)
 endif()
 
 if(TWOTONE_X)

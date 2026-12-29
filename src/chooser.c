@@ -1,4 +1,5 @@
 #include "chooser.h"
+#include "compare.h"
 #include "entries.h"
 #include "event.h"
 #include "field.h"

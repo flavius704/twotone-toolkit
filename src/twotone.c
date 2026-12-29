@@ -2,6 +2,7 @@
 #include "twotone.h"
 #include "ask.h"
 #include "clipboard.h"
+#include "compare.h"
 #include "event.h"
 #include "item.h"
 #include "system_font.h"
@@ -67,6 +68,7 @@ void tt_quit(void)
     tti_items_forget_all();
     tti_clipboard_stop();
     tti_system_fonts_forget();
+    tti_compare_stop();
     tti_server->disconnect();
     tti_server = NULL;
     tti_events_stop();
