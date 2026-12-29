@@ -30,3 +30,37 @@ uses them, so the highest number is the honest one.
 
 A real X server with a screen adds its own time to the start. That was not
 measured.
+
+## M4 and M6, 2026-12-29
+
+The Calculator in C and the Parts Sampler, X-only build of type Release, on Xvfb
+(`tools/measure.sh 60`). M6 has all parts. Its build includes TrueType, which is
+loaded only when a program asks for a font of the system.
+
+| | Goal | M4 | M6 |
+|---|---|---|---|
+| Own memory of the Calculator (private) | under 2 MB | 684 KB | 984 KB |
+| Start of the Calculator to visible window | under 100 ms | 8.0 ms, at most 12.1 ms | 9.3 ms, at most 11.1 ms |
+| Calculator in C, stripped | | 22,776 bytes | 22,776 bytes |
+| Own memory of the Parts Sampler (private) | under 3 MB | | 1,948 KB |
+| Start of the Parts Sampler to visible window | | | 55 ms, at most 60 ms |
+| Wake-ups in 60 seconds idle, both programs | 0 | 0 | 0 |
+| Lines without font data and tests | about 6,000 | 5,653 | 18,175 |
+
+Also no wake-ups in 60 seconds, on X and on Wayland: a window with a text cursor,
+and an open file chooser.
+
+`libtwotone.so` in M6, stripped, without its 131 to 133 KB of font data. The goal
+is under 250 KB:
+
+| Build type | X | X and Wayland |
+|---|---|---|
+| MinSizeRel | 193 KB | 235 KB |
+| RelWithDebInfo (`-O2`) | 242 KB | **291 KB** |
+| Release (`-O3`) | **297 KB** | **351 KB** |
+
+Those over the goal are in bold. 1 KB is 1,000 bytes there.
+
+On X, a table with 10,000 rows and five columns opens in about 0.2 seconds. The
+file chooser shows a folder with 5,000 files in 0.04 seconds, and one with 50,000
+in under a second.
