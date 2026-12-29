@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 
+import traffic
 from sway import Program, Screen, User, clock, swaymsg, windows
 
 HERE, THERE = (200, 100), (800, 100) # our window and the other one
@@ -195,7 +196,7 @@ def one_round(both):
     for again in range(3):
         if both.has_keyboard():
             break
-        if not comes(lambda: below_the_bar() == both.rest):
+        if not comes(lambda: not traffic.left_menu_open(both.logs[0])):
             return "a menu stayed open without the keyboard"
         if again == 2:
             return "the keyboard did not come back"

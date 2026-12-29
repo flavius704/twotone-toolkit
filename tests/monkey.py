@@ -211,7 +211,7 @@ def still_listens():
     # back, although it calls the window active. Then the mouse has to do it.
     if way == "keyboard" and wayland and not traffic.has_keyboard(log):
         shutil.copy(log, f"{log}-silent-{silent + 1}")
-        if traffic.has_open_menu(log):
+        if traffic.left_menu_open(log):
             sys.exit(f"A menu stayed open without the keyboard, seed {seed}, see {log}")
         quit_with_mouse()
         if has_ended():

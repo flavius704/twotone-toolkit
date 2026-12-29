@@ -31,15 +31,19 @@ def has_keyboard(path):
     return last == "enter"
 
 
-def has_open_menu(path):
-    """Without the keyboard, no menu of ours may stay open."""
-    popups = set()
+def left_menu_open(path):
+    """A menu that is open when we lose the keyboard has to close. One that the user opens
+    with the mouse after that is as it should be: Sway does not say anything more."""
+    popups, had_to_close = set(), set()
     for sent, thing, name, values in messages(path):
         if sent and name == "get_popup":
             popups.add(new_object(values))
         elif sent and thing.startswith("xdg_popup#") and name == "destroy":
             popups.discard(thing)
-    return bool(popups)
+            had_to_close.discard(thing)
+        elif not sent and thing.startswith("wl_keyboard#") and name in ("enter", "leave"):
+            had_to_close = set(popups) if name == "leave" else set()
+    return bool(had_to_close)
 
 
 def two_sizes_by_turns(path, since):
