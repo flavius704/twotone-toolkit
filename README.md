@@ -88,16 +88,19 @@ does every part that is disabled.
   calling `tt_unwatch()` first, `poll()` in glibc does not report it, and without a time limit
   it never returns: the program hears nothing any more. Repaired on 27 December 2026 in
   [hurdkit/glibc, pull request 22](https://github.com/hurdkit/glibc/pull/22), so it depends on
-  the glibc of the system. Our test `test_closed` is expected to fail there until then.
+  the glibc of the system. Our test `test_closed` expects the fault there until then.
 - **X: a lost server.** A program can connect again as often as it likes. No open file stays
-  behind. But if a text field had the keyboard, Xlib's input method keeps 35 to 50 KB each
-  time: closing it would need an answer from the server that is gone.
+  behind. But if a text field had the keyboard, Xlib's input method keeps about 400 KB each
+  time (35 KB in the language "C"): closing it would need an answer from the server that is
+  gone.
 - **X: an open menu holds the mouse,** so that a click beside it closes it. If the program
   hangs at that moment, no other program gets clicks until it is ended. The keyboard is never
   taken.
-- **Sway 1.12, programs that use X:** a window that is opened while Sway is still starting may
-  never appear. On OpenBSD this also happened later, now and then. It happens to any program
-  that uses X, so it is nothing we can repair. Under Wayland itself it does not happen.
+- **Sway 1.12, programs that use X:** now and then Sway does not show a window that is there,
+  whichever program opened it: [Sway issue 9316](https://github.com/swaywm/sway/issues/9316).
+  Repaired in wlroots on 14 October 2026 in
+  [commit 08a9f9f1](https://gitlab.freedesktop.org/wlroots/wlroots/-/commit/08a9f9f14fc8fd173d1768588699d2e152b6cde6).
+  We met it on OpenBSD. Under Wayland itself it does not happen.
 
 ## Where things are
 

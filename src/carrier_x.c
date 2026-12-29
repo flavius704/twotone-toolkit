@@ -10,10 +10,8 @@
 #include <X11/XKBlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
+#include <X11/Xlibint.h> /* for the lock of a connection */
 #include <X11/Xutil.h>
-#ifdef __OpenBSD__
-#include <X11/Xlibint.h> /* for LockDisplay() */
-#endif
 #include <locale.h>
 #include <poll.h>
 #include <stdlib.h>
@@ -84,17 +82,28 @@ static int on_io_error(Display *where)
 /* Without this Xlib calls exit() when the server goes away.
  *
  * Xlib has opened its lock before it calls this, and opens it again afterwards. Most systems
- * let that pass, but OpenBSD ends the program. No header says so, and it cannot be tried out
- * without the program ending. So there, and only there, the lock is closed here once more. */
+ * let that pass, but OpenBSD ends the program. A version that is repaired would close it in
+ * between. So from here on Xlib has no lock at all: only one thread uses this connection. It
+ * gets it back to be closed. */
+static struct _XLockPtrs *lock_functions;
+
 static void on_lost(Display *where, void *data)
 {
-#ifdef __OpenBSD__
-    LockDisplay(where);
-#endif
-    (void)where;
     (void)data;
     lost = 1;
+    if (where->lock_fns != NULL)
+        lock_functions = where->lock_fns;
+    where->lock_fns = NULL;
 }
+
+static void give_lock_back(void)
+{
+    if (lock_functions != NULL)
+        display->lock_fns = lock_functions;
+    lock_functions = NULL;
+}
+#else
+static void give_lock_back(void) {}
 #endif
 
 /* The resource Xft.dpi is where desktops write the resolution of the screen. */
@@ -123,11 +132,11 @@ static int find_scale(void)
 
 static void x_disconnect(void)
 {
-    if (!lost) {
-        if (input_method != NULL)
-            XCloseIM(input_method);
-        XFreeGC(display, pen);
-    }
+    /* It would wait for an answer of the server. */
+    if (!lost && input_method != NULL)
+        XCloseIM(input_method);
+    give_lock_back();
+    XFreeGC(display, pen);
     XCloseDisplay(display);
     XSetErrorHandler(other_error_handler);
     XSetIOErrorHandler(other_io_handler);
@@ -341,6 +350,8 @@ static void place(int window, const tti_opening *opening, int width, int height,
     }
     if (*x + width > DisplayWidth(display, screen))
         *x = DisplayWidth(display, screen) - width;
+    if (*y + height > DisplayHeight(display, screen))
+        *y = DisplayHeight(display, screen) - height;
     if (*x < 0)
         *x = 0;
     if (*y < 0)
@@ -966,8 +977,10 @@ static int has_lost_focus(int window)
     for (int i = 0;; i++) {
         Window now;
         int revert;
+        int with_focus;
         XGetInputFocus(display, &now, &revert);
-        if (now == windows[window].id)
+        with_focus = find_window(now);
+        if (with_focus >= 0 && tti_window_with_keyboard(with_focus) == window)
             return 0;
         if ((now != None && now != PointerRoot) || i == TRIES || lost)
             return 1;
@@ -981,8 +994,7 @@ static int has_lost_focus(int window)
  * It is no reason that a hotkey program looks at a key. The event may be old, so the server
  * is asked who has the focus now.
  *
- * Which of our windows had it does not matter: a list in a dialog also gets the keys of the
- * window behind it. */
+ * A list in a dialog also gets the keys of the window behind it, so that one may have it too. */
 static void close_menus(int mode)
 {
     if (mode != NotifyNormal && mode != NotifyWhileGrabbed)

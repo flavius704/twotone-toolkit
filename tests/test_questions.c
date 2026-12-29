@@ -249,13 +249,30 @@ static int is_path(const char *wanted)
 }
 
 /* The message that stands above the file chooser, or 0. */
-static int message_of(int question)
+static int message_now(int question)
 {
     settle();
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
         if (tti_windows[i].kind != 0 && tti_windows[i].owner == place_of(question))
             return tti_item_handle(tti_windows[i].item);
     return 0;
+}
+
+/* On a slow computer, a thread may need so long for a folder that the user is told so. That
+ * message closes itself, and is not the one that we wait for. */
+static int message_of(int question)
+{
+    char text[600] = "";
+    int message = message_now(question);
+
+    for (int i = 0; i < 100 && message != 0; i++) {
+        tt_text(part(message, TTI_LABEL, 0), text, sizeof text);
+        if (strstr(text, "has not answered yet") == NULL)
+            break;
+        tt_wait(&event, 100);
+        message = message_now(question);
+    }
+    return message;
 }
 
 /* The buttons of a file chooser, in their order. */
@@ -477,20 +494,16 @@ static void name_folder(int question, const char *name)
     CHECK(line > 0 && has_frame(part(line, TTI_FIELD, 0)));
     CHECK(tt_set_text(part(line, TTI_FIELD, 0), name) == 0);
     key(line, TT_KEY_ENTER, 0);
-    settle();
+    message_of(question); /* until the folder is made, or cannot be made */
     CHECK(!is_open(line));
 }
 
 /* The message says this, and goes. */
 static int is_told(int question, const char *part_of_it)
 {
-    int message;
+    int message = message_of(question);
     char text[600] = "";
 
-    /* A thread has to find that out first. */
-    for (int i = 0; i < 50 && message_of(question) == 0; i++)
-        tt_wait(&event, 100);
-    message = message_of(question);
     if (message == 0)
         return 0;
     tt_text(part(message, TTI_LABEL, 0), text, sizeof text);

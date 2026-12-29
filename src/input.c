@@ -1420,8 +1420,7 @@ static int focused_handle(int window)
     return focus < 0 ? 0 : tti_item_handle(focus);
 }
 
-/* Some servers let the owner cover its dialog. Then the keyboard still has to reach it. */
-static int window_with_keyboard(int window)
+int tti_window_with_keyboard(int window)
 {
     while (dialog_of(window) >= 0)
         window = dialog_of(window);
@@ -1443,7 +1442,7 @@ static void key_again(int window, int code, int key, int modifiers, const char *
         tti_menu_key(key, modifiers);
         return;
     }
-    window = window_with_keyboard(window);
+    window = tti_window_with_keyboard(window);
     if (again.item != focused_handle(window)) {
         again.code = -1;
         return;
@@ -1471,7 +1470,7 @@ static void key_down(int window, int code, int key, int modifiers, const char *t
         tti_menu_key(key, modifiers);
         return;
     }
-    window = window_with_keyboard(window);
+    window = tti_window_with_keyboard(window);
     if (typed(window, key, modifiers, text)) {
         repeat_later(window, code);
         return;

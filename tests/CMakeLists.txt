@@ -150,7 +150,8 @@ foreach(server ${servers})
     if(CMAKE_SYSTEM_NAME STREQUAL "GNU")
         # A fault of poll() on the Hurd, which a newer glibc does not have. When this is
         # reported, it is repaired there, and these lines can go.
-        set_tests_properties(test_closed_${server} PROPERTIES WILL_FAIL TRUE)
+        set_tests_properties(test_closed_${server} PROPERTIES PASS_REGULAR_EXPRESSION
+            "poll\\(\\) does not report a closed descriptor")
     endif()
     # Where users may not have mounts of their own, this cannot be tested.
     if(can_mount EQUAL 0)

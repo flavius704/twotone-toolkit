@@ -246,9 +246,9 @@ class Program:
 
 
 def wait_for_manager():
-    """Sway 1.12 may never show a window of X that came while Sway was still getting ready to
-    manage windows, whichever program made it. No sign of being ready comes late enough, so
-    this opens windows until it shows one."""
+    """Sway does not take over a window of X that is older than its own part for X, whichever
+    program made it. So the tests wait for that part, as they wait for the server. No sign of
+    it comes late enough: this opens windows until Sway lists one."""
     x = ctypes.CDLL(ctypes.util.find_library("X11"))
     x.XOpenDisplay.restype = ctypes.c_void_p
     x.XDefaultRootWindow.restype = ctypes.c_ulong

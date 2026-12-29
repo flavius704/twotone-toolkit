@@ -112,6 +112,8 @@ void tti_window_own_title(int window, int on);
 void tti_window_close_wanted(int window);
 void tti_window_focused(int window); /* it has got the keyboard */
 void tti_window_dismissed(int window); /* a menu was closed by the server */
+/* Itself, or its dialog: some servers let the owner cover it. That gets the keys then. */
+int tti_window_with_keyboard(int window);
 
 enum { TTI_MOVE = 1, TTI_PRESS = 2, TTI_RELEASE = 3, TTI_LEAVE = 4 };
 /* The time is the server's clock in milliseconds, or 0 if it says none. */
