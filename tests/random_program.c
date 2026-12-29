@@ -95,7 +95,7 @@ static void set_any_picture(void)
     static uint32_t pixels[100 * 100];
     int width = below(5) ? 1 + below(100) : any_number();
     int height = below(5) ? 1 + below(100) : any_number();
-    int format = below(9) ? 1 + below(2) : any_number();
+    int format = below(9) ? 1 + below(3) : any_number();
     int is_small = width <= 100 && height <= 100;
 
     pixels[below(100 * 100)] = (uint32_t)rand();
@@ -151,7 +151,11 @@ static void call_something(void)
     case 13: check(tt_set_text(any_handle(), any_text())); break;
     case 14:
     case 15: check(tt_set_enabled(any_handle(), below(4))); break;
-    case 16: check(tt_set_stop(any_handle(), below(3) - 1)); break;
+    case 16:
+        check(tt_set_stop(any_handle(), below(3) - 1));
+        check(tt_set_colours(any_handle(), below(9) ? below(1 << 24) : any_number(),
+                             below(9) ? below(1 << 24) : any_number()));
+        break;
     case 17: check(tt_set_key(any_handle(), below(4) ? 32 + below(100) : any_number(),
                               below(4) ? below(8) : any_number())); break;
     case 18: check(tt_set_font(any_handle(), any_text(), below(2) ? 32 : any_number())); break;
@@ -308,6 +312,7 @@ static void invent_input(void)
 
 int main(int count, char **arguments)
 {
+    static const char *const schemes[] = {"", "white on black", "green on black", "nonsense"};
     time_t end;
     tt_event event;
     long calls = 0;
@@ -318,6 +323,7 @@ int main(int count, char **arguments)
         return 2;
     setenv("HOME", "/usr/include", 1);
     srand((unsigned)atoi(arguments[1]));
+    setenv("TT_COLOURS", schemes[below(4)], 1);
     memset(long_text, 'W', sizeof long_text - 1);
     end = time(NULL) + atoi(arguments[2]);
     result = tt_init(TT_API_1);

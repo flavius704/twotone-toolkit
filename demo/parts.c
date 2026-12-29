@@ -16,6 +16,7 @@ static struct {
     int measure;                     /* the page "Text" */
     int games, wood, woods, log;     /* the page "Data" */
     int black[2], coloured;          /* the places for pictures */
+    int photo;                       /* is the first one a photograph? */
     int message, line, open, save, folder; /* the page "Asking": its buttons */
     int answers;                     /* the log beside them */
     int jobs, play, edit, full, gone; /* a list, and its context menu */
@@ -285,18 +286,44 @@ static void data_page(int page)
     parts.black[0] = tt_picture(panel);
 }
 
+enum { RED = 0xC01818, GREEN = 0x0B6B2E, YELLOW = 0xFFD633, WHITE = 0xFFFFFF };
+
 static void picture_page(int page)
 {
     int grid = tt_grid(page, 2);
     int panel = tt_panel(grid, "Two colours");
+    int row;
+    int item;
 
+    tt_weight(grid, 1, 1);
     parts.black[1] = tt_picture(panel);
     tt_weight(parts.black[1], 1, 1);
-    tt_label(panel, "The program made this picture itself.");
+    parts.photo = tt_check(panel, "Like a photograph: never a negative");
+    tt_set_value(parts.photo, 1);
     panel = tt_panel(grid, "Full colour");
     parts.coloured = tt_picture(panel);
     tt_weight(parts.coloured, 1, 1);
-    tt_label(panel, "Only in a window that declared full colour, or nothing.");
+    tt_label(panel, "Only in a window that declared full colour.");
+
+    row = tt_grid(tt_panel(page, "Colours of their own"), 5);
+    item = tt_button(row, "Stop");
+    tt_set_stop(item, 1);
+    tt_set_colours(item, RED, WHITE);
+    tt_weight(item, 0, 0);
+    item = tt_button(row, "Start");
+    tt_set_colours(item, GREEN, WHITE);
+    tt_weight(item, 0, 0);
+    item = tt_button(row, "Disabled");
+    tt_set_colours(item, RED, WHITE);
+    tt_set_enabled(item, 0);
+    tt_weight(item, 0, 0);
+    item = tt_label(row, " Spindle: 84 \xC2\xB0" "C ");
+    tt_set_colours(item, YELLOW, 0x000000);
+    tt_weight(item, 0, 0);
+    item = tt_progress(row);
+    tt_set_value(item, 60);
+    tt_set_colours(item, WHITE, RED);
+    tt_weight(item, 1, 0);
 }
 
 /* ---- Asking ---- */
@@ -388,7 +415,8 @@ static int show_answer(const tt_event *event)
 /* The place has another size now, so there has to be another picture. */
 static int draw_picture(int item)
 {
-    int format = item == parts.coloured ? TT_PICTURE_RGB : TT_PICTURE_BITS;
+    int is_photo = 1;
+    int format = TT_PICTURE_RGB;
     int width = 0;
     int height = 0;
     int stride;
@@ -397,6 +425,10 @@ static int draw_picture(int item)
 
     if (result != 0 || width < 1 || height < 1)
         return result;
+    if (item != parts.coloured) {
+        tt_value(parts.photo, &is_photo);
+        format = is_photo ? TT_PICTURE_PHOTO : TT_PICTURE_BITS;
+    }
     stride = format == TT_PICTURE_RGB ? width * 4 : (width + 7) / 8;
     pixels = malloc((size_t)stride * (size_t)height);
     if (pixels == NULL)
@@ -544,6 +576,8 @@ static int run(void)
             result = press(event.item);
         if (event.type == TT_EVENT_CHANGE && event.item == parts.speed)
             result = show_speed();
+        if (event.type == TT_EVENT_CHANGE && event.item == parts.photo)
+            result = draw_picture(parts.black[1]);
         if (event.type == TT_EVENT_CHANGE && event.item == parts.measure)
             result = check_measure();
         if (event.type == TT_EVENT_CHANGE &&

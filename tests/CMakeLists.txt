@@ -17,6 +17,7 @@ endfunction()
 twotone_test(test_start)
 twotone_test(test_font)
 twotone_test(test_editor)
+twotone_test(test_colours)
 twotone_test(test_picture)
 
 # Compares with the stored pictures. What it drew is left in the build
@@ -176,6 +177,8 @@ if(TWOTONE_WAYLAND AND PYTHON3)
         if(TARGET parts)
             server_test(drive_parts ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_parts.py
                 $<TARGET_FILE:parts>)
+            server_test(drive_scheme ${server} ${PYTHON3}
+                ${CMAKE_CURRENT_SOURCE_DIR}/drive_scheme.py $<TARGET_FILE:parts>)
         endif()
         if(TARGET mockup-mill)
             server_test(drive_mockups ${server} ${PYTHON3}

@@ -28,6 +28,8 @@ int tti_image_set(tti_image *image, int format, int width, int height, int strid
 /* The place in the window, in pixels. */
 tti_rect tti_image_place(const tti_item *item);
 void tti_image_draw(tti_picture *picture, const tti_item *item, int state);
+/* What can be seen of a picture in colours, in this part of the window. 0 if nothing. */
+int tti_image_seen(const tti_item *item, tti_rect part, tti_coloured *coloured);
 /* The items have got their places: tells the program which sizes are others now. */
 void tti_images_placed(int window);
 

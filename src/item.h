@@ -3,6 +3,7 @@
 #ifndef TTI_ITEM_H
 #define TTI_ITEM_H
 
+#include "colours.h"
 #include "entries.h"
 #include "font.h"
 #include "picture.h"
@@ -71,6 +72,8 @@ typedef struct {
     const tti_font *font;
     int disabled, stop, centred;
     int ticks;      /* a menu entry that can be ticked: then it has a value, 0 or 1 */
+    int has_colours;  /* tt_set_colours(), and these: */
+    tti_pair colours; /* of the text and of what is behind it */
     int belongs_to; /* of a context menu: the item that the user points at */
     int optional;   /* it goes away when the window is too narrow */
     char *help;     /* for the line at the bottom of the window, or NULL */

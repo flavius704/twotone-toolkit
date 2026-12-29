@@ -208,7 +208,7 @@ int tt_picture(int parent)
     int item = tti_add(TTI_PICTURE, tti_find_parent(parent), "");
 
     if (item >= 0)
-        tti_windows[tti_items[item].window].pictures++;
+        tti_windows[tti_items[item].window].coloured++;
     return tti_handle_or_error(item);
 }
 
@@ -631,6 +631,49 @@ int tt_set_range(int handle, int least, int most, int step)
     if (it->kind == TTI_NUMBER && value != it->value)
         return tti_field_set_number(item, value);
     it->value = value;
+    return 0;
+}
+
+static int is_colour(int colour) { return colour >= 0 && colour <= 0xFFFFFF; }
+
+/* What has one place for its text, and a frame around it, or none. */
+static int can_have_colours(int kind)
+{
+    switch (kind) {
+    case TTI_BUTTON:
+    case TTI_LABEL:
+    case TTI_DISPLAY:
+    case TTI_FIELD:
+    case TTI_AREA:
+    case TTI_LOG:
+    case TTI_LIST:
+    case TTI_TABLE:
+    case TTI_DROPDOWN:
+    case TTI_PROGRESS: return 1;
+    default: return 0;
+    }
+}
+
+int tt_set_colours(int handle, int background, int text)
+{
+    int item = tti_find_own(handle);
+    int is_none = background == TT_COLOUR_OF_USER && text == TT_COLOUR_OF_USER;
+    tti_window *w;
+
+    if (item < 0)
+        return item;
+    if (!can_have_colours(tti_items[item].kind))
+        return TT_ERROR_HANDLE;
+    if (!is_none && (!is_colour(background) || !is_colour(text) || background == text))
+        return TT_ERROR_VALUE;
+    w = &tti_windows[tti_items[item].window];
+    if (w->colours != TT_COLOURS_FULL)
+        return TT_ERROR_COLOURS;
+    w->coloured += !is_none - tti_items[item].has_colours;
+    tti_items[item].has_colours = !is_none;
+    if (!is_none)
+        tti_items[item].colours = (tti_pair){(uint32_t)text, (uint32_t)background};
+    tti_input_changed(item);
     return 0;
 }
 

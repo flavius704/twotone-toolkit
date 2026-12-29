@@ -80,7 +80,7 @@ wait_for() { # file
     done
 }
 
-unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK TT_SCALE TT_BACKEND || true
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK TT_SCALE TT_BACKEND TT_COLOURS || true
 DISPLAY=
 watch > /dev/null 2>&1 < /dev/null &
 watcher=$!
@@ -122,6 +122,7 @@ END
     export SWAYSOCK TEST_WAYLAND
 fi
 export TEST_SERVER="$server"
+export XDG_CONFIG_HOME="$work/settings" # nobody's: there are none
 export LC_ALL=C # or texts are sorted differently on each computer; some tests set their own
 result=0
 # In the background, because the shell handles a signal only when it does not

@@ -121,7 +121,11 @@ int main(int count, char **arguments)
     printf("start to visible window: %.1f ms (middle of %d), at most %.1f ms\n",
            (double)took[STARTS / 2] / 1000, STARTS, (double)took[STARTS - 1] / 1000);
     sleep(1);
-    printf("private memory: %ld KB\n", read_number(child, "smaps_rollup", "Private_"));
+    /* What was only read from a file can be dropped and read again, and is shared as soon
+     * as a second program uses the same library. */
+    printf("private memory: %ld KB, of which written to: %ld KB\n",
+           read_number(child, "smaps_rollup", "Private_"),
+           read_number(child, "smaps_rollup", "Private_Dirty"));
     before = read_number(child, "status", "voluntary_ctxt_switches");
     sleep((unsigned)atoi(arguments[1]));
     printf("wake-ups in %s seconds: %ld\n", arguments[1],

@@ -35,6 +35,7 @@ set(sources
     src/compare.c
     src/rows.c
     src/image.c
+    src/colours.c
     src/editor.c
     src/field.c
     src/clipboard.c

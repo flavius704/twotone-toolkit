@@ -29,7 +29,7 @@ typedef struct {
     int focus;            /* the item that Tab goes on from, or -1 */
     int focus_shown;      /* only when the keyboard is used */
     int colours;          /* TT_COLOURS_... */
-    int pictures;         /* how many places for pictures it has */
+    int coloured;         /* how many items may have colours of their own */
     int has_help;         /* a line at the bottom explains things: tt_set_help() */
     const char *explained; /* the text that was drawn there last */
     int hovered;          /* what the pointer is over, if there is that line; or -1 */

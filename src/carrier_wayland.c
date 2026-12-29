@@ -172,18 +172,7 @@ static int surface_units(const wayland_window *w, int units)
 
 /* The server wants blue, green, red and alpha, in this order in memory,
  * whatever the byte order of the machine is. */
-static uint32_t pixel(int colour, int alpha)
-{
-    unsigned char bytes[4];
-    uint32_t value;
-
-    memset(bytes, colour, 3);
-    bytes[3] = (unsigned char)alpha;
-    memcpy(&value, bytes, sizeof value);
-    return value;
-}
-
-static uint32_t colour_pixel(uint32_t colour)
+static uint32_t pixel(uint32_t colour)
 {
     unsigned char bytes[4] = {(unsigned char)colour, (unsigned char)(colour >> 8),
                               (unsigned char)(colour >> 16), 255};
@@ -322,7 +311,8 @@ static void show_arrow(const wayland_window *w)
                 int column = x / scale;
                 char dot = row < ARROW_HEIGHT && column < ARROW_WIDTH ? arrow[row][column] : ' ';
                 cursor_buffer.pixels[y * width + x] =
-                    dot == '#' ? pixel(0, 255) : dot == '.' ? pixel(255, 255) : pixel(0, 0);
+                    dot == '#' ? pixel(tti_scheme.ink)
+                             : dot == '.' ? pixel(tti_scheme.paper) : 0;
             }
         }
     }
@@ -1840,10 +1830,11 @@ static int wayland_open(int window, const tti_opening *opening)
 
 /* ---- Sending pictures ---- */
 
-static void expand(wayland_buffer *buffer, const tti_picture *picture, tti_rect area)
+static void expand(wayland_buffer *buffer, const tti_picture *picture, tti_rect area,
+                   tti_pair pair)
 {
-    uint32_t ink = pixel(0, 255);
-    uint32_t paper = pixel(255, 255);
+    uint32_t ink = pixel(pair.ink);
+    uint32_t paper = pixel(pair.paper);
 
     for (int y = area.y; y < area.y + area.height; y++) {
         const unsigned char *bits = picture->bits + (size_t)y * (size_t)picture->stride;
@@ -1856,18 +1847,23 @@ static void expand(wayland_buffer *buffer, const tti_picture *picture, tti_rect 
 /* The server takes 32 bits per pixel from everybody. */
 static int wayland_has_colours(void) { return 1; }
 
-static void put_in_colours(int window, wayland_buffer *buffer, tti_rect area)
+static void put_in_colours(int window, wayland_buffer *buffer, const tti_picture *picture,
+                           tti_rect area)
 {
     tti_coloured coloured;
 
     for (int at = tti_window_coloured(window, -1, area, &coloured); at >= 0;
          at = tti_window_coloured(window, at, area, &coloured)) {
         tti_rect rect = coloured.rect;
+        if (coloured.pixels == NULL) {
+            expand(buffer, picture, rect, coloured.pair);
+            continue;
+        }
         for (int y = 0; y < rect.height; y++) {
             const uint32_t *from = coloured.pixels + (size_t)y * (size_t)coloured.stride;
             uint32_t *to = buffer->pixels + (size_t)(rect.y + y) * (size_t)buffer->width + rect.x;
             for (int x = 0; x < rect.width; x++)
-                to[x] = colour_pixel(from[x]);
+                to[x] = pixel(from[x]);
         }
     }
 }
@@ -1893,8 +1889,8 @@ static int wayland_send(int window, const tti_picture *picture, tti_rect pixels)
         if (error != 0)
             return error;
     }
-    expand(buffer, picture, buffer->stale);
-    put_in_colours(window, buffer, buffer->stale);
+    expand(buffer, picture, buffer->stale, tti_scheme);
+    put_in_colours(window, buffer, picture, buffer->stale);
     buffer->stale = (tti_rect){0, 0, 0, 0};
     buffer->busy = 1;
     wl_surface_set_buffer_scale(w->surface, w->density);

@@ -20,9 +20,10 @@ extern "C" {
 
 #define TT_API_1 1
 
-/* How many colours a window may use. That decides only which pictures it can show:
- * everything else looks the same in all windows. A dialog has the colours of the window
- * that it belongs to. TT_COLOURS_16 and TT_COLOURS_256 are not built yet. */
+/* How many colours a window may use. That decides only which pictures it can show, and
+ * whether its parts can have colours of their own: everything else looks the same in all
+ * windows. A dialog has the colours of the window that it belongs to. TT_COLOURS_16 and
+ * TT_COLOURS_256 are not built yet. */
 enum {
     TT_COLOURS_FULL = 0,
     TT_COLOURS_2 = 2,
@@ -108,7 +109,7 @@ enum {
     TT_ERROR_SYSTEM = -9,        /* the operating system refused something */
     TT_ERROR_STARTED = -10,      /* tt_init() was called twice */
     TT_ERROR_FULL = -11,         /* too many windows, items, entries, fonts or descriptors */
-    TT_ERROR_COLOURS = -12       /* a picture in colours for a window with two, or a
+    TT_ERROR_COLOURS = -12       /* colours, or a picture in colours, for a window with two, or a
                                   * window in colours on a display that has too few */
 };
 
@@ -298,11 +299,15 @@ TT_PUBLIC int tt_selected(int item, int entry); /* 1, 0, or an error */
  * stride is how many bytes there are from one row of the picture to the next. The
  * pixels are copied. NULL takes the picture away; the other numbers are 0 then. */
 enum {
-    TT_PICTURE_BITS = 1, /* a bit for each pixel, 1 is black. The highest bit of a byte
-                          * is at the left, as in the files that are called PBM */
-    TT_PICTURE_RGB = 2   /* 32 bits, a uint32_t, for each pixel: 0xRRGGBB. The highest 8
+    TT_PICTURE_BITS = 1, /* a bit for each pixel, 1 is ink: black, or what the user has
+                          * chosen for it. The highest bit of a byte is at the left, as in
+                          * the files that are called PBM */
+    TT_PICTURE_RGB = 2,  /* 32 bits, a uint32_t, for each pixel: 0xRRGGBB. The highest 8
                           * mean nothing and should be 0. Only in a window with
                           * TT_COLOURS_FULL */
+    TT_PICTURE_PHOTO = 3 /* like TT_PICTURE_BITS, but 1 is the darker one of both colours. A
+                          * photograph would be a negative in white on black otherwise. A
+                          * drawing or a letter should not be one of these */
 };
 TT_PUBLIC int tt_set_picture(int item, int format, int width, int height, int stride,
                              const void *pixels);
@@ -371,6 +376,20 @@ TT_PUBLIC int tt_set_focus(int item);
  * button with a key belongs outside of all pages. In a dialog, Enter presses the button
  * that has the frame, and only otherwise the one that has Enter as its key. */
 TT_PUBLIC int tt_set_key(int item, int key, int modifiers);
+/* Everything has two colours, ink and paper. They are black on white, or what the user has
+ * chosen for all programs: a program cannot ask for others.
+ *
+ * But in a window with TT_COLOURS_FULL, a single part can have its own two, for the text and
+ * for what is behind it, such as a red button that stops something. Each is 0xRRGGBB. The
+ * frame around it stays as it is. A button that is pressed, or a row that is chosen, has
+ * both the other way round; a stop button has them so at rest that background is what is
+ * seen most. TT_COLOUR_OF_USER twice takes them away again. TT_ERROR_COLOURS in a window
+ * with two colours.
+ *
+ * For buttons, labels, displays, fields, text areas, logs, lists, tables, drop-down lists and
+ * progress bars. Never let a colour alone say something: not everybody can see it. */
+enum { TT_COLOUR_OF_USER = -1 };
+TT_PUBLIC int tt_set_colours(int item, int background, int text);
 /* For buttons only. A stop button is black at rest, so that it is found at once.
  * It is not an emergency stop: that is a switch on the machine, which cuts the
  * power and works without any software. Do not call a button that. */

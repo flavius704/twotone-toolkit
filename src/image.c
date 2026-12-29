@@ -1,4 +1,5 @@
 #include "image.h"
+#include "colours.h"
 #include "input.h"
 #include "layout.h"
 #include "look.h"
@@ -38,13 +39,15 @@ static unsigned char turned(unsigned char byte)
     return (unsigned char)result;
 }
 
-/* In files the highest bit is at the left, in our pictures the lowest. */
+/* In files the highest bit is at the left, in our pictures the lowest. In a photograph, 1
+ * is dark, and ours is ink: that can be the lighter one. */
 static void copy_bits(tti_image *image, int stride, const unsigned char *from)
 {
+    int others = image->format == TT_PICTURE_PHOTO && tti_scheme_is_light() ? 0xFF : 0;
     unsigned char table[256];
 
     for (int i = 0; i < 256; i++)
-        table[i] = turned((unsigned char)i);
+        table[i] = turned((unsigned char)(i ^ others));
     for (int y = 0; y < image->height; y++)
         for (int x = 0; x < image->stride; x++)
             image->bits[(size_t)y * (size_t)image->stride + (size_t)x] =
@@ -69,8 +72,8 @@ int tti_image_set(tti_image *image, int format, int width, int height, int strid
     }
     /* A film brings the same size again and again. */
     if (format != image->format || width != image->width || height != image->height) {
-        size_t row = format == TT_PICTURE_BITS ? ((size_t)width + 7) / 8
-                                               : (size_t)width * sizeof *image->pixels;
+        size_t row = format == TT_PICTURE_RGB ? (size_t)width * sizeof *image->pixels
+                                              : ((size_t)width + 7) / 8;
         void *memory = malloc(row * (size_t)height);
         if (memory == NULL)
             return TT_ERROR_MEMORY;
@@ -78,17 +81,17 @@ int tti_image_set(tti_image *image, int format, int width, int height, int strid
         image->format = format;
         image->width = width;
         image->height = height;
-        if (format == TT_PICTURE_BITS) {
+        if (format == TT_PICTURE_RGB) {
+            image->pixels = memory;
+        } else {
             image->bits = memory;
             image->stride = (int)row;
-        } else {
-            image->pixels = memory;
         }
     }
-    if (format == TT_PICTURE_BITS)
-        copy_bits(image, stride, pixels);
-    else
+    if (format == TT_PICTURE_RGB)
         copy_pixels(image, stride, pixels);
+    else
+        copy_bits(image, stride, pixels);
     return 0;
 }
 
@@ -120,7 +123,7 @@ void tti_image_draw(tti_picture *picture, const tti_item *item, int state)
     (void)state;
     if (tti_layout_frame(item) > 0)
         tti_frame(picture, item->rect, tti_layout_frame(item), TTI_INK);
-    if (item->image->format != TT_PICTURE_BITS)
+    if (item->image->bits == NULL)
         return;
     at = whole(item);
     picture->clip = tti_rect_common(before, tti_image_place(item));
@@ -144,30 +147,20 @@ void tti_images_placed(int window)
     }
 }
 
-int tti_window_coloured(int window, int after, tti_rect part, tti_coloured *coloured)
+int tti_image_seen(const tti_item *item, tti_rect part, tti_coloured *coloured)
 {
-    const tti_window *w = &tti_windows[window];
-    int i = after < 0 ? w->item : after;
+    const tti_picture *picture = &tti_windows[item->window].picture;
+    const tti_image *image = item->image;
+    tti_rect at = whole(item);
+    tti_rect seen = tti_rect_common(at, tti_image_place(item));
 
-    if (w->pictures == 0)
-        return -1;
-    while ((i = tti_item_after_open(i)) >= 0) {
-        const tti_image *image = tti_items[i].image;
-        tti_rect at;
-        tti_rect seen;
-        if (image == NULL || image->pixels == NULL)
-            continue;
-        at = whole(&tti_items[i]);
-        seen = tti_rect_common(at, tti_image_place(&tti_items[i]));
-        seen = tti_rect_common(seen, tti_picture_pixels(&w->picture, tti_items[i].view));
-        seen = tti_rect_common(seen, part);
-        if (seen.width <= 0 || seen.height <= 0)
-            continue;
-        coloured->rect = seen;
-        coloured->stride = image->width;
-        coloured->pixels = image->pixels + (size_t)(seen.y - at.y) * (size_t)image->width +
-                           (size_t)(seen.x - at.x);
-        return i;
-    }
-    return -1;
+    seen = tti_rect_common(seen, tti_picture_pixels(picture, item->view));
+    seen = tti_rect_common(seen, part);
+    coloured->rect = seen;
+    coloured->stride = image->width;
+    if (seen.width <= 0 || seen.height <= 0)
+        return 0;
+    coloured->pixels = image->pixels + (size_t)(seen.y - at.y) * (size_t)image->width +
+                       (size_t)(seen.x - at.x);
+    return 1;
 }

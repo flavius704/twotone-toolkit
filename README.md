@@ -62,6 +62,25 @@ The entries in the menu work only if `~/.local/bin` is in the `PATH` of the desk
 
 The checks that run before every merge: `tools/check-all.sh`
 
+## Colours
+
+Everything is drawn with two colours, ink and paper: black on white, if nothing else is
+said. You choose them for all programs in the first line of `~/.config/twotone/colours`
+(or `$XDG_CONFIG_HOME/twotone/colours`):
+
+    green on black
+
+The names are `black`, `white`, `green` and `amber`. Every other colour is written like
+`#33FF33`. The variable `TT_COLOURS` says the same for a single program, and comes first:
+
+    TT_COLOURS="amber on black" twotone-calculator-sampler
+
+A program reads this when it starts. What cannot be read, or is the same colour twice,
+counts as if it was not there. Programs have no function to change it.
+
+A program that declared a window in full colour can show pictures in it, and give single
+parts a pair of their own, such as a red button. The rest stays as you have chosen.
+
 ## Where things are
 
 | | |

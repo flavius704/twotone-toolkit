@@ -68,8 +68,8 @@ static void add(list *to, const char *path)
     to->bytes = larger;
 }
 
-/* The whole file, or NULL. It can be of any length: a file in /proc does not say. */
-static char *read_file(const char *path)
+/* It can be of any length: a file in /proc does not say. */
+char *tti_read_file(const char *path)
 {
     enum { MOST = 4000000 };
     /* Opening something else than a file could wait for ever, or do something. */
@@ -169,12 +169,11 @@ char *tti_home(void)
     return copy;
 }
 
-char *tti_places_file(const char *home)
+char *tti_config_file(const char *home, const char *name)
 {
-    static const char name[] = "/user-dirs.dirs";
     const char *config = getenv("XDG_CONFIG_HOME");
     int is_set = config != NULL && config[0] == '/';
-    char *path = malloc(strlen(is_set ? config : home) + sizeof "/.config" + sizeof name);
+    char *path = malloc(strlen(is_set ? config : home) + sizeof "/.config" + strlen(name));
 
     if (path == NULL)
         return NULL;
@@ -197,7 +196,7 @@ static int may_be_there(const char *path, const char *home, const char *distant)
 char *tti_places(const char *home, const char *file, const char *mounts)
 {
     list places = {NULL, 0, 0};
-    char *text = read_file(file);
+    char *text = tti_read_file(file);
     char *all = tti_places_in(text, home);
     char *distant = tti_distant_in(mounts);
 
@@ -417,5 +416,5 @@ int tti_is_near(const char *path, const char *from, const char *distant)
 /* tti_mounts_text() is in places_bsd.c: with what BSD needs for it, POSIX would be hidden
  * here. */
 #else
-char *tti_mounts_text(void) { return read_file("/proc/self/mounts"); }
+char *tti_mounts_text(void) { return tti_read_file("/proc/self/mounts"); }
 #endif

@@ -952,7 +952,7 @@ static void check_picture(void)
     CHECK(tt_set_picture(picture, TT_PICTURE_BITS, 16, 2, 2, bits) == 0);
     CHECK(tt_set_picture(picture, TT_PICTURE_RGB, 20, 10, 80, pixels) == TT_ERROR_COLOURS);
     CHECK(tt_set_picture(picture, TT_PICTURE_BITS, 17, 2, 2, bits) == TT_ERROR_VALUE);
-    CHECK(tt_set_picture(picture, 3, 16, 2, 2, bits) == TT_ERROR_VALUE);
+    CHECK(tt_set_picture(picture, 4, 16, 2, 2, bits) == TT_ERROR_VALUE);
     CHECK(tt_set_picture(picture, TT_PICTURE_BITS, 0, 2, 2, bits) == TT_ERROR_VALUE);
     CHECK(tt_set_picture(picture, TT_PICTURE_BITS, 16, 40000, 2, bits) == TT_ERROR_VALUE);
     CHECK(tt_set_picture(picture, TT_PICTURE_BITS, 16, 2, 2, NULL) == TT_ERROR_VALUE);
@@ -968,7 +968,9 @@ static void check_picture(void)
     CHECK(tti_window_coloured(it(other)->window, -1, (tti_rect){0, 0, 5000, 5000}, &part) >= 0);
     CHECK(part.rect.x == at.x + (at.width - 20) / 2 && part.rect.y == at.y + (at.height - 10) / 2);
     CHECK(part.rect.width == 20 && part.rect.height == 10 && part.pixels[0] == 0x123456);
-    CHECK(tti_window_coloured(it(other)->window, tti_item_find(other),
+    CHECK(tti_window_coloured(it(other)->window,
+                              tti_window_coloured(it(other)->window, -1,
+                                                  (tti_rect){0, 0, 5000, 5000}, &part),
                               (tti_rect){0, 0, 5000, 5000}, &part) == -1);
     CHECK(tti_window_coloured(it(other)->window, -1,
                               (tti_rect){at.x + (at.width - 20) / 2 + 5, 0, 1, 5000}, &part) >= 0);
@@ -1004,6 +1006,98 @@ static void check_colours(void)
     CHECK(tt_set_picture(tt_picture(dialog), TT_PICTURE_RGB, 1, 1, 4, &pixel) == 0);
     dialog = tt_dialog(window, "Dialog");
     CHECK(tt_set_picture(tt_picture(dialog), TT_PICTURE_RGB, 1, 1, 4, &pixel) == TT_ERROR_COLOURS);
+    CHECK(tt_close(colours) == 0);
+}
+
+/* Every pixel of the inside belongs to one piece, and nothing of the frame does. */
+static int pixels_with(int window_of, uint32_t ink, uint32_t paper, tti_rect *around)
+{
+    tti_coloured part;
+    int count = 0;
+
+    *around = (tti_rect){0, 0, 0, 0};
+    for (int at = -1; (at = tti_window_coloured(place_of(window_of), at,
+                                                (tti_rect){0, 0, 5000, 5000}, &part)) >= 0;) {
+        CHECK(part.pixels == NULL && part.pair.ink == ink && part.pair.paper == paper);
+        *around = tti_rect_around(*around, part.rect);
+        count += part.rect.width * part.rect.height;
+    }
+    return count;
+}
+
+static void check_own_colours(void)
+{
+    enum { RED = 0xC00000, WHITE = 0xFFFFFF };
+    int colours = tt_window("Colours", TT_COLOURS_FULL);
+    int panel = tt_panel(colours, "Panel");
+    int button = tt_button(panel, "Stop");
+    int label = tt_label(panel, "Label");
+    int check_box = tt_check(panel, "Check");
+    int pages = tt_pages(colours);
+    int hidden;
+    tti_rect around;
+    tti_rect rect;
+
+    tt_label(tt_page(pages, "First"), "x");
+    hidden = tt_label(tt_page(pages, "Second"), "x");
+    CHECK(tt_set_colours(tt_button(window, "x"), RED, WHITE) == TT_ERROR_COLOURS);
+    CHECK(tt_set_colours(button, RED, RED) == TT_ERROR_VALUE);
+    CHECK(tt_set_colours(button, RED, TT_COLOUR_OF_USER) == TT_ERROR_VALUE);
+    CHECK(tt_set_colours(button, 0x1000000, WHITE) == TT_ERROR_VALUE);
+    CHECK(tt_set_colours(button, -2, WHITE) == TT_ERROR_VALUE);
+    CHECK(tt_set_colours(colours, RED, WHITE) == TT_ERROR_HANDLE);
+    CHECK(tt_set_colours(panel, RED, WHITE) == TT_ERROR_HANDLE);
+    CHECK(tt_set_colours(check_box, RED, WHITE) == TT_ERROR_HANDLE);
+    CHECK(tt_set_colours(button + 65536, RED, WHITE) == TT_ERROR_HANDLE);
+    CHECK(tti_windows[place_of(colours)].coloured == 0);
+
+    CHECK(tt_set_colours(button, RED, WHITE) == 0 && tt_set_colours(button, RED, WHITE) == 0);
+    CHECK(tti_windows[place_of(colours)].coloured == 1);
+    CHECK(tt_show(colours) == 0);
+    settle();
+    rect = tti_rect_grown(it(button)->rect, -2);
+    CHECK(pixels_with(colours, WHITE, RED, &around) == rect.width * rect.height - 4);
+    CHECK(memcmp(&around, &rect, sizeof rect) == 0);
+    /* Black at rest: then the red comes where the black is. But not when it is disabled. */
+    CHECK(tt_set_stop(button, 1) == 0);
+    CHECK(pixels_with(colours, RED, WHITE, &around) == rect.width * rect.height - 4);
+    CHECK(tt_set_enabled(button, 0) == 0);
+    CHECK(pixels_with(colours, WHITE, RED, &around) == rect.width * rect.height - 4);
+    /* Only what can be seen, and nothing after it was taken away. */
+    CHECK(tt_set_colours(button, TT_COLOUR_OF_USER, TT_COLOUR_OF_USER) == 0);
+    CHECK(tt_set_colours(button, TT_COLOUR_OF_USER, TT_COLOUR_OF_USER) == 0);
+    CHECK(tti_windows[place_of(colours)].coloured == 0);
+    CHECK(pixels_with(colours, 0, 0, &around) == 0);
+    CHECK(tt_set_colours(hidden, RED, WHITE) == 0);
+    CHECK(pixels_with(colours, 0, 0, &around) == 0);
+    CHECK(tt_set_value(pages, 1) == 0);
+    settle();
+    CHECK(pixels_with(colours, WHITE, RED, &around) > 0);
+    CHECK(tt_set_value(pages, 0) == 0);
+    CHECK(tt_set_colours(label, RED, WHITE) == 0);
+    settle();
+    CHECK(pixels_with(colours, WHITE, RED, &around) ==
+          it(label)->rect.width * it(label)->rect.height);
+    CHECK(tt_close(colours) == 0);
+}
+
+/* With a light ink, a photograph is turned round and a drawing is not. */
+static void check_photograph(void)
+{
+    static const unsigned char bits[] = {0x80, 0x01};
+    int colours = tt_window("Photograph", TT_COLOURS_2);
+    int picture = tt_picture(colours);
+    tti_pair before = tti_scheme;
+
+    for (int light = 0; light < 2; light++) {
+        tti_scheme = light ? (tti_pair){0x33FF33, 0} : (tti_pair){0, 0xFFFFFF};
+        CHECK(tt_set_picture(picture, TT_PICTURE_PHOTO, 16, 1, 2, bits) == 0);
+        CHECK(it(picture)->image->bits[0] == (light ? 0xFE : 0x01));
+        CHECK(it(picture)->image->bits[1] == (light ? 0x7F : 0x80));
+        CHECK(tt_set_picture(picture, TT_PICTURE_BITS, 16, 1, 2, bits) == 0);
+        CHECK(it(picture)->image->bits[0] == 0x01 && it(picture)->image->bits[1] == 0x80);
+    }
+    tti_scheme = before;
     CHECK(tt_close(colours) == 0);
 }
 
@@ -1073,6 +1167,8 @@ int main(void)
     with_window(check_picture);
     with_window(check_colours);
     check_scrolled_colours();
+    with_window(check_own_colours);
+    check_photograph();
     tt_quit();
     return check_failures != 0;
 }

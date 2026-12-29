@@ -41,6 +41,7 @@ static char *atom_names[ATOMS] = {
 
 static Display *display;
 static GC pen;
+static unsigned long ink, paper; /* the scheme, in the numbers of the display */
 static int scale;
 static int lost;
 static Atom atoms[ATOMS];
@@ -122,6 +123,70 @@ static void x_disconnect(void)
     display = NULL;
 }
 
+/* 15 or 16 bits per pixel are enough: the pictures only lose their lowest bits. */
+static int x_has_colours(void)
+{
+    const Visual *visual = DefaultVisual(display, DefaultScreen(display));
+
+    return DefaultDepth(display, DefaultScreen(display)) > 8 &&
+           (visual->class == TrueColor || visual->class == DirectColor);
+}
+
+/* A colour of 8 bits, moved to where the display wants it. */
+static unsigned long moved_to(unsigned long mask, unsigned colour)
+{
+    int highest = 0;
+
+    if (mask == 0)
+        return 0;
+    while (mask >> highest > 1)
+        highest++;
+    return (highest >= 7 ? (unsigned long)colour << (highest - 7) : colour >> (7 - highest)) &
+           mask;
+}
+
+/* The usual displays take our pixels as they are. For all others each one is put in the
+ * order that the display wants. */
+
+static unsigned long number_of(uint32_t colour)
+{
+    const Visual *visual = DefaultVisual(display, DefaultScreen(display));
+
+    return moved_to(visual->red_mask, colour >> 16 & 0xFF) |
+           moved_to(visual->green_mask, colour >> 8 & 0xFF) |
+           moved_to(visual->blue_mask, colour & 0xFF);
+}
+
+/* An old display has a table of few colours, and the server finds the nearest one. */
+static unsigned long number_in_table(uint32_t colour)
+{
+    XColor wanted = {0};
+
+    wanted.red = (unsigned short)((colour >> 16 & 0xFF) * 0x101);
+    wanted.green = (unsigned short)((colour >> 8 & 0xFF) * 0x101);
+    wanted.blue = (unsigned short)((colour & 0xFF) * 0x101);
+    if (XAllocColor(display, DefaultColormap(display, DefaultScreen(display)), &wanted))
+        return wanted.pixel;
+    return ink; /* then both are the same, and that is noticed */
+}
+
+/* Where the display cannot tell both colours apart, it is black on white after all. */
+static void find_scheme(void)
+{
+    int screen = DefaultScreen(display);
+    int is_plain = tti_scheme.ink == 0 && tti_scheme.paper == 0xFFFFFF;
+
+    ink = paper = BlackPixel(display, screen);
+    if (!is_plain) {
+        ink = x_has_colours() ? number_of(tti_scheme.ink) : number_in_table(tti_scheme.ink);
+        paper = x_has_colours() ? number_of(tti_scheme.paper) : number_in_table(tti_scheme.paper);
+    }
+    if (ink == paper) {
+        ink = BlackPixel(display, screen);
+        paper = WhitePixel(display, screen);
+    }
+}
+
 static int x_connect(void)
 {
     int screen;
@@ -145,8 +210,9 @@ static int x_connect(void)
     XInternAtoms(display, atom_names, ATOMS, False, atoms);
     screen = DefaultScreen(display);
     pen = XCreateGC(display, RootWindow(display, screen), 0, NULL);
-    XSetForeground(display, pen, BlackPixel(display, screen));
-    XSetBackground(display, pen, WhitePixel(display, screen));
+    find_scheme();
+    XSetForeground(display, pen, ink);
+    XSetBackground(display, pen, paper);
     XSetGraphicsExposures(display, pen, False);
     /* A key that is held then sends presses only, and we can tell them from
      * real ones. */
@@ -345,30 +411,6 @@ static int x_open(int window, const tti_opening *opening)
     return lost ? TT_ERROR_SERVER_LOST : 0;
 }
 
-/* 15 or 16 bits per pixel are enough: the pictures only lose their lowest bits. */
-static int x_has_colours(void)
-{
-    const Visual *visual = DefaultVisual(display, DefaultScreen(display));
-
-    return DefaultDepth(display, DefaultScreen(display)) > 8 &&
-           (visual->class == TrueColor || visual->class == DirectColor);
-}
-
-/* A colour of 8 bits, moved to where the display wants it. */
-static unsigned long moved_to(unsigned long mask, unsigned colour)
-{
-    int highest = 0;
-
-    if (mask == 0)
-        return 0;
-    while (mask >> highest > 1)
-        highest++;
-    return (highest >= 7 ? (unsigned long)colour << (highest - 7) : colour >> (7 - highest)) &
-           mask;
-}
-
-/* The usual displays take our pixels as they are. For all others each one is put in the
- * order that the display wants. */
 static int send_colours(int window, const tti_coloured *coloured)
 {
     static const int one = 1;
@@ -395,10 +437,7 @@ static int send_colours(int window, const tti_coloured *coloured)
         for (int y = 0; y < height && image->data != NULL; y++) {
             for (int x = 0; x < width; x++) {
                 uint32_t from = coloured->pixels[(size_t)y * (size_t)coloured->stride + (size_t)x];
-                XPutPixel(image, x, y,
-                          moved_to(visual->red_mask, from >> 16 & 0xFF) |
-                              moved_to(visual->green_mask, from >> 8 & 0xFF) |
-                              moved_to(visual->blue_mask, from & 0xFF));
+                XPutPixel(image, x, y, number_of(from));
             }
         }
     }
@@ -412,9 +451,48 @@ static int send_colours(int window, const tti_coloured *coloured)
     return width;
 }
 
-/* Where there are colours, the picture of the window is empty. That part is left out, or
- * it would flash white. 0, or an error. */
-static int send_all_colours(int window, tti_rect pixels)
+/* One bit per pixel goes to the server; it puts in the two colours itself. */
+static int send_bits(int window, const tti_picture *picture, tti_rect pixels)
+{
+    XImage image = {0};
+
+    image.width = picture->width;
+    /* One row more than there is. Otherwise libX11 thinks that a picture which is
+     * drawn as a whole may be an old cursor, and loads libXcursor to find out. That
+     * row is never read or sent. */
+    image.height = picture->height + 1;
+    image.format = XYBitmap;
+    image.data = (char *)picture->bits;
+    image.byte_order = LSBFirst;
+    image.bitmap_unit = 8;
+    image.bitmap_bit_order = LSBFirst;
+    image.bitmap_pad = 8;
+    image.depth = 1;
+    image.bytes_per_line = picture->stride;
+    image.bits_per_pixel = 1;
+    if (!XInitImage(&image))
+        return TT_ERROR_SYSTEM;
+    XPutImage(display, windows[window].id, pen, &image, pixels.x, pixels.y, pixels.x, pixels.y,
+              (unsigned)pixels.width, (unsigned)pixels.height);
+    return 0;
+}
+
+/* The same in other colours. */
+static int send_pair(int window, const tti_picture *picture, const tti_coloured *coloured)
+{
+    int error;
+
+    XSetForeground(display, pen, number_of(coloured->pair.ink));
+    XSetBackground(display, pen, number_of(coloured->pair.paper));
+    error = send_bits(window, picture, coloured->rect);
+    XSetForeground(display, pen, ink);
+    XSetBackground(display, pen, paper);
+    return error;
+}
+
+/* What has its own colours comes first, and is left out of the rest: it would flash
+ * otherwise. 0, or an error. */
+static int send_all_colours(int window, const tti_picture *picture, tti_rect pixels)
 {
     tti_coloured coloured;
     XRectangle all = {(short)pixels.x, (short)pixels.y, (unsigned short)pixels.width,
@@ -440,40 +518,23 @@ static int send_all_colours(int window, tti_rect pixels)
             XDestroyRegion(inside);
         }
         if (error == 0)
-            error = send_colours(window, &coloured);
+            error = coloured.pixels == NULL ? send_pair(window, picture, &coloured)
+                                            : send_colours(window, &coloured);
     }
     XSetRegion(display, pen, around);
     XDestroyRegion(around);
     return error;
 }
 
-/* One bit per pixel goes to the server; it puts in the two colours itself. */
 static int x_send(int window, const tti_picture *picture, tti_rect pixels)
 {
-    XImage image = {0};
     int error;
 
     if (lost)
         return TT_ERROR_SERVER_LOST;
-    error = send_all_colours(window, pixels);
-    image.width = picture->width;
-    /* One row more than there is. Otherwise libX11 thinks that a picture which is
-     * drawn as a whole may be an old cursor, and loads libXcursor to find out. That
-     * row is never read or sent. */
-    image.height = picture->height + 1;
-    image.format = XYBitmap;
-    image.data = (char *)picture->bits;
-    image.byte_order = LSBFirst;
-    image.bitmap_unit = 8;
-    image.bitmap_bit_order = LSBFirst;
-    image.bitmap_pad = 8;
-    image.depth = 1;
-    image.bytes_per_line = picture->stride;
-    image.bits_per_pixel = 1;
-    if (!XInitImage(&image))
-        return TT_ERROR_SYSTEM;
-    XPutImage(display, windows[window].id, pen, &image, pixels.x, pixels.y, pixels.x, pixels.y,
-              (unsigned)pixels.width, (unsigned)pixels.height);
+    error = send_all_colours(window, picture, pixels);
+    if (send_bits(window, picture, pixels) != 0)
+        error = TT_ERROR_SYSTEM;
     XSetClipMask(display, pen, None);
     return error < 0 ? error : 1;
 }

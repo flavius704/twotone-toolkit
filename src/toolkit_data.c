@@ -322,9 +322,9 @@ int tt_set_picture(int handle, int format, int width, int height, int stride, co
         if (format != 0 || width != 0 || height != 0 || stride != 0)
             return TT_ERROR_VALUE;
     } else {
-        if ((format != TT_PICTURE_BITS && format != TT_PICTURE_RGB) || width < 1 || height < 1 ||
+        if (format < TT_PICTURE_BITS || format > TT_PICTURE_PHOTO || width < 1 || height < 1 ||
             width > TTI_PICTURE_SIDE_MOST || height > TTI_PICTURE_SIDE_MOST ||
-            stride < (format == TT_PICTURE_BITS ? (width + 7) / 8 : width * 4))
+            stride < (format == TT_PICTURE_RGB ? width * 4 : (width + 7) / 8))
             return TT_ERROR_VALUE;
         if (format == TT_PICTURE_RGB &&
             tti_windows[tti_items[item].window].colours != TT_COLOURS_FULL)

@@ -1267,7 +1267,7 @@ static int find_places(tti_chooser *chooser)
 {
     enum { PATIENCE = 100 }; /* milliseconds */
     char *home = tti_home();
-    char *file = home == NULL ? NULL : tti_places_file(home);
+    char *file = home == NULL ? NULL : tti_config_file(home, "/user-dirs.dirs");
     char *own = copy_list(own_places);
     char *user_places = copy_list(home);
     int error = user_places == NULL ? TT_ERROR_MEMORY : 0;

@@ -26,6 +26,14 @@ Sway offers server-side title bars, so TT/AT would never draw its own there.
 With `TT_OWN_TITLE=1` it behaves on Wayland as if the server offered none, as on
 GNOME. This variable is only for tests.
 
+## Colours
+
+The tests see neither the colours nor the settings of whoever runs them.
+`tests/drive_scheme.py` uses the Parts Sampler in several schemes, and every pixel has to
+be ink or paper at the same places as in black on white.
+
+Xvfb does not start with one bit for each pixel, so that kind of display is not tested.
+
 ## The Calculator
 
 `demo/keys.txt` is the table that every version of the Calculator has to pass.

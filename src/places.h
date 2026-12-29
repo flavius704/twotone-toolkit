@@ -15,8 +15,10 @@ int tti_path_is_in(const char *path, const char *folder);
 
 /* The folder of the user, without a '/' at its end, as a list with only that. */
 char *tti_home(void);
-/* The file that names the other folders of the user. */
-char *tti_places_file(const char *home);
+/* A file with settings of the user. The name begins with a '/'. */
+char *tti_config_file(const char *home, const char *name);
+/* The whole file, or NULL if it is none, or cannot be read. */
+char *tti_read_file(const char *path);
 /* Home first, then the folders in that file that exist. mounts is the text that
  * tti_mounts_text() returned. It reads files, so it has to run in a thread: Home itself can
  * be on a network that does not answer. */

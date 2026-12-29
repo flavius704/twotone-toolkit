@@ -6,6 +6,7 @@
 #ifndef TTI_CARRIER_H
 #define TTI_CARRIER_H
 
+#include "colours.h"
 #include "picture.h"
 
 #include <stdint.h>
@@ -66,14 +67,16 @@ typedef struct {
     void (*drag)(int window, int edges);
 } tti_carrier;
 
-/* A part of a picture in colours, as far as it can be seen. */
+/* A part of a window with other colours than those of the scheme, as far as it can be seen. */
 typedef struct {
     tti_rect rect;          /* in the window, pixels */
-    const uint32_t *pixels; /* 0xRRGGBB, the upper left one of rect */
+    const uint32_t *pixels; /* of a picture: 0xRRGGBB, the upper left one of rect; or NULL */
     int stride;             /* pixels from one row to the next */
+    tti_pair pair;          /* without pixels: the picture of the window, in these colours */
 } tti_coloured;
-/* The next one in this part of the window. Start with after = -1; what is returned is the
- * next after, or -1 if there is no other one. They never lie on top of each other. */
+/* The next one in this part of the window. Start with after = -1. What is returned is the
+ * next after, and means nothing else, or -1 if there is no other one. They never lie on top
+ * of each other. */
 int tti_window_coloured(int window, int after, tti_rect part, tti_coloured *coloured);
 
 /* What one step of a wheel is. */

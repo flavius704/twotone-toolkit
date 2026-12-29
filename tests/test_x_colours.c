@@ -77,10 +77,89 @@ static void check_colours(void)
     XCloseDisplay(outside);
 }
 
+/* Which numbers of the display are in the newest window? At most this many. */
+static int numbers_in(Display *outside, unsigned long *numbers, int most)
+{
+    Window root;
+    Window parent;
+    Window *children;
+    unsigned count;
+    XWindowAttributes about;
+    XImage *image;
+    int found = 0;
+
+    XSync(outside, False);
+    XQueryTree(outside, DefaultRootWindow(outside), &root, &parent, &children, &count);
+    CHECK(count > 0 && XGetWindowAttributes(outside, children[count - 1], &about));
+    image = XGetImage(outside, children[count - 1], 0, 0, (unsigned)about.width,
+                      (unsigned)about.height, AllPlanes, ZPixmap);
+    CHECK(image != NULL);
+    for (int i = 0; image != NULL && i < about.width * about.height; i++) {
+        unsigned long number = XGetPixel(image, i % about.width, i / about.width);
+        int at = 0;
+        while (at < found && numbers[at] != number)
+            at++;
+        if (at == found && found < most)
+            numbers[found++] = number;
+    }
+    if (image != NULL)
+        XDestroyImage(image);
+    XFree(children);
+    return found;
+}
+
+/* Is it this colour, as near as the display can show it? */
+static int is_like(Display *outside, unsigned long number, uint32_t colour)
+{
+    XColor there = {0};
+    int near = 0x1000;
+
+    there.pixel = number;
+    XQueryColor(outside, DefaultColormap(outside, DefaultScreen(outside)), &there);
+    return abs(there.red - (int)(colour >> 16 & 0xFF) * 0x101) < near &&
+           abs(there.green - (int)(colour >> 8 & 0xFF) * 0x101) < near &&
+           abs(there.blue - (int)(colour & 0xFF) * 0x101) < near;
+}
+
+/* What the user has chosen, and a red button where the display has enough colours. */
+static void check_scheme(int bits)
+{
+    static const uint32_t red = 0xC00000;
+    static const uint32_t blue = 0x000060;
+    Display *outside = XOpenDisplay(NULL);
+    unsigned long numbers[9];
+    int window;
+    int count;
+    int seen[4] = {0};
+
+    setenv("TT_COLOURS", "green on black", 1);
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Scheme", bits > 8 ? TT_COLOURS_FULL : TT_COLOURS_2);
+    tt_button(window, "Green");
+    CHECK(tt_set_colours(tt_button(window, "Red"), (int)red, (int)blue) ==
+          (bits > 8 ? 0 : TT_ERROR_COLOURS));
+    CHECK(tt_show(window) == 0);
+    settle();
+    count = numbers_in(outside, numbers, 9);
+    CHECK(count == (bits > 8 ? 4 : 2));
+    for (int i = 0; i < count; i++) {
+        seen[0] += is_like(outside, numbers[i], 0x33FF33);
+        seen[1] += is_like(outside, numbers[i], 0x000000);
+        seen[2] += is_like(outside, numbers[i], red);
+        seen[3] += is_like(outside, numbers[i], blue);
+    }
+    CHECK(seen[0] >= 1 && seen[1] >= 1);
+    CHECK(bits <= 8 || (seen[2] == 1 && seen[3] == 1));
+    tt_quit();
+    XCloseDisplay(outside);
+}
+
 int main(int count, char **arguments)
 {
     int bits = count > 1 ? atoi(arguments[1]) : 24;
 
+    check_scheme(bits);
+    unsetenv("TT_COLOURS");
     CHECK(tt_init(TT_API_1) == 0);
     if (bits > 8) {
         check_colours();

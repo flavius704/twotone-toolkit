@@ -109,7 +109,7 @@ static int arrange(int window)
             tti_server->set_least(window, width, height);
     }
     tti_window_changed_all(window);
-    if (w->pictures > 0 && w->picture.bits != NULL)
+    if (w->coloured > 0 && w->picture.bits != NULL)
         tti_images_placed(window);
     return error;
 }
