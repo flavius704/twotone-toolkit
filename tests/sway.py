@@ -12,6 +12,7 @@ import time
 from collections import namedtuple
 
 INJECT = os.environ.get("TEST_INJECT", "./inject")
+IS_XWAYLAND = "SWAYSOCK" in os.environ and "WAYLAND_DISPLAY" not in os.environ
 
 
 def swaymsg(*words):
@@ -71,11 +72,15 @@ def processor_time(process):
 
 
 def comes(condition, seconds):
-    end = clock() + seconds
-    while clock() < end:
+    start = clock()
+    help_at = start + seconds / 2 if IS_XWAYLAND else None
+    while clock() < start + seconds:
         value = condition()
         if value:
             return value
+        if help_at and clock() > help_at:
+            help_at = None
+            show_what_sway_forgot()
         time.sleep(0.02)
     return None
 
@@ -95,34 +100,72 @@ class XAttributes(ctypes.Structure):
                  ("override_redirect", ctypes.c_int), ("screen", ctypes.c_void_p)]
 
 
+class XWindows:
+    """What is open if one asks the X server, and not Sway."""
+
+    def __init__(self):
+        pointer, number = ctypes.c_void_p, ctypes.c_ulong
+        self.x = ctypes.CDLL(ctypes.util.find_library("X11"))
+        self.x.XOpenDisplay.restype = pointer
+        self.x.XDefaultRootWindow.restype = number
+        # A window may go while we ask for it. That is no reason to end.
+        self.ignore = ctypes.CFUNCTYPE(ctypes.c_int, pointer, pointer)(lambda *_: 0)
+        self.x.XSetErrorHandler(self.ignore)
+        self.display = pointer(self.x.XOpenDisplay(None))
+        self.root = number(self.x.XDefaultRootWindow(self.display))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.x.XCloseDisplay(self.display)
+
+    def open(self, menus):
+        """Each as its number and its attributes: menus and lists, or all others."""
+        root, parent = ctypes.c_ulong(), ctypes.c_ulong()
+        children, count = ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
+        self.x.XQueryTree(self.display, self.root, ctypes.byref(root), ctypes.byref(parent),
+                          ctypes.byref(children), ctypes.byref(count))
+        for each in [ctypes.c_ulong(children[i]) for i in range(count.value)]:
+            about = XAttributes()
+            if (self.x.XGetWindowAttributes(self.display, each, ctypes.byref(about)) and
+                    about.state == 2 and about.width > 10 and
+                    bool(about.override_redirect) == menus):
+                yield each, about
+
+    def title(self, window):
+        name = ctypes.c_char_p()
+        self.x.XFetchName(self.display, window, ctypes.byref(name))
+        return (name.value or b"").decode("latin-1")
+
+    def show_again(self, window):
+        self.x.XUnmapWindow(self.display, window)
+        self.x.XSync(self.display, 0)
+        self.x.XMapWindow(self.display, window)
+        self.x.XSync(self.display, 0)
+
+
 def menus_in_x():
-    """The places of the menus and lists that are open, if one asks the X server, not Sway."""
-    x = ctypes.CDLL(ctypes.util.find_library("X11"))
-    pointer, number = ctypes.c_void_p, ctypes.c_ulong
-    x.XOpenDisplay.restype, x.XDefaultRootWindow.restype = pointer, number
-    display = pointer(x.XOpenDisplay(None))
-    root, parent, windows_there, count = number(), number(), ctypes.POINTER(number)(), \
-        ctypes.c_uint()
-    # A window may go while we ask for it. That is no reason to end.
-    ignore = ctypes.CFUNCTYPE(ctypes.c_int, pointer, pointer)(lambda *_: 0)
-    x.XSetErrorHandler(ignore)
-    x.XQueryTree(display, number(x.XDefaultRootWindow(display)), ctypes.byref(root),
-                 ctypes.byref(parent), ctypes.byref(windows_there), ctypes.byref(count))
-    found = []
-    for i in range(count.value):
-        about = XAttributes()
-        if x.XGetWindowAttributes(display, number(windows_there[i]), ctypes.byref(about)):
-            if about.state == 2 and about.override_redirect and about.width > 10:
-                found.append((about.x, about.y, about.width, about.height))
-    x.XCloseDisplay(display)
-    return found
+    with XWindows() as x:
+        return [(about.x, about.y, about.width, about.height) for _, about in x.open(menus=True)]
+
+
+def show_what_sway_forgot():
+    """If Sway is slow, it sometimes never shows a window of X that is there, whichever program
+    it belongs to: docs/known-limits.md."""
+    known = [each.title for each in windows()]
+    with XWindows() as x:
+        for window_there, _ in list(x.open(menus=False)):
+            title = x.title(window_there)
+            if title and title not in known:
+                print(f"Open in X, but not shown by Sway: {title!r}. Once more", flush=True)
+                x.show_again(window_there)
 
 
 def open_menu(user, is_seen, place, what, *actions):
-    """Does something that opens a menu or a list, and waits until it is seen. If Sway is
-    slow, it sometimes never shows a window of X that is there: docs/known-limits.md. That is
-    not the fault of our program, but only if the X server says that one is open, and that its
-    middle is in this place of the screen: x, y, width, height."""
+    """Does something that opens a menu or a list, and waits until it is seen. Sway may have
+    forgotten it, see above. That is not the fault of our program, but only if the X server says
+    that one is open, and that its middle is in this place of the screen: x, y, width, height."""
     def is_there():
         return any(place[0] <= x + width // 2 < place[0] + place[2] and
                    place[1] <= y + height // 2 < place[1] + place[3]
@@ -132,7 +175,7 @@ def open_menu(user, is_seen, place, what, *actions):
         user.do(*actions)
         if comes(is_seen, 5):
             return
-        if "WAYLAND_DISPLAY" in os.environ or not is_there():
+        if not IS_XWAYLAND or not is_there():
             break
         print(f"Open in X, but not shown by Sway: {what}. Once more", flush=True)
         user.do("up", "key Escape")

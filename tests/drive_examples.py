@@ -82,8 +82,9 @@ def countdown(path):
     first = picture()
     later = changed(first, "the clock to go on")
     changed(later, "the clock to go on again")
+    # The first second after it can be short, so that nobody sees the 60.
     click(-40, -30)
-    wait_until(lambda: picture() == first, "the start again")
+    wait_until(lambda: picture() in (first, later), "the start again")
     swaymsg("[title=.]", "kill")
     if program.end() != 0:
         sys.exit(f"{path} did not end well")
