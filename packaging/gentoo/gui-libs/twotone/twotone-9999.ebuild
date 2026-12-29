@@ -83,6 +83,7 @@ src_configure() {
 		-DCMAKE_INSTALL_DOCDIR="${EPREFIX}/usr/share/doc/${PF}"
 		-DTWOTONE_DEMO=$(usex samplers)
 		-DTWOTONE_TESTS=$(usex test)
+		-DTWOTONE_TEST_MOUNTS=OFF # the sandbox forbids them
 		-DTWOTONE_TRUETYPE=$(usex truetype)
 		-DTWOTONE_WAYLAND=$(usex wayland)
 		-DTWOTONE_X=$(usex X)

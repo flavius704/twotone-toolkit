@@ -11,7 +11,10 @@ set -eu
 
 kind=$1
 shift
-work=$(mktemp -d "${TMPDIR:-/tmp}/twotone.XXXXXX")
+# The name of a socket has 103 letters at most, and Sway needs about 45 of them.
+place=${TMPDIR:-/tmp}
+[ ${#place} -le 55 ] || place=/tmp
+work=$(mktemp -d "$place/twotone.XXXXXX")
 server=
 command=
 watcher=

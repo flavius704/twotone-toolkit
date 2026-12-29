@@ -15,8 +15,9 @@ finish() {
     rm -rf "$place"
 }
 trap finish EXIT
-unset DESTDIR || true # set while a package is made
-"$1" --install "$2" --prefix "$place" > "$place/log"
+# Not "--prefix $place": whoever makes a package may have given whole paths for some folders,
+# and only DESTDIR moves those, too.
+DESTDIR=$place "$1" --install "$2" --prefix / > "$place/log"
 
 [ "$("$place/bin/twotone-calculator-sampler" --test '0.1+0.2=')" = 0.3 ] ||
     { echo "It does not run"; exit 1; }

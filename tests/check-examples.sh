@@ -22,8 +22,8 @@ finish() {
 # CMake notes there what it installed. Keep the list of a real installation.
 [ ! -e "$manifest" ] || cp "$manifest" "$place/manifest"
 trap finish EXIT
-unset DESTDIR || true # set while a package is made
-"$cmake" --install "$build" --prefix "$place" > "$place/log"
+# As in check-install.sh: DESTDIR also moves folders that were given as whole paths.
+DESTDIR=$place "$cmake" --install "$build" --prefix / > "$place/log"
 
 PKG_CONFIG_PATH=$(dirname "$(find "$place" -name twotone.pc)")
 LD_LIBRARY_PATH=$(dirname "$PKG_CONFIG_PATH")

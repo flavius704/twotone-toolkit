@@ -152,8 +152,10 @@ if(TWOTONE_X)
     target_compile_definitions(measure PRIVATE _DEFAULT_SOURCE)
     target_link_libraries(measure PRIVATE PkgConfig::X11)
 endif()
+# Building a package often happens where even the question whether we may mount is an offence.
+option(TWOTONE_TEST_MOUNTS "Test with mounts of our own, where the system allows them" ON)
 set(can_mount 1)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(TWOTONE_TEST_MOUNTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     execute_process(COMMAND unshare -rm mount --bind ${CMAKE_CURRENT_BINARY_DIR} /mnt
         RESULT_VARIABLE can_mount OUTPUT_QUIET ERROR_QUIET)
 endif()
