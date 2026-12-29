@@ -1,4 +1,4 @@
 build*/
 __pycache__/
-tasks/
-docs-internal/
+/tasks
+/docs-internal
