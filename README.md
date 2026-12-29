@@ -82,6 +82,20 @@ A program that declared a window in full colour can show pictures in it, and giv
 parts a pair of their own, such as a red button. The rest stays as you have chosen, and so
 does every part that is disabled.
 
+## Known limits
+
+- **The Hurd: a watched file that was closed.** If a program closes a descriptor without
+  calling `tt_unwatch()` first, `poll()` in glibc does not report it, and without a time limit
+  it never returns: the program hears nothing any more. Repaired on 27 December 2026 in
+  [hurdkit/glibc, pull request 22](https://github.com/hurdkit/glibc/pull/22), so it depends on
+  the glibc of the system. Our test `test_closed` is expected to fail there until then.
+- **X: a lost server.** A program can connect again as often as it likes. No open file stays
+  behind. But if a text field had the keyboard, Xlib's input method keeps 35 to 50 KB each
+  time: closing it would need an answer from the server that is gone.
+- **X: an open menu holds the mouse,** so that a click beside it closes it. If the program
+  hangs at that moment, no other program gets clicks until it is ended. The keyboard is never
+  taken.
+
 ## Where things are
 
 | | |

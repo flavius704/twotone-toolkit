@@ -484,9 +484,13 @@ static void name_folder(int question, const char *name)
 /* The message says this, and goes. */
 static int is_told(int question, const char *part_of_it)
 {
-    int message = message_of(question);
+    int message;
     char text[600] = "";
 
+    /* A thread has to find that out first. */
+    for (int i = 0; i < 50 && message_of(question) == 0; i++)
+        tt_wait(&event, 100);
+    message = message_of(question);
     if (message == 0)
         return 0;
     tt_text(part(message, TTI_LABEL, 0), text, sizeof text);

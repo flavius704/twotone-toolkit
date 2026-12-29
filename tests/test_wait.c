@@ -140,11 +140,9 @@ static void check_waiting(void)
     CHECK(write(ends[1], "x", 1) == 1);
     CHECK(tt_wait(&event, -1) == 1);
     CHECK(event.type == TT_EVENT_DESCRIPTOR && event.fd == ends[0]);
-    /* Closed without tt_unwatch(): reported once, then forgotten. */
+    CHECK(tt_unwatch(ends[0]) == 0);
     close(ends[0]);
     close(ends[1]);
-    CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_DESCRIPTOR);
-    CHECK(tt_wait(&event, 0) == 0);
     check_two_descriptors();
 }
 

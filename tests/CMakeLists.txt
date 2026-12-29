@@ -80,6 +80,7 @@ twotone_program(test_wait)
 twotone_program(test_loop)
 twotone_program(test_lost)
 twotone_program(test_again)
+twotone_program(test_closed)
 twotone_program(test_items)
 twotone_program(test_structure)
 twotone_program(test_choices)
@@ -141,10 +142,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         RESULT_VARIABLE can_mount OUTPUT_QUIET ERROR_QUIET)
 endif()
 foreach(server ${servers})
-    foreach(name test_wait test_loop test_lost test_again test_items test_structure test_choices test_text
+    foreach(name test_wait test_loop test_lost test_again test_closed test_items test_structure
+                 test_choices test_text
                  test_together test_data test_asking test_widths test_questions)
         server_test(${name} ${server} $<TARGET_FILE:${name}>)
     endforeach()
+    if(CMAKE_SYSTEM_NAME STREQUAL "GNU")
+        # A fault of poll() on the Hurd, which a newer glibc does not have. When this is
+        # reported, it is repaired there, and these lines can go.
+        set_tests_properties(test_closed_${server} PROPERTIES WILL_FAIL TRUE)
+    endif()
     # Where users may not have mounts of their own, this cannot be tested.
     if(can_mount EQUAL 0)
         set(own_mounts ${CMAKE_CURRENT_BINARY_DIR}/mounts-${server})

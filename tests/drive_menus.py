@@ -96,7 +96,7 @@ class Both:
         found = []
 
         def walk(node):
-            if node.get("pid") and node.get("type") in ("con", "floating_con"):
+            if node.get("shell") and node.get("type") in ("con", "floating_con"):
                 found.append((node["id"], node["rect"]["x"]))
             for child in node.get("nodes", []) + node.get("floating_nodes", []):
                 walk(child)
