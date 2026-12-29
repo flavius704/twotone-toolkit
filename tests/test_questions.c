@@ -456,7 +456,6 @@ static void check_nowhere(void)
     }
 }
 
-/* Answers the question for the name of a new folder. */
 /* This stands before the one of the system, also for the library: a disk that does not
  * answer must never hold up the window. */
 static pthread_t main_thread;
@@ -468,6 +467,7 @@ int mkdir(const char *path, mode_t mode)
     return mkdirat(AT_FDCWD, path, mode);
 }
 
+/* Answers the question for the name of a new folder. */
 static void name_folder(int question, const char *name)
 {
     int line;

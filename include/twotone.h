@@ -383,8 +383,11 @@ TT_PUBLIC int tt_set_key(int item, int key, int modifiers);
  * for what is behind it, such as a red button that stops something. Each is 0xRRGGBB. The
  * frame around it stays as it is. A button that is pressed, or a row that is chosen, has
  * both the other way round; a stop button has them so at rest that background is what is
- * seen most. In a progress bar, background is the colour of what is done, and the rest stays
- * paper. A disabled part gives its colours up as long as it is disabled.
+ * seen most. A disabled part gives its colours up as long as it is disabled.
+ *
+ * In a progress bar, background is the colour of what is done, and the rest stays paper. The
+ * paper can be light or dark, so take a colour that is seen on both. If it is the same as the
+ * paper, the bar is drawn with ink.
  *
  * TT_COLOUR_OF_USER twice takes them away again. TT_ERROR_COLOURS in a window with two
  * colours, and TT_ERROR_VALUE for the same colour twice.

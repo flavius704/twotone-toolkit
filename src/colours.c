@@ -165,6 +165,14 @@ static tti_pair pair_of(const tti_item *item)
     return is_turned ? (tti_pair){item->colours.paper, item->colours.ink} : item->colours;
 }
 
+/* A disabled part gives them up. And a progress bar that is like the paper of the user would
+ * show nothing at all: then ink is better. */
+static int shows_own_colours(const tti_item *item)
+{
+    return item->has_colours && !item->disabled &&
+           !(item->kind == TTI_PROGRESS && item->colours.paper == tti_scheme.paper);
+}
+
 int tti_window_coloured(int window, int after, tti_rect part, tti_coloured *coloured)
 {
     const tti_window *w = &tti_windows[window];
@@ -186,7 +194,7 @@ int tti_window_coloured(int window, int after, tti_rect part, tti_coloured *colo
         if (item->image != NULL && item->image->pixels != NULL) {
             if (piece == 0 && tti_image_seen(item, part, coloured))
                 return i * PIECES + piece;
-        } else if (item->has_colours && !item->disabled) { /* a disabled one gives them up */
+        } else if (shows_own_colours(item)) {
             seen = tti_rect_common(piece_of(item, piece), item->view);
             seen = tti_rect_common(tti_picture_pixels(&w->picture, seen), part);
             coloured->rect = seen;

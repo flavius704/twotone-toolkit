@@ -1111,6 +1111,9 @@ static void check_own_colours(void)
     CHECK(around.x == rect.x && around.y == rect.y);
     CHECK(tt_set_value(progress, 100) == 0);
     CHECK(pixels_with(colours, RED, WHITE, &around) == rect.width * rect.height);
+    CHECK(tt_set_colours(progress, 0xFFFFFF, RED) == 0); /* like the paper: rather ink */
+    CHECK(pixels_with(colours, 0, 0, &around) == 0);
+    CHECK(tt_set_colours(progress, RED, WHITE) == 0);
     for (int i = 0; i < 40; i++) {
         int count;
         CHECK(tt_set_value(progress, -1) == 0);
