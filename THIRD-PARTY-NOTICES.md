@@ -88,6 +88,12 @@ The licence of all five:
 > DEALINGS IN THE SOFTWARE.
 >
 
+## Pictures of the screen
+
+`docs/pictures/` has two pictures of our programs in use. Around them, the work of others can be
+seen: the window managers twm (on FreeBSD) and IceWM (on the Hurd), xterm, and xclock. Nothing
+of it is used in the toolkit.
+
 # Used but not included
 
 We only use these. No part of them is in this repository or in a normal

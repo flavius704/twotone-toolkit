@@ -1,12 +1,60 @@
 # TwoTone Application Toolkit (TT/AT)
 
-A small C library for making programs with windows, on Linux and BSD, under X
-and Wayland. It looks like early corporate software: two colours, hard shadows,
-no greys. It is made for aged and industrial computers.
+A small C library for programs with windows, on Linux, the BSDs and GNU/Hurd, under X11
+and Wayland. Two colours, hard shadows, no greys.
 
-**State:** stage 1, in progress. The interface may still change.
+![The TwoTone samplers on FreeBSD with twm](docs/pictures/freebsd-twm.png)
 
-It has:
+It looks like software from around 1990 and is made for computers that are still at work:
+old ones, small ones, and the ones beside a machine in a workshop.
+
+- **Small.** Five copies of the sample calculator need about 30 to 50 % less memory than five
+  copies of `xcalc`. A program that waits uses no processor time.
+- **Clear.** Everything is drawn in ink and paper. Every state has its own shape, so nothing
+  depends on telling two shades apart.
+- **For mouse, keyboard and finger.** Each part works with any one of them alone. Only writing
+  text and choosing several rows need the keyboard, and the menu of a picture or a label needs the
+  mouse or a finger.
+- **Not only for C.** The interface is one header of plain functions, with no callbacks and no
+  macros you must use. Any language that can call C can use it, down to assembler: the
+  calculator exists in fasm too, in about 3 KB of its own code and data.
+- **X11 and Wayland in one program.** Either can be left out when building.
+
+**State:** not released yet. It works and is tested, but the interface may still change.
+
+## A whole program
+
+```c
+#include <twotone.h>
+
+int main(void)
+{
+    tt_event event;
+    int window, button;
+
+    if (tt_init(TT_API_1) < 0)
+        return 1;
+    window = tt_window("Hello", TT_COLOURS_2);
+    tt_label(window, "This is a window.");
+    button = tt_button(window, "Close");
+    tt_show(window);
+    while (tt_wait(&event, -1) > 0)
+        if (event.type == TT_EVENT_CLOSE ||
+            (event.type == TT_EVENT_PRESS && event.item == button))
+            break;
+    tt_quit();
+    return 0;
+}
+```
+
+This is `examples/hello.c`. It is built with
+
+    cc hello.c -o hello $(pkg-config --cflags --libs twotone)
+
+[The manual](docs/manual.md) begins with it and explains every function. `examples/` has a larger
+program, the same one in C, C++, Python and Rust.
+
+## What it has
 
 | | |
 |---|---|
@@ -16,19 +64,19 @@ It has:
 | Data | lists, tables that can be sorted, logs, pictures in two or all colours |
 | Asking | messages, questions for a line, a file or a folder, context menus, a line of help |
 
-All of them can be used with a pointer, with the keyboard and with a finger. The interface
-is one header of plain C functions, `include/twotone.h`, that any language can call. The
-program `demo/twotone-parts-sampler` shows every part.
+`twotone-parts-sampler` shows every part.
 
-## Writing a program
+## What it is not
 
-[docs/manual.md](docs/manual.md) begins with a window in 20 lines and explains every function. The
-folder `examples/` has the same small program in C, C++, Python and Rust, and one in Python that
-waits in the event loop of asyncio.
+- Not for Windows or macOS.
+- Not themeable. The user chooses two colours, and that is all.
+- Not yet for text that runs from right to left, or whose letters join.
+- Not yet for Chinese, Japanese or Korean. The built-in font has Latin, Greek and Cyrillic
+  letters, and only buttons can use another one.
 
 ## Building
 
-Needed: a C99 compiler, CMake 3.16 or newer, and
+You need a C99 compiler, CMake 3.16 or newer, `pkg-config`, and what the options ask for:
 
 | Option | Default | Needs |
 |---|---|---|
@@ -36,117 +84,98 @@ Needed: a C99 compiler, CMake 3.16 or newer, and
 | `TWOTONE_WAYLAND` | on | `wayland-client`, `wayland-scanner`, `wayland-protocols`, `xkbcommon` |
 | `TWOTONE_TRUETYPE` | on | the headers of `freetype2` and `fontconfig` |
 
-At least one of X and Wayland must be on. FreeType and fontconfig are loaded when a
-program asks for a system font for the first time; all others do not need them.
+At least one of X and Wayland must be on. FreeType and fontconfig are loaded only when a
+program asks for a system font. The font Terminus is built in.
 
-    cmake -B build
+    cmake -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build
-    ctest --test-dir build
+    cmake --build build --target test
+    cmake --install build --prefix ~/.local
 
-With [fasm](https://flatassembler.net/) in the `PATH` (`fasm.x64` or `fasm`, tried with
-1.73.32), the Calculator is also built from assembler, as `demo/calculator-fasm`. That
-is only for x86-64. Where fasm does not run, assemble on Linux and link there:
+The last line also installs the two samplers with their icons and menu entries. They appear in
+the menu only if `~/.local/bin` is in the `PATH` of the desktop.
+
+`-DCMAKE_BUILD_TYPE=MinSizeRel` gives the smallest library. Without a build type, `CFLAGS` alone
+decide; if there are none either, it is a `Release` build.
+
+### The calculator in assembler
+
+With [fasm](https://flatassembler.net/) in the `PATH` (`fasm.x64` or `fasm`, tried with 1.73.32),
+`demo/calculator-fasm` is built as well, on x86-64 only. Where fasm does not run, assemble on
+Linux and link there:
 
     fasm demo/calculator.asm calculator.o
     cc -o calculator-fasm calculator.o -ltwotone
 
-Its own code is 2158 bytes, and its texts, its icon and the table of buttons are 956 bytes. The
-finished file is larger, 14 to 16 KB. The rest is what every program for a shared
-library needs, and empty space that keeps code and data on separate pages.
-
-The usual build types of CMake work as always, for example
-`-DCMAKE_BUILD_TYPE=MinSizeRel` for the smallest library. Without a build type, `CFLAGS`
-alone decide; if there are none either, it is a `Release` build.
-
-To install it for yourself, with the two samplers, their icons and entries in the menu:
-
-    cmake -B build -DCMAKE_BUILD_TYPE=Release
-    cmake --build build
-    cmake --install build --prefix ~/.local
-
-The entries in the menu work only if `~/.local/bin` is in the `PATH` of the desktop.
-
-## The icon of a program
-
-On X a program gives its windows an icon with `tt_set_icon()`: a picture of two colours, which
-is shown in the colours of the user. Without one, it is the snail, the mascot of TwoTone
-(`docs/snail.pbm`). Under Wayland, windows have no icons of their own: there the desktop takes
-it from the file `ID.desktop`, with the ID from `tt_set_application()`. So a program for both
-needs that file, too. The two in `demo/` are examples.
-
-The checks that run before every merge: `tools/check-all.sh`
+Its code is 2158 bytes, and its texts, icon and table of buttons are 956 bytes. The finished file
+has 14 to 16 KB. The rest is what every program for a shared library needs, and empty space that
+keeps code and data on separate pages.
 
 ## Colours
 
-Everything is drawn with two colours, ink and paper: black on white, if nothing else is
-said. You choose them for all programs in the first line of `~/.config/twotone/colours`
-(or `$XDG_CONFIG_HOME/twotone/colours`):
+Black on white, if nothing else is said. The user chooses the two colours for all programs in the
+first line of `~/.config/twotone/colours` (or `$XDG_CONFIG_HOME/twotone/colours`):
 
     green on black
 
-The names are `black`, `white`, `green` and `amber`. Every other colour is written like
-`#33FF33`. The variable `TT_COLOURS` says the same for a single program, and comes first:
+The names are `black`, `white`, `green` and `amber`. Every other colour is written like `#33FF33`.
+The variable `TT_COLOURS` does the same for a single program, and comes first:
 
     TT_COLOURS="amber on black" twotone-calculator-sampler
 
-A program reads this when it starts. What cannot be read, or is the same colour twice,
-counts as if it was not there. Programs have no function to change it.
+A program reads this when it starts. What cannot be read, or is the same colour twice, is ignored.
+Programs cannot change it: the colours belong to the user.
 
-A program that declared a window in full colour can show pictures in it, and give single
-parts a pair of their own, such as a red button. The rest stays as you have chosen, and so
-does every part that is disabled.
+A program can declare a window in full colour. Then it can show colour pictures and give single
+parts a pair of colours of their own, such as a red button. Everything else stays as the user has
+chosen.
+
+## Icons
+
+On X, a program gives its windows a two-colour icon with `tt_set_icon()`. Without one, they get the
+snail, the mascot of TwoTone (`docs/snail.pbm`).
+
+On Wayland the desktop takes the icon from the file `ID.desktop`, with the ID from
+`tt_set_application()`. A program for both needs that file too. There are two examples in `demo/`.
 
 ## Where it runs
 
-The tests were run on these systems, in December 2026:
+Tested in December 2026:
 
 | System | Compiler | X | Wayland |
 |---|---|---|---|
 | Linux (Gentoo), x86-64 | gcc 15, clang | yes | yes, Sway 1.11 |
 | FreeBSD 15.2, x86-64 | clang 21 | yes | yes, Sway 1.12 |
 | OpenBSD 8.0, x86-64 | clang 22 | yes | yes, Sway 1.12 |
-| NetBSD 11.1, x86-64 | gcc 12 | yes | tested with X only |
-| FreeBSD 14.0, armv7 (Raspberry Pi 2) | clang 16 | yes, without a screen | tested with X only |
-| GNU/Hurd (Debian), x86-64 | gcc 15 | yes, apart from the limit below | tested with X only |
+| NetBSD 11.1, x86-64 | gcc 12 | yes | not tested |
+| FreeBSD 14.0, armv7 (Raspberry Pi 2) | clang 16 | yes, without a screen | not tested |
+| GNU/Hurd (Debian), x86-64 | gcc 15 | yes, with one limit | not tested |
 
-"Tested with X only" means that the library was built without Wayland there. The tests in which
-Sway plays the desktop, with its windows, clicks and keys, need Wayland, so they did not run
-either, and there are fewer than half as many tests as on the others.
+Where Wayland was not tested, the library was built without it, and fewer than half of the tests
+apply. The BSDs on x86-64 and the Hurd ran in virtual machines, where the samplers were also used
+by hand under twm, fvwm, ctwm and IceWM.
 
-The four systems on x86-64 that are not Linux were virtual machines, and there the samples were
-also used by hand on the real X server, with twm, fvwm, ctwm and IceWM. For 32-bit x86 the
-library was only compiled. 64-bit ARM and screens with one bit per pixel were not tried.
+Not tried yet: 32-bit x86 (it compiles), 64-bit ARM, screens with one bit per pixel, and a real
+touch screen.
+
+![The TwoTone samplers on GNU/Hurd](docs/pictures/hurd.png)
+
+*GNU/Hurd. Yes, really.*
 
 ## Known limits
 
-- **The Hurd: a watched file that was closed.** If a program closes a descriptor without
-  calling `tt_unwatch()` first, `poll()` in glibc does not report it, and without a time limit
-  it never returns: the program hears nothing any more. Repaired on 27 December 2026 in
-  [hurdkit/glibc, pull request 22](https://github.com/hurdkit/glibc/pull/22), so it depends on
-  the glibc of the system. Our test `test_closed` expects the fault there until then.
-- **X: a lost server.** A program can connect again as often as it likes. No open file stays
-  behind. But if a text field had the keyboard, Xlib's input method keeps about 400 KB each
-  time (35 KB in the language "C"): closing it would need an answer from the server that is
-  gone.
-- **X: an input method that hangs, or ends in the middle of a question.** Xlib waits for its
-  answer without a limit, and the program with it, like every program that uses Xlib for
-  this. If the X server is lost meanwhile, the wait ends.
-- **X: an open menu holds the mouse,** so that a click beside it closes it. If the program
-  hangs at that moment, no other program gets clicks until it is ended. The keyboard is
-  never taken.
-- **Sway 1.11 under Wayland: a window without the keyboard.** If another window becomes the active
-  one while a menu is open, by a command or a key of Sway, Sway can take the keyboard away and
-  not give it back, although it shows the window as active. Clicking into it hardly ever helps
-  (once in 34 cases), going to another window and back does. A program cannot ask for the
-  keyboard. We have seen the same once with a single window, when one menu followed another at
-  once. In KWin 6.6 the same test never lost it.
-- **Sway 1.12, programs that use X:** now and then Sway does not show a window that is there,
-  whichever program opened it. Two faults of wlroots, both repaired since, but not in every
-  release: [Sway issue 9316](https://github.com/swaywm/sway/issues/9316), repaired in
-  [commit 08a9f9f1](https://gitlab.freedesktop.org/wlroots/wlroots/-/commit/08a9f9f14fc8fd173d1768588699d2e152b6cde6),
-  which we met on OpenBSD; and while Sway is starting,
-  [merge request 5520](https://gitlab.freedesktop.org/wlroots/wlroots/-/merge_requests/5520),
-  which is not in 0.20.3. Under Wayland itself it does not happen.
+The ones you are most likely to meet:
+
+- **Sway can take the keyboard away** from a window when another becomes active while a menu is
+  open. Going to another window and back returns it. In our tests KWin never did this.
+- **On X, an open menu holds the mouse.** If a program hangs at that moment, other programs get no
+  clicks until it is ended.
+- **On X, an input method that hangs** also stops the program, as with every program that uses Xlib
+  for this.
+- **On the Hurd,** a program must call `tt_unwatch()` before it closes a file that it watches, until
+  the system has a glibc with the repair of 27 December 2026.
+
+All of them, with causes and links: [docs/known-limits.md](docs/known-limits.md)
 
 ## Where things are
 
@@ -154,9 +183,11 @@ library was only compiled. 64-bit ARM and screens with one bit per pixel were no
 |---|---|
 | `include/twotone.h` | the public interface |
 | `src/` | the library |
-| `demo/` | TwoTone Calculator (Sampler) and TwoTone Parts (Sampler), with icons drawn by `tools/make-icon.py`; two mock-ups of larger programs, a long form and the screen of a machine |
-| `docs/` | the manual, event loops, testing, measurements |
-| `examples/` | small programs in C, C++, Python and Rust, that are built and used by a test |
+| `examples/` | small programs in C, C++, Python and Rust, which a test builds and uses |
+| `demo/` | the calculator and the parts, as samplers, and two mock-ups of larger programs |
+| `docs/` | the manual, event loops, testing, measurements, known limits |
+| `packaging/gentoo/` | packages for Gentoo |
+| `tools/check-all.sh` | all checks that must pass before a merge |
 | `third_party/` | the source of the bundled font |
 
 ## Licence

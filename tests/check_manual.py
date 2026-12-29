@@ -95,6 +95,17 @@ for missing in sorted(public - declared):
 if programs != 1:
     faults.append(f"{programs} whole programs instead of 1")
 
+# The first program is the same in the manual, in the README and in a file.
+root = os.path.join(os.path.dirname(manual_path), "..")
+with open(os.path.join(root, "README.md"), encoding="utf-8") as file:
+    readme = file.read()
+with open(os.path.join(root, "examples/hello.c"), encoding="utf-8") as file:
+    hello = f"```c\n{file.read()}```\n"
+build = "\n    cc hello.c -o hello $(pkg-config --cflags --libs twotone)\n"
+for name, text in (("manual", manual), ("README", readme)):
+    if hello not in text or build not in text:
+        faults.append(f"The {name} has not the program of examples/hello.c, or not its command")
+
 # twotone.py has all constants, with the numbers of the header.
 with open(os.path.join(os.path.dirname(manual_path), "../examples/twotone.py"),
           encoding="utf-8") as file:
@@ -119,6 +130,9 @@ for link in re.findall(r"\]\(([^)]+)\)", manual):
     elif not link.startswith("#") and not os.path.exists(
             os.path.join(os.path.dirname(manual_path), link)):
         faults.append(f"No file {link}")
+for link in re.findall(r"\]\(([^):]+)\)", readme):
+    if not os.path.exists(os.path.join(root, link)):
+        faults.append(f"No file {link} for the README")
 
 if faults:
     sys.exit("\n".join(faults))

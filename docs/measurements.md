@@ -121,6 +121,25 @@ same as the ones above.
 Without input, the Parts Sampler and the Calculator in assembler used no processor time in 60
 seconds on FreeBSD 15.2, OpenBSD 8.0 and NetBSD 11.1.
 
+## Compared with xcalc, 2026-12-29
+
+Memory of one and of five copies, in KB. X only. `xcalc` is a scientific calculator with more
+buttons than ours.
+
+| System | Ours, 1 | Ours, 5 | xcalc, 1 | xcalc, 5 | Five of ours need less by |
+|---|---|---|---|---|---|
+| Linux, x86-64 | 856 | 2,419 | 1,959 | 5,029 | 52 % |
+| FreeBSD 15.2 | 476 | 3,208 | 708 | 5,128 | 37 % |
+| OpenBSD 8.0 | 980 | 5,004 | 1,616 | 7,900 | 37 % |
+| NetBSD 11.1 | 700 | 3,484 | 1,188 | 5,136 | 32 % |
+| Raspberry Pi 2, FreeBSD 14 | 728 | 3,192 | 896 | 4,512 | 29 % |
+| GNU/Hurd | 512 | 2,048 | 768 | 3,840 | 47 % |
+
+On Linux it is the memory of the programs with their share of what they have in common (PSS). On
+the others it is how much less memory the system had free, the middle of five rounds, with what the
+kernel and the X server need for the windows. So compare only within one row. The Hurd counts in
+steps of 256 KB.
+
 ## Sorting by language, 2026-12-29
 
 One column of a table with short names, in Lithuanian or English (American):
