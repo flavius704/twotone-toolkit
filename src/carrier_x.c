@@ -329,18 +329,15 @@ static void place_menu(int window, const tti_opening *opening, int width, int he
     tti_window_placed(window, *x - owner_x, *y - owner_y);
 }
 
-/* While a menu is open, it gets all clicks and keys, also those outside of our
- * windows. */
-static int grab(Window id)
+/* While a menu is open, it gets all clicks, so that one outside of our windows closes it.
+ * The keyboard is not taken: keys come to the window that owns the menu, because it has the
+ * focus. So no fault here can keep them from other programs. */
+static int grab_pointer(Window id)
 {
     unsigned events = ButtonPressMask | ButtonReleaseMask | PointerMotionMask;
 
-    if (XGrabPointer(display, id, True, events, GrabModeAsync, GrabModeAsync, None, None,
-                     CurrentTime) != GrabSuccess)
-        return 0;
-    /* If this fails, keys still come to the window that owns the menu. */
-    XGrabKeyboard(display, id, True, GrabModeAsync, GrabModeAsync, CurrentTime);
-    return 1;
+    return XGrabPointer(display, id, True, events, GrabModeAsync, GrabModeAsync, None, None,
+                        CurrentTime) == GrabSuccess;
 }
 
 static void x_close(int window)
@@ -400,7 +397,7 @@ static int x_open(int window, const tti_opening *opening)
     if (opening->kind == TTI_MENU) {
         set_atom(w->id, NET_WM_WINDOW_TYPE, NET_WM_WINDOW_TYPE_DROPDOWN_MENU);
         XMapRaised(display, w->id);
-        if (!grab(w->id)) {
+        if (!grab_pointer(w->id)) {
             x_close(window);
             return lost ? TT_ERROR_SERVER_LOST : TT_ERROR_SYSTEM;
         }
@@ -948,14 +945,18 @@ static int has_focus(int window)
     return now == windows[window].id;
 }
 
-/* Another window has the focus now, but an open menu would go on taking all keys and
- * clicks. If we are slow, it can even open after the user has gone.
+/* Another window has the focus now, but an open menu would go on taking all clicks. If we
+ * are slow, it can even open after the user has gone.
  *
- * Our own grab moves the focus as well: that is no reason. And a window manager can take the
+ * It is no reason that a hotkey program looks at a key. And a window manager can take the
  * focus away and give it back at once, for instance after a dialog. The event only tells the
- * first half, so the server is asked who has it now. */
+ * first half, so the server is asked who has it now.
+ *
+ * Where no window has the focus, keys go to the one under the pointer: that can be the menu. */
 static void close_menus_of(int window, int mode)
 {
+    if (windows[window].kind == TTI_MENU)
+        window = windows[window].owner;
     if ((mode != NotifyNormal && mode != NotifyWhileGrabbed) || !menu_is_open() ||
         has_focus(window))
         return;

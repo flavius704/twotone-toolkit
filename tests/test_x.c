@@ -256,13 +256,17 @@ static int is_menu_open(void)
     return result;
 }
 
-/* Some window managers take the focus away and give it back at once. */
+/* An open menu does not take the keyboard from other programs. And some window managers take
+ * the focus away and give it back at once. */
 static void check_focus_and_menu(void)
 {
     int code = XKeysymToKeycode(outside, XK_F10);
+    Window other = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 900, 600, 50, 50, 0, 0,
+                                       0);
     Window window;
     int handle;
 
+    XMapWindow(outside, other);
     CHECK(tt_init(TT_API_1) == 0);
     handle = tt_window("Focus", 2);
     tt_menu_item(tt_menu(handle, "File"), "Quit");
@@ -273,6 +277,11 @@ static void check_focus_and_menu(void)
     settle();
     press_after_focus(window, NotifyUngrab, code);
     CHECK(is_menu_open());
+    CHECK(XGrabKeyboard(outside, DefaultRootWindow(outside), False, GrabModeAsync, GrabModeAsync,
+                        CurrentTime) == GrabSuccess);
+    XUngrabKeyboard(outside, CurrentTime);
+    settle();
+    CHECK(is_menu_open());
     XSetInputFocus(outside, None, RevertToNone, CurrentTime);
     XSetInputFocus(outside, window, RevertToNone, CurrentTime);
     settle();
@@ -281,6 +290,17 @@ static void check_focus_and_menu(void)
     XSetInputFocus(outside, None, RevertToNone, CurrentTime);
     settle();
     CHECK(!is_menu_open());
+
+    /* Without a focus, the window under the pointer gets the keys. Here that is the menu. */
+    XSetInputFocus(outside, PointerRoot, RevertToNone, CurrentTime);
+    XWarpPointer(outside, None, window, 0, 0, 0, 0, 20, 60);
+    settle();
+    press_after_focus(window, NotifyUngrab, code);
+    CHECK(is_menu_open());
+    XSetInputFocus(outside, other, RevertToNone, CurrentTime);
+    settle();
+    CHECK(!is_menu_open());
+    XDestroyWindow(outside, other);
     tt_quit();
 }
 
