@@ -395,6 +395,32 @@ static void check_frame_of_list(void)
     }
 }
 
+/* A field can be wider than the screen. Its list is not, and its scroll bar and the ends of its
+ * rows can be seen. */
+static void check_list_wider_than_screen(void)
+{
+    int list = list_of(window, 40);
+    int popup;
+    tti_rect row, bar;
+
+    CHECK(tt_set_size(list, 1500, 0) == 0 && tt_show(window) == 0);
+    settle();
+    /* Sway makes the whole window narrower, unless there are more screens. */
+    CHECK(getenv("WAYLAND_DISPLAY") != NULL || item_of(list)->rect.width >= 1500);
+    point(TTI_PRESS, list);
+    point(TTI_RELEASE, list);
+    settle();
+    popup = tti_menu_window();
+    CHECK(popup >= 0);
+    if (popup < 0)
+        return;
+    CHECK(tti_windows[popup].width <= 1280);
+    row = tti_layout_row(item_of(list), 0);
+    bar = tti_layout_scroll_bar(item_of(list));
+    CHECK(bar.width > 0 && bar.x == row.x + row.width);
+    CHECK(bar.x + bar.width == tti_windows[popup].width - TTI_WINDOW_SHADOW - TTI_BORDER);
+}
+
 /* What the size of something depends on. */
 static void check_sizes(void)
 {
@@ -668,9 +694,9 @@ int main(void)
         check_open_list, check_list_follows, check_options_reached, check_many_keys,
         check_touched_slider, check_disabled_while_held, check_areas_in_each_other,
         check_enter_in_dialog, check_no_event_lost, check_page_closes, check_high_area,
-        check_long_words, check_frame_of_list, check_sizes, check_sight_in_both,
-        check_too_small, check_frame_of_area, check_menu_too_wide, check_menu_cuts,
-        check_menu_wider_than_screen};
+        check_long_words, check_frame_of_list, check_list_wider_than_screen, check_sizes,
+        check_sight_in_both, check_too_small, check_frame_of_area, check_menu_too_wide,
+        check_menu_cuts, check_menu_wider_than_screen};
 
     setenv("TT_SCALE", "1", 1);
     for (size_t i = 0; i < sizeof checks / sizeof *checks; i++) {

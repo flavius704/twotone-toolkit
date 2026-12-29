@@ -129,10 +129,11 @@ library was only compiled. 64-bit ARM and screens with one bit per pixel were no
   hangs at that moment, no other program gets clicks until it is ended. The keyboard is
   never taken.
 - **Sway 1.11 under Wayland: a window without the keyboard.** If another window becomes the active
-  one while a menu is open, by a command or a key of Sway, or the window changes in that moment,
-  Sway can take the keyboard away and not give it back, although it shows the window as active.
-  Clicking into it does not help. Going to another window and back does. A program cannot ask
-  for the keyboard. In KWin 6.6 the same test never lost it.
+  one while a menu is open, by a command or a key of Sway, Sway can take the keyboard away and
+  not give it back, although it shows the window as active. Clicking into it hardly ever helps
+  (once in 34 cases), going to another window and back does. A program cannot ask for the
+  keyboard. We have seen the same once with a single window, when one menu followed another at
+  once. In KWin 6.6 the same test never lost it.
 - **Sway 1.12, programs that use X:** now and then Sway does not show a window that is there,
   whichever program opened it. Two faults of wlroots, both repaired since, but not in every
   release: [Sway issue 9316](https://github.com/swaywm/sway/issues/9316), repaired in

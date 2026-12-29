@@ -195,6 +195,8 @@ def one_round(both):
     for again in range(3):
         if both.has_keyboard():
             break
+        if not comes(lambda: below_the_bar() == both.rest):
+            return "a menu stayed open without the keyboard"
         if again == 2:
             return "the keyboard did not come back"
         note("Sway left the keyboard with the other window")

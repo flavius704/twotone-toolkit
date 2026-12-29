@@ -68,6 +68,7 @@ typedef struct {
     struct tti_field *field; /* of everything with a text cursor, or NULL */
     int has_bar;               /* of a scrolled area or an open list, and these: */
     int offset, seen, content; /* in logical units, from the top */
+    int open_width;            /* of an open list: its window can be narrower than the field */
 
     const tti_font *font;
     int disabled, stop, centred;

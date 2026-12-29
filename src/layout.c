@@ -627,7 +627,7 @@ tti_rect tti_layout_popup(const tti_item *list)
     int bar = list->has_bar ? TTI_SCROLL_WIDTH : 0;
 
     return tti_rect_sane((tti_rect){TTI_BORDER, TTI_BORDER,
-                                    list->rect.width - 2 * TTI_BORDER - bar, list->seen});
+                                    list->open_width - 2 * TTI_BORDER - bar, list->seen});
 }
 
 tti_rect tti_layout_row(const tti_item *list, int number)
@@ -754,8 +754,8 @@ static int count_framed(int index)
 
 int tti_layout_on_ground(int window_item) { return count_framed(window_item) > 0; }
 
-/* As wide as the field that it belongs to. */
-static void open_list(tti_item *list, int *width, int *height)
+/* As wide as the field that it belongs to, unless the server gave it less. */
+static void open_list(tti_item *list, int given, int *width, int *height)
 {
     int count = list->entries->count;
 
@@ -766,6 +766,7 @@ static void open_list(tti_item *list, int *width, int *height)
         list->offset = list->content - list->seen;
     *width = greater(list->rect.width, 2 * TTI_BORDER + 1) + TTI_WINDOW_SHADOW;
     *height = list->seen + 2 * TTI_BORDER + TTI_WINDOW_SHADOW;
+    list->open_width = (given > 0 ? lesser(given, *width) : *width) - TTI_WINDOW_SHADOW;
 }
 
 int tti_layout_menu_indent(int menu)
@@ -784,7 +785,7 @@ void tti_layout_menu(int menu, int given, int *width, int *height)
     int y = TTI_BORDER;
 
     if (tti_items[menu].kind == TTI_DROPDOWN) {
-        open_list(&tti_items[menu], width, height);
+        open_list(&tti_items[menu], given, width, height);
         return;
     }
     for (int i = tti_items[menu].first; i >= 0; i = tti_items[i].next) {
