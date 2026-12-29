@@ -81,6 +81,10 @@ static int on_io_error(Display *where)
 }
 
 #ifdef TWOTONE_X_EXIT_HANDLER
+/* The system where the library runs may have an older Xlib than the one where it was built.
+ * Then this is NULL there, instead of a library that cannot be loaded. */
+#pragma weak XSetIOErrorExitHandler
+
 /* Without this Xlib calls exit() when the server goes away.
  *
  * Xlib has opened its lock before it calls this, and opens it again afterwards. Most systems
@@ -229,7 +233,8 @@ static int x_connect(void)
     other_error_handler = XSetErrorHandler(on_error);
     other_io_handler = XSetIOErrorHandler(on_io_error);
 #ifdef TWOTONE_X_EXIT_HANDLER
-    XSetIOErrorExitHandler(display, on_lost, NULL);
+    if (XSetIOErrorExitHandler != NULL)
+        XSetIOErrorExitHandler(display, on_lost, NULL);
 #endif
     XInternAtoms(display, atom_names, ATOMS, False, atoms);
     screen = DefaultScreen(display);

@@ -105,10 +105,12 @@ does every part that is disabled.
   hangs at that moment, no other program gets clicks until it is ended. The keyboard is never
   taken.
 - **Sway 1.12, programs that use X:** now and then Sway does not show a window that is there,
-  whichever program opened it: [Sway issue 9316](https://github.com/swaywm/sway/issues/9316).
-  Repaired in wlroots on 14 October 2026 in
-  [commit 08a9f9f1](https://gitlab.freedesktop.org/wlroots/wlroots/-/commit/08a9f9f14fc8fd173d1768588699d2e152b6cde6).
-  We met it on OpenBSD. Under Wayland itself it does not happen.
+  whichever program opened it. Two faults of wlroots, both repaired since, but not in every
+  release: [Sway issue 9316](https://github.com/swaywm/sway/issues/9316), repaired in
+  [commit 08a9f9f1](https://gitlab.freedesktop.org/wlroots/wlroots/-/commit/08a9f9f14fc8fd173d1768588699d2e152b6cde6),
+  which we met on OpenBSD; and while Sway is starting,
+  [merge request 5520](https://gitlab.freedesktop.org/wlroots/wlroots/-/merge_requests/5520),
+  which is not in 0.20.3. Under Wayland itself it does not happen.
 
 ## Where things are
 
