@@ -1,8 +1,10 @@
 /* TwoTone Parts (Sampler): every part of the toolkit in every state, one page for
  * each group. */
+#include "snail.h"
 #include "twotone.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 static struct {
     int window, quit, about;
@@ -12,6 +14,8 @@ static struct {
     int coolant, cut, tool;          /* the page "Choices" */
     int speed, speed_text, progress, busy, more;
     int measure;                     /* the page "Text" */
+    int games, wood, woods, log;     /* the page "Data" */
+    int black[2], coloured;          /* the places for pictures */
 } parts;
 
 static void structure_page(int page)
@@ -206,6 +210,130 @@ static void text_page(int page)
                   "another size. Nothing is added to the text for that.\n\nThe end.");
 }
 
+/* ---- Data ---- */
+
+static void add_game(const char *name, const char *runner, const char *hours, const char *played)
+{
+    int row = tt_add(parts.games, name);
+
+    tt_set_cell(parts.games, row, 1, runner);
+    tt_set_cell(parts.games, row, 2, hours);
+    tt_set_cell(parts.games, row, 3, played);
+}
+
+static int add_woods(int parent, const char *name)
+{
+    int list;
+
+    parent = tt_grid(parent, 1);
+    tt_label(parent, name);
+    list = tt_list(parent);
+    tt_weight(list, 1, 1);
+    tt_add(list, "Pine");
+    tt_add(list, "MDF");
+    tt_add(list, "Plywood");
+    tt_add(list, "Acrylic");
+    tt_set_entry_enabled(list, 3, 0);
+    tt_set_value(list, 1);
+    return list;
+}
+
+static void data_page(int page)
+{
+    static const char *const lines[] = {"> $H", "ok", "> G38.2 Z-30 F100",
+                                        "[PRB:212.400,148.050,-61.300:1]",
+                                        "> doors_18mm_mdf.nc started", "Paused. Spindle still on"};
+    int grid = tt_grid(page, 2);
+    int panel = tt_panel(grid, "Table");
+    int lists;
+
+    tt_weight(panel, 3, 1);
+    parts.games = tt_table(panel, 4);
+    tt_set_column(parts.games, 0, "Game", TT_COLUMN_SORT_TEXT);
+    tt_set_column(parts.games, 1, "Runner", TT_COLUMN_SORT_TEXT);
+    tt_set_column(parts.games, 2, "Hours", TT_COLUMN_SORT_NUMBER | TT_COLUMN_RIGHT);
+    tt_set_column(parts.games, 3, "Last played", 0);
+    add_game("Night Freight", "Wine", "4", "3 November");
+    add_game("\xC4\x84\xC5\xBEuol\xC5\xB3 giria", "DOSBox", "12", "Yesterday");
+    add_game("Snail Labyrinth", "native", "31", "Today");
+    add_game("\xC5\xBD" "em\xC4\x97s vartai", "Wine", "7", "12 June");
+    add_game("The Dyed Dragon", "PS2", "0", "never");
+    add_game("Paper Harbour", "native", "2,5", "1 June");
+    add_game("Ninety Lamps", "Wine", "118", "Monday");
+    tt_sort(parts.games, 0, 0);
+    tt_set_value(parts.games, 2);
+
+    panel = tt_panel(grid, "List");
+    tt_weight(panel, 2, 1);
+    lists = tt_grid(panel, 2);
+    tt_weight(lists, 1, 1);
+    parts.wood = add_woods(lists, "One");
+    parts.woods = add_woods(lists, "Several");
+    tt_set_multiple(parts.woods, 1);
+
+    panel = tt_panel(grid, "Log");
+    tt_weight(panel, 3, 1);
+    parts.log = tt_log(panel, 1000);
+    for (int i = 0; i < 6; i++)
+        tt_add(parts.log, lines[i]);
+
+    panel = tt_panel(grid, "Picture");
+    tt_weight(panel, 2, 1);
+    parts.black[0] = tt_picture(panel);
+}
+
+static void picture_page(int page)
+{
+    int grid = tt_grid(page, 2);
+    int panel = tt_panel(grid, "Two colours");
+
+    parts.black[1] = tt_picture(panel);
+    tt_weight(parts.black[1], 1, 1);
+    tt_label(panel, "The program made this picture itself.");
+    panel = tt_panel(grid, "Full colour");
+    parts.coloured = tt_picture(panel);
+    tt_weight(parts.coloured, 1, 1);
+    tt_label(panel, "Only in a window that declared full colour, or nothing.");
+}
+
+/* The place has another size now, so there has to be another picture. */
+static int draw_picture(int item)
+{
+    int format = item == parts.coloured ? TT_PICTURE_RGB : TT_PICTURE_BITS;
+    int width = 0;
+    int height = 0;
+    int stride;
+    int result = tt_picture_size(item, &width, &height);
+    void *pixels;
+
+    if (result != 0 || width < 1 || height < 1)
+        return result;
+    stride = format == TT_PICTURE_RGB ? width * 4 : (width + 7) / 8;
+    pixels = malloc((size_t)stride * (size_t)height);
+    if (pixels == NULL)
+        return TT_ERROR_MEMORY;
+    if (format == TT_PICTURE_RGB)
+        snail_in_colours(pixels, width, height);
+    else
+        snail_in_black(pixels, stride, width, height);
+    result = tt_set_picture(item, format, width, height, stride, pixels);
+    free(pixels);
+    return result;
+}
+
+/* Writes into the log what the user did with a table or a list. */
+static int tell_row(const char *what, int item)
+{
+    char line[200] = "";
+    int row = -1;
+    int length = snprintf(line, sizeof line, "%s: ", what);
+
+    tt_value(item, &row);
+    if (row < 0 || tt_cell(item, row, 0, line + length, (int)sizeof line - length) < 0)
+        snprintf(line, sizeof line, "%s: nothing", what);
+    return tt_add(parts.log, line);
+}
+
 static int show_speed(void)
 {
     char text[20];
@@ -255,7 +383,7 @@ static int build(void)
     int pages;
 
     tt_set_application("twotone-parts-sampler");
-    parts.window = tt_window("TwoTone Parts (Sampler)", TT_COLOURS_2);
+    parts.window = tt_window("TwoTone Parts (Sampler)", TT_COLOURS_FULL);
     if (parts.window < 0)
         return parts.window;
     menu = tt_menu(parts.window, "File");
@@ -268,6 +396,8 @@ static int build(void)
     structure_page(tt_page(pages, "Structure"));
     choices_page(tt_page(pages, "Choices"));
     text_page(tt_page(pages, "Text"));
+    data_page(tt_page(pages, "Data"));
+    picture_page(tt_page(pages, "Picture"));
     return tt_show(parts.window);
 }
 
@@ -324,6 +454,15 @@ static int run(void)
             result = show_speed();
         if (event.type == TT_EVENT_CHANGE && event.item == parts.measure)
             result = check_measure();
+        if (event.type == TT_EVENT_CHANGE &&
+            (event.item == parts.games || event.item == parts.wood || event.item == parts.woods))
+            result = tell_row("Chosen", event.item);
+        if (event.type == TT_EVENT_ACTIVATE && event.item == parts.games)
+            result = tell_row("Started", event.item);
+        if (event.type == TT_EVENT_SORT)
+            result = tt_add(parts.log, "Sorted by another column");
+        if (event.type == TT_EVENT_SIZE)
+            result = draw_picture(event.item);
     }
     return result;
 }

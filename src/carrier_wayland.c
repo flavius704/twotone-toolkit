@@ -174,6 +174,16 @@ static uint32_t pixel(int colour, int alpha)
     return value;
 }
 
+static uint32_t colour_pixel(uint32_t colour)
+{
+    unsigned char bytes[4] = {(unsigned char)colour, (unsigned char)(colour >> 8),
+                              (unsigned char)(colour >> 16), 255};
+    uint32_t value;
+
+    memcpy(&value, bytes, sizeof value);
+    return value;
+}
+
 /* Fills the file with zeros. ftruncate() alone would only promise the memory:
  * if there is none left, the program would crash when it draws. */
 static int reserve(int fd, size_t size)
@@ -680,6 +690,12 @@ static int compose(xkb_keysym_t *keysym, char *text, int size)
     return status == XKB_COMPOSE_COMPOSED;
 }
 
+static int modifiers_now(void)
+{
+    return modifier(XKB_MOD_NAME_SHIFT, TT_SHIFT) + modifier(XKB_MOD_NAME_CTRL, TT_CTRL) +
+           modifier(XKB_MOD_NAME_ALT, TT_ALT);
+}
+
 static void keyboard_key(void *data, struct wl_keyboard *which, uint32_t serial, uint32_t time,
                          uint32_t code, uint32_t state)
 {
@@ -702,8 +718,7 @@ static void keyboard_key(void *data, struct wl_keyboard *which, uint32_t serial,
         if (!compose(&keysym, text, sizeof text))
             return;
     }
-    modifiers = modifier(XKB_MOD_NAME_SHIFT, TT_SHIFT) + modifier(XKB_MOD_NAME_CTRL, TT_CTRL) +
-                modifier(XKB_MOD_NAME_ALT, TT_ALT);
+    modifiers = modifiers_now();
     key = keysym == XKB_KEY_Alt_L ? TTI_KEY_ALT : tti_key_from_keysym(keysym);
     if (key == 0)
         key = (int)xkb_keysym_to_utf32(keysym);
@@ -750,6 +765,7 @@ static void keyboard_modifiers(void *data, struct wl_keyboard *which, uint32_t s
     repeat.code = -1;
     if (key_state != NULL)
         xkb_state_update_mask(key_state, depressed, latched, locked, 0, 0, group);
+    tti_modifiers(key_state != NULL ? modifiers_now() : 0);
 }
 
 static void keyboard_repeat_info(void *data, struct wl_keyboard *which, int32_t rate,
@@ -1801,6 +1817,25 @@ static void expand(wayland_buffer *buffer, const tti_picture *picture, tti_rect 
     }
 }
 
+/* The server takes 32 bits per pixel from everybody. */
+static int wayland_has_colours(void) { return 1; }
+
+static void put_in_colours(int window, wayland_buffer *buffer, tti_rect area)
+{
+    tti_coloured coloured;
+
+    for (int at = tti_window_coloured(window, -1, area, &coloured); at >= 0;
+         at = tti_window_coloured(window, at, area, &coloured)) {
+        tti_rect rect = coloured.rect;
+        for (int y = 0; y < rect.height; y++) {
+            const uint32_t *from = coloured.pixels + (size_t)y * (size_t)coloured.stride;
+            uint32_t *to = buffer->pixels + (size_t)(rect.y + y) * (size_t)buffer->width + rect.x;
+            for (int x = 0; x < rect.width; x++)
+                to[x] = colour_pixel(from[x]);
+        }
+    }
+}
+
 static int wayland_send(int window, const tti_picture *picture, tti_rect pixels)
 {
     wayland_window *w = &windows[window];
@@ -1823,6 +1858,7 @@ static int wayland_send(int window, const tti_picture *picture, tti_rect pixels)
             return error;
     }
     expand(buffer, picture, buffer->stale);
+    put_in_colours(window, buffer, buffer->stale);
     buffer->stale = (tti_rect){0, 0, 0, 0};
     buffer->busy = 1;
     wl_surface_set_buffer_scale(w->surface, w->density);
@@ -2051,6 +2087,7 @@ const tti_carrier tti_carrier_wayland = {
     .close = wayland_close,
     .set_title = wayland_set_title,
     .set_least = wayland_set_least,
+    .has_colours = wayland_has_colours,
     .send = wayland_send,
     .receive = wayland_receive,
     .text_input = wayland_text_input,

@@ -50,6 +50,11 @@ int tti_editor_clean(const tti_editor *editor, char *bytes, int length);
  * All these return 0 or an error, and after an error nothing has changed. If there is
  * no room for all, the text is cut after a whole letter. */
 int tti_editor_set(tti_editor *editor, const char *bytes, int length);
+/* For a text that only the program writes: adds these bytes at the end, or takes that many
+ * away from the beginning. The cursor and the selection stay at their letters. A cursor
+ * at the end stays at the end. */
+int tti_editor_append(tti_editor *editor, const char *bytes, int length);
+void tti_editor_drop(tti_editor *editor, int length);
 /* What the user types or pastes takes the place of the selection. */
 int tti_editor_type(tti_editor *editor, const char *bytes, int length);
 int tti_editor_paste(tti_editor *editor, const char *bytes, int length);

@@ -1,5 +1,6 @@
 #include "item.h"
 #include "field.h"
+#include "image.h"
 #include "twotone.h"
 
 #include <stdlib.h>
@@ -149,6 +150,8 @@ static void forget(tti_item *item)
     item->entries = NULL;
     tti_field_free(item->field);
     item->field = NULL;
+    tti_image_free(item->image);
+    item->image = NULL;
     item->kind = 0;
     item->generation++;
 }

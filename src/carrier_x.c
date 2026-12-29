@@ -328,13 +328,117 @@ static int x_open(int window, const tti_opening *opening)
     return lost ? TT_ERROR_SERVER_LOST : 0;
 }
 
+/* 15 or 16 bits per pixel are enough: the pictures only lose their lowest bits. */
+static int x_has_colours(void)
+{
+    const Visual *visual = DefaultVisual(display, DefaultScreen(display));
+
+    return DefaultDepth(display, DefaultScreen(display)) > 8 &&
+           (visual->class == TrueColor || visual->class == DirectColor);
+}
+
+/* A colour of 8 bits, moved to where the display wants it. */
+static unsigned long moved_to(unsigned long mask, unsigned colour)
+{
+    int highest = 0;
+
+    if (mask == 0)
+        return 0;
+    while (mask >> highest > 1)
+        highest++;
+    return (highest >= 7 ? (unsigned long)colour << (highest - 7) : colour >> (7 - highest)) &
+           mask;
+}
+
+/* The usual displays take our pixels as they are. For all others each one is put in the
+ * order that the display wants. */
+static int send_colours(int window, const tti_coloured *coloured)
+{
+    static const int one = 1;
+    int screen = DefaultScreen(display);
+    const Visual *visual = DefaultVisual(display, screen);
+    int width = coloured->rect.width;
+    int height = coloured->rect.height;
+    XImage *image = XCreateImage(display, DefaultVisual(display, screen),
+                                 (unsigned)DefaultDepth(display, screen), ZPixmap, 0, NULL,
+                                 (unsigned)width, (unsigned)height, 32, 0);
+    int is_ours;
+
+    if (image == NULL)
+        return TT_ERROR_MEMORY;
+    is_ours = image->bits_per_pixel == 32 && visual->red_mask == 0xFF0000 &&
+              visual->green_mask == 0xFF00 && visual->blue_mask == 0xFF;
+    if (is_ours) {
+        image->byte_order = *(const char *)&one == 1 ? LSBFirst : MSBFirst;
+        image->bytes_per_line = coloured->stride * 4;
+        image->data = (char *)coloured->pixels;
+        XInitImage(image);
+    } else {
+        image->data = malloc((size_t)image->bytes_per_line * (size_t)height);
+        for (int y = 0; y < height && image->data != NULL; y++) {
+            for (int x = 0; x < width; x++) {
+                uint32_t from = coloured->pixels[(size_t)y * (size_t)coloured->stride + (size_t)x];
+                XPutPixel(image, x, y,
+                          moved_to(visual->red_mask, from >> 16 & 0xFF) |
+                              moved_to(visual->green_mask, from >> 8 & 0xFF) |
+                              moved_to(visual->blue_mask, from & 0xFF));
+            }
+        }
+    }
+    if (image->data != NULL)
+        XPutImage(display, windows[window].id, pen, image, 0, 0, coloured->rect.x,
+                  coloured->rect.y, (unsigned)width, (unsigned)height);
+    if (is_ours)
+        image->data = NULL; /* it belongs to the item */
+    width = image->data == NULL && !is_ours ? TT_ERROR_MEMORY : 0;
+    XDestroyImage(image);
+    return width;
+}
+
+/* Where there are colours, the picture of the window is empty. That part is left out, or
+ * it would flash white. 0, or an error. */
+static int send_all_colours(int window, tti_rect pixels)
+{
+    tti_coloured coloured;
+    XRectangle all = {(short)pixels.x, (short)pixels.y, (unsigned short)pixels.width,
+                      (unsigned short)pixels.height};
+    Region around;
+    int error = 0;
+    int at = tti_window_coloured(window, -1, pixels, &coloured);
+
+    if (at < 0)
+        return 0;
+    around = XCreateRegion();
+    if (around == NULL)
+        return TT_ERROR_MEMORY;
+    XUnionRectWithRegion(&all, around, around);
+    for (; at >= 0; at = tti_window_coloured(window, at, pixels, &coloured)) {
+        XRectangle one = {(short)coloured.rect.x, (short)coloured.rect.y,
+                          (unsigned short)coloured.rect.width,
+                          (unsigned short)coloured.rect.height};
+        Region inside = XCreateRegion();
+        if (inside != NULL) {
+            XUnionRectWithRegion(&one, inside, inside);
+            XSubtractRegion(around, inside, around);
+            XDestroyRegion(inside);
+        }
+        if (error == 0)
+            error = send_colours(window, &coloured);
+    }
+    XSetRegion(display, pen, around);
+    XDestroyRegion(around);
+    return error;
+}
+
 /* One bit per pixel goes to the server; it puts in the two colours itself. */
 static int x_send(int window, const tti_picture *picture, tti_rect pixels)
 {
     XImage image = {0};
+    int error;
 
     if (lost)
         return TT_ERROR_SERVER_LOST;
+    error = send_all_colours(window, pixels);
     image.width = picture->width;
     /* One row more than there is. Otherwise libX11 thinks that a picture which is
      * drawn as a whole may be an old cursor, and loads libXcursor to find out. That
@@ -353,7 +457,8 @@ static int x_send(int window, const tti_picture *picture, tti_rect pixels)
         return TT_ERROR_SYSTEM;
     XPutImage(display, windows[window].id, pen, &image, pixels.x, pixels.y, pixels.x, pixels.y,
               (unsigned)pixels.width, (unsigned)pixels.height);
-    return 1;
+    XSetClipMask(display, pen, None);
+    return error < 0 ? error : 1;
 }
 
 /* ---- Text ---- */
@@ -679,22 +784,22 @@ static int is_followed_by_repeat(const XKeyEvent *event)
            next.xkey.window == event->window;
 }
 
+static int modifiers_in(unsigned state)
+{
+    return (state & ShiftMask ? TT_SHIFT : 0) | (state & ControlMask ? TT_CTRL : 0) |
+           (state & Mod1Mask ? TT_ALT : 0);
+}
+
 static void handle_key(int window, XKeyEvent *event, int is_repeat)
 {
     int what = event->type == KeyRelease ? TTI_KEY_UP : is_repeat ? TTI_KEY_AGAIN : TTI_KEY_DOWN;
-    int modifiers = 0;
+    int modifiers = modifiers_in(event->state);
     int key;
     KeySym keysym = NoSymbol;
     char buffer[64];
     char *more = NULL;
     const char *text = "";
 
-    if (event->state & ShiftMask)
-        modifiers |= TT_SHIFT;
-    if (event->state & ControlMask)
-        modifiers |= TT_CTRL;
-    if (event->state & Mod1Mask)
-        modifiers |= TT_ALT;
     if (what != TTI_KEY_UP && windows[window].has_text && windows[window].typing != NULL)
         text = typed_text(window, event, buffer, sizeof buffer, &keysym, &more);
     else /* knows about Shift, Num Lock and the layout */
@@ -812,6 +917,7 @@ static void handle(XEvent *event)
     case KeyRelease: handle_key(window, &event->xkey, is_repeat); break;
     case ButtonPress:
     case ButtonRelease:
+        tti_modifiers(modifiers_in(event->xbutton.state));
         if (event->xbutton.button == Button1)
             tti_pointer(window, event->type == ButtonPress ? TTI_PRESS : TTI_RELEASE,
                         event->xbutton.x, event->xbutton.y, (uint32_t)event->xbutton.time);
@@ -869,6 +975,7 @@ const tti_carrier tti_carrier_x = {
     .close = x_close,
     .set_title = x_set_title,
     .set_least = x_set_least,
+    .has_colours = x_has_colours,
     .send = x_send,
     .receive = x_receive,
     .text_input = x_text_input,

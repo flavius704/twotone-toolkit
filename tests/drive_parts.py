@@ -3,12 +3,12 @@
 Usage: drive_parts.py PROGRAM"""
 import sys
 
-from sway import at_rest, Program, Screen, User, wait_until, window
+from sway import at_rest, Program, Screen, User, wait_shown, wait_until, window
 
 user = User()
 program = Program(sys.argv[1])
 TITLE = "TwoTone Parts (Sampler)"
-wait_until(lambda: window(TITLE), "the window")
+wait_shown(TITLE)
 wait_until(lambda: window(TITLE)[3:5] == (900, 682), f"its size: {window(TITLE)}")
 left, top = window(TITLE)[1:3]
 

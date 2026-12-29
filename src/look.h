@@ -94,6 +94,28 @@ enum {
     TTI_AREA_LINES_LEAST = 3, /* ours */
     TTI_TAB_LETTERS = 4,      /* ours: how wide a tab is */
 
+    /* Lists, tables and logs. */
+    TTI_TABLE_ROW = 34,
+    TTI_TABLE_HEADING = 36,   /* with the line below */
+    TTI_CELL_PADDING = 10,
+    TTI_UNDERLINE = 3,        /* below the letters of a heading that can be pressed */
+    TTI_ARROW_WIDTH = 12,     /* the triangle of the column that is sorted */
+    TTI_ARROW_GAP = 6,
+    TTI_ROWS_LEAST = 3,       /* ours */
+    TTI_ROWS_AT_FIRST = 8,    /* ours: a window does not open with more */
+    TTI_LIST_WIDTH = 160,     /* ours, and the next five: when the window opens, */
+    TTI_LIST_WIDTH_MOST = 384,
+    TTI_LIST_WIDTH_LEAST = 80, /* and how narrow the user can make it */
+    TTI_TABLE_WIDTH_MOST = 640,
+    TTI_COLUMN_LEAST = 40,
+    TTI_COLUMN_LEAST_MOST = 100,
+    TTI_LOG_LINE = 22,
+    TTI_LOG_PADDING = 14,
+    TTI_LOG_WIDTH = 320,      /* ours */
+    TTI_LOG_LINES = 6,        /* ours: when the window opens */
+    TTI_PICTURE_WIDTH = 64,   /* ours: the least */
+    TTI_PICTURE_HEIGHT = 48,
+
     TTI_SLIDER_HANDLE = 20,   /* its width */
     TTI_SLIDER_HANDLE_HEIGHT = 32,
     TTI_SLIDER_WIDTH = 160,   /* ours: the least */

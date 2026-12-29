@@ -13,7 +13,8 @@ if(NOT TWOTONE_X AND NOT TWOTONE_WAYLAND)
         "TwoTone needs a display server: switch on TWOTONE_X, TWOTONE_WAYLAND or both.")
 endif()
 
-if(NOT CMAKE_BUILD_TYPE)
+# Whoever sets CFLAGS decides alone: the flags of a build type come after them and would win.
+if(NOT CMAKE_BUILD_TYPE AND CMAKE_C_FLAGS STREQUAL "")
     set(CMAKE_BUILD_TYPE Release)
 endif()
 set(CMAKE_C_STANDARD 99)
@@ -31,12 +32,15 @@ set(sources
     src/input.c
     src/item.c
     src/entries.c
+    src/rows.c
+    src/image.c
     src/editor.c
     src/field.c
     src/clipboard.c
     src/layout.c
     src/menu.c
     src/toolkit.c
+    src/toolkit_data.c
     src/window.c
     src/font.c
     src/font_table.c

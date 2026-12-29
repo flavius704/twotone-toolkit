@@ -22,6 +22,10 @@ enum {
     TTI_FIELD,
     TTI_NUMBER,
     TTI_AREA,
+    TTI_LOG,
+    TTI_LIST,
+    TTI_TABLE,
+    TTI_PICTURE,
     TTI_PANEL,
     TTI_SCROLL, /* a panel that can be smaller than what is in it */
     TTI_PAGES,
@@ -53,9 +57,10 @@ typedef struct {
 
     int value;              /* see tt_set_value() */
     int least, most, step;  /* of a slider, a progress bar or a number */
-    int cursor;             /* of options: the one with the focus */
+    int cursor;             /* of options and rows: where the keyboard is */
     int block;              /* of a progress bar without an end: how often it moved */
-    tti_entries *entries;   /* of options and of a drop-down list, or NULL */
+    tti_entries *entries;   /* of options, a drop-down list, a list or a table, or NULL */
+    struct tti_image *image; /* of a place for a picture, or NULL */
     struct tti_field *field; /* of everything with a text cursor, or NULL */
     int has_bar;               /* of a scrolled area or an open list, and these: */
     int offset, seen, content; /* in logical units, from the top */

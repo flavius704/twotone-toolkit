@@ -85,6 +85,7 @@ const char *tt_error_text(int error)
     case TT_ERROR_NOT_SUPPORTED: return "Not supported yet";
     case TT_ERROR_SYSTEM: return "The operating system refused a request";
     case TT_ERROR_STARTED: return "The toolkit is already started";
+    case TT_ERROR_COLOURS: return "The picture or the display does not have the colours of the window";
     case TT_ERROR_FULL: return "Too many windows, items, entries, fonts or descriptors";
     default: return "Unknown error";
     }

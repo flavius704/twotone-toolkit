@@ -58,6 +58,9 @@ void tti_dotted_line(tti_picture *picture, int x, int y, int length, int down);
 /* A dotted line along the inside of rect. round moves the corner dots in. */
 void tti_dotted_frame(tti_picture *picture, tti_rect rect, int round);
 
+/* Puts these bits in as they are, 1 is ink. Here x and y are pixels, not units. */
+void tti_bits(tti_picture *picture, int x, int y, const unsigned char *bits, int stride,
+              int width, int height);
 void tti_text(tti_picture *picture, const tti_font *font, int x, int y, const char *text,
               int colour);
 /* Only the first bytes of the text. */

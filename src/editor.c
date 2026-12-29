@@ -327,6 +327,26 @@ int tti_editor_set(tti_editor *editor, const char *bytes, int length)
     return 0;
 }
 
+int tti_editor_append(tti_editor *editor, const char *bytes, int length)
+{
+    int was_at_end = editor->cursor == editor->length && editor->mark == editor->length;
+    int error = make_room(editor, editor->length + length);
+
+    if (error != 0)
+        return error;
+    put(editor, editor->length, 0, bytes, length);
+    if (was_at_end)
+        editor->cursor = editor->mark = editor->length;
+    return 0;
+}
+
+void tti_editor_drop(tti_editor *editor, int length)
+{
+    put(editor, 0, length, "", 0);
+    editor->cursor = editor->cursor > length ? editor->cursor - length : 0;
+    editor->mark = editor->mark > length ? editor->mark - length : 0;
+}
+
 int tti_editor_type(tti_editor *editor, const char *bytes, int length)
 {
     int error = tti_editor_paste(editor, bytes, length);

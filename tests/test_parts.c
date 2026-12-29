@@ -310,6 +310,109 @@ static void draw_text_details(int scale)
     tti_picture_free(&picture);
 }
 
+/* ---- Data ---- */
+
+static void table_row(tti_picture *picture, tti_rect rect, const char *const *cells, int state)
+{
+    static const int starts[] = {0, 257, 419, 492, 692};
+
+    tti_paint_row(picture, rect, "", state);
+    for (int i = 0; i < 4; i++)
+        tti_paint_text(picture,
+                       (tti_rect){rect.x + starts[i] + 10, rect.y, starts[i + 1] - starts[i] - 20,
+                                  rect.height},
+                       &tti_font_normal, cells[i], i == 2 ? TTI_AT_RIGHT : TTI_AT_LEFT,
+                       state & TTI_PRESSED ? TTI_PAPER : TTI_INK);
+}
+
+static void draw_data(void)
+{
+    static const char *const games[][4] = {
+        {"\xC4\x84\xC5\xBEuol\xC5\xB3 giria", "DOSBox", "12", "Yesterday"},
+        {"Night Freight", "Wine", "4", "3 November"},
+        {"Snail Labyrinth", "native", "31", "Today"},
+        {"The Dyed Dragon", "PS2", "0", "never"},
+        {"\xC5\xBD" "em\xC4\x97s vartai", "Wine", "7", "12 June"}};
+    static const char *const woods[] = {"Pine", "MDF", "Plywood", "Acrylic"};
+    static const char *const lines[] = {"> $H", "ok", "> G38.2 Z-30 F100",
+                                        "[PRB:212.400,148.050,-61.300:1]",
+                                        "> doors_18mm_mdf.nc started", "Paused. Spindle still on"};
+    tti_picture picture = {0};
+
+    start(&picture, 1240, 640, 1);
+    tti_paint_ground(&picture, (tti_rect){0, 0, 1240, 640});
+    heading(&picture, 96, "Data");
+
+    tti_paint_panel(&picture, (tti_rect){16, 74, 724, 241}, "Table");
+    tti_paint_heading(&picture, (tti_rect){18, 104, 257, 36}, "Game", TTI_AT_LEFT,
+                      TTI_PRESSABLE | TTI_UPWARDS);
+    tti_paint_heading(&picture, (tti_rect){275, 104, 162, 36}, "Runner", TTI_AT_LEFT,
+                      TTI_PRESSABLE);
+    tti_paint_heading(&picture, (tti_rect){437, 104, 73, 36}, "Hours", TTI_AT_RIGHT,
+                      TTI_PRESSABLE);
+    tti_paint_heading(&picture, (tti_rect){510, 104, 200, 36}, "Last played", TTI_AT_LEFT,
+                      TTI_PRESSABLE);
+    tti_fill(&picture, (tti_rect){18, 138, 692, 2}, TTI_INK);
+    for (int i = 0; i < 5; i++)
+        table_row(&picture, (tti_rect){18, 140 + i * 34, 692, 34}, games[i],
+                  i == 2 ? TTI_CHOSEN | TTI_PRESSED : 0);
+    tti_paint_scroll_bar(&picture, (tti_rect){708, 104, 28, 206}, (tti_scrolled){0, 170, 440},
+                         TTI_NOWHERE);
+
+    tti_paint_panel(&picture, (tti_rect){755, 74, 469, 241}, "List");
+    label(&picture, 771, 120, 200, "Has the focus");
+    label(&picture, 997, 120, 200, "Focus elsewhere");
+    for (int side = 0; side < 2; side++) {
+        tti_rect list = {771 + side * 226, 148, 208, 148};
+        if (side == 0)
+            tti_paint_ring(&picture, list);
+        tti_frame(&picture, list, TTI_BORDER, TTI_INK);
+        for (int i = 0; i < 4; i++)
+            tti_paint_row(&picture, (tti_rect){list.x + 2, list.y + 2 + i * 36, 204, 36}, woods[i],
+                          i == 3   ? TTI_DISABLED
+                          : i != 1 ? 0
+                          : side   ? TTI_CHOSEN
+                                   : TTI_CHOSEN | TTI_PRESSED);
+    }
+
+    tti_paint_panel(&picture, (tti_rect){16, 329, 724, 295}, "Log");
+    for (int i = 0; i < 6; i++) {
+        tti_edited line = {lines[i], (int)strlen(lines[i]), 0, 0, -1, 0};
+        tti_paint_edited(&picture, (tti_rect){32, 480 + i * 22, 660, 22}, 32, &line);
+    }
+    tti_paint_scroll_bar(&picture, (tti_rect){708, 359, 28, 260}, (tti_scrolled){1200, 260, 1460},
+                         TTI_NOWHERE);
+    compare("sheet-data", &picture);
+    tti_picture_free(&picture);
+}
+
+/* What the sheet above does not show, enlarged. */
+static void draw_data_details(int scale)
+{
+    static const unsigned char bits[] = {0xFF, 0x01, 0x01, 0x01, 0x7D, 0x01, 0x45, 0x01,
+                                         0x55, 0x01, 0x5D, 0x01, 0x41, 0x01, 0xFF, 0x01};
+    static const char *const cells[] = {"Several, and the keyboard is here", "One", "2,50",
+                                        "Cut, because it is too long for this"};
+    tti_picture picture = {0};
+
+    start(&picture, 720, 200, scale);
+    tti_paint_heading(&picture, (tti_rect){10, 4, 140, 36}, "Hours", TTI_AT_RIGHT,
+                      TTI_PRESSABLE | TTI_DOWNWARDS);
+    tti_paint_heading(&picture, (tti_rect){160, 4, 90, 36}, "Much too long", TTI_AT_LEFT,
+                      TTI_PRESSABLE);
+    tti_paint_heading(&picture, (tti_rect){260, 4, 140, 36}, "Not pressable", TTI_AT_LEFT, 0);
+    table_row(&picture, (tti_rect){10, 46, 692, 34}, cells,
+              TTI_CHOSEN | TTI_PRESSED | TTI_FOCUSED);
+    table_row(&picture, (tti_rect){10, 84, 692, 34}, cells, TTI_CHOSEN);
+    table_row(&picture, (tti_rect){10, 122, 692, 34}, cells, TTI_DISABLED);
+    tti_bits(&picture, 20 * scale, 170 * scale, bits, 2, 9, 8);
+    tti_picture_clip(&picture, (tti_rect){61, 171, 6, 5});
+    tti_bits(&picture, 60 * scale, 170 * scale, bits, 2, 9, 8); /* only inside of the clip */
+    tti_picture_clip_all(&picture);
+    compare("data", &picture);
+    tti_picture_free(&picture);
+}
+
 int main(int count, char **arguments)
 {
     if (count != 3)
@@ -320,10 +423,12 @@ int main(int count, char **arguments)
     draw_structure();
     draw_choices();
     draw_text();
+    draw_data();
     for (int scale = 1; scale <= 3; scale++) {
         draw_structure_details(scale);
         draw_choices_details(scale);
         draw_text_details(scale);
+        draw_data_details(scale);
     }
     return CHECK_RESULT();
 }

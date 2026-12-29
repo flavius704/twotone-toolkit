@@ -49,7 +49,7 @@ static const char *any_text(void)
 
 static void check(int result)
 {
-    if (result < TT_ERROR_FULL || result == TT_ERROR_NOT_STARTED || result == TT_ERROR_SYSTEM) {
+    if (result < TT_ERROR_COLOURS || result == TT_ERROR_NOT_STARTED || result == TT_ERROR_SYSTEM) {
         fprintf(stderr, "unexpected: %s (%d)\n", tt_error_text(result), result);
         exit(3);
     }
@@ -69,12 +69,44 @@ static void close_all(void)
             tt_close(tti_item_handle(tti_windows[i].item));
 }
 
+static int any_entry(void) { return below(9) ? below(5) : any_number(); }
+
+static void set_any_order(void)
+{
+    int item = any_handle();
+    int count = tt_count(item);
+    int order[50];
+
+    for (int i = 0; i < 50; i++)
+        order[i] = below(20) ? i : below(50);
+    for (int i = 0; i + 1 < count && count <= 50; i += 2) {
+        order[i] = i + 1;
+        order[i + 1] = i;
+    }
+    if (count <= 50)
+        check(tt_set_order(item, below(9) ? order : NULL, below(9) ? count : below(50)));
+}
+
+/* The numbers can be nonsense, but a program has to have the bytes that it promises. */
+static void set_any_picture(void)
+{
+    static uint32_t pixels[100 * 100];
+    int width = below(5) ? 1 + below(100) : any_number();
+    int height = below(5) ? 1 + below(100) : any_number();
+    int format = below(9) ? 1 + below(2) : any_number();
+    int is_small = width <= 100 && height <= 100;
+
+    pixels[below(100 * 100)] = (uint32_t)rand();
+    check(tt_set_picture(any_handle(), format, width, height, is_small ? 400 : -1,
+                         below(9) ? pixels : NULL));
+}
+
 static void call_something(void)
 {
     int descriptors[4];
 
-    switch (below(62)) {
-    case 0: keep(tt_window(any_text(), below(20) ? 2 : any_number())); break;
+    switch (below(86)) {
+    case 0: keep(tt_window(any_text(), below(20) ? 2 * below(2) : any_number())); break;
     case 1: if (below(8) == 0) check(tt_close(any_handle())); break;
     case 2: check(tt_show(any_handle())); break;
     case 3: keep(tt_grid(any_handle(), below(5) ? 1 + below(6) : any_number())); break;
@@ -146,6 +178,35 @@ static void call_something(void)
     case 59: check(tt_set_valid(any_handle(), below(2))); break;
     case 60: check(tt_set_hint(any_handle(), any_text())); break;
     case 61: check(tt_set_focus(any_handle())); break;
+    case 62:
+    case 63: keep(tt_list(any_handle())); break;
+    case 64:
+    case 65: keep(tt_table(any_handle(), below(5) ? 1 + below(5) : any_number())); break;
+    case 66: keep(tt_log(any_handle(), below(5) ? 1 + below(9) : any_number())); break;
+    case 67:
+    case 68: keep(tt_picture(any_handle())); break;
+    case 69:
+    case 70: check(tt_set_cell(any_handle(), any_entry(), any_entry(), any_text())); break;
+    case 71: check(tt_cell(any_handle(), any_entry(), any_entry(), copied, below(200))); break;
+    case 72:
+    case 73: check(tt_set_column(any_handle(), any_entry(), any_text(),
+                                 below(5) ? 1 << below(4) | below(2) : any_number())); break;
+    case 74: check(tt_sort(any_handle(), below(5) ? below(6) - 1 : any_number(), below(2))); break;
+    case 75: check(tt_sorted(any_handle(), below(9) ? descriptors : NULL) >= -1
+                       ? 0 : TT_ERROR_HANDLE); break;
+    case 76: set_any_order(); break;
+    case 77:
+    case 78: check(tt_set_multiple(any_handle(), below(3))); break;
+    case 79: check(tt_set_selected(any_handle(), any_entry(), below(2))); break;
+    case 80: check(tt_selected(any_handle(), any_entry())); break;
+    case 81: check(tt_remove(any_handle(), any_entry())); break;
+    case 82: check(tt_count(any_handle())); break;
+    case 83: check(below(2) ? tt_set_tag(any_handle(), any_entry(), any_number())
+                            : tt_tag(any_handle(), any_entry(), below(9) ? descriptors : NULL));
+             break;
+    case 84: set_any_picture(); break;
+    case 85: check(tt_picture_size(any_handle(), descriptors, below(9) ? descriptors + 1 : NULL));
+             break;
     default: break;
     }
 }
@@ -166,6 +227,7 @@ static void invent_input(void)
     }
     if (!w->open)
         return;
+    tti_modifiers(below(3) ? 0 : below(8));
     switch (below(8)) {
     case 7: tti_middle(window, below(w->wanted_width + 1), below(w->wanted_height + 1), 0); break;
     case 6:

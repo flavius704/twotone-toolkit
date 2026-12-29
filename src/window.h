@@ -28,6 +28,8 @@ typedef struct {
     int arrange;          /* items changed: work out the layout again */
     int focus;            /* the item that Tab goes on from, or -1 */
     int focus_shown;      /* only when the keyboard is used */
+    int colours;          /* TT_COLOURS_... */
+    int pictures;         /* how many places for pictures it has */
     int placed_x, placed_y; /* of a menu: where it is in its owner, logical units */
 } tti_window;
 

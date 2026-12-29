@@ -145,6 +145,18 @@ def window(title):
     return next((w for w in windows() if w[0] == title), None)
 
 
+def wait_shown(title):
+    """Sway lists a window a moment before it shows it. Until then, its place is as black
+    as the rest of the empty screen."""
+    wait_until(lambda: window(title), f"the window {title}")
+
+    def has_paper():
+        _, x, y, width, height = window(title)[:5]
+        return not all(map(all, Screen().part(x, y, width, min(height, 80))))
+
+    wait_until(has_paper, f"the first picture of {title}")
+
+
 class Program:
     def __init__(self, *command, **environment):
         self.process = start(command, env=dict(os.environ, **environment))

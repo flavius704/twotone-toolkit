@@ -31,6 +31,8 @@ void tti_input_press(int item, int x, int y, int modifiers);
 void tti_input_user_value(int item, int value);
 /* The user changed what is in an item. */
 void tti_input_tell_change(int item);
+/* An event that names only an item, such as TT_EVENT_SORT. */
+void tti_input_tell(int type, int item);
 /* Gives an item the keyboard. 0 if it cannot have it now. */
 int tti_input_focus(int item);
 /* The window has another size: what has the keyboard stays in sight. */

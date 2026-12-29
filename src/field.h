@@ -19,6 +19,8 @@ typedef struct tti_field {
     int *lines;     /* of an area: where each line starts */
     int line_count, line_room;
     int width;      /* that the lines were broken for */
+    int lines_most; /* of a log: more are not kept */
+    int kept;       /* of a log: how many it has */
     int wish_x;     /* Up and Down stay in the same column; -1: none yet */
 } tti_field;
 
@@ -30,6 +32,9 @@ int tti_field_is(int item); /* is this item one of these? */
 /* The program sets the text, or a number. 0, or an error. */
 int tti_field_set(int item, const char *text);
 int tti_field_set_number(int item, int value);
+/* A log: adds a line at the end. 0, or an error. */
+int tti_field_log(int item, const char *text);
+void tti_field_clear_log(int item);
 /* The item may have another width now. */
 void tti_field_fit(int item);
 

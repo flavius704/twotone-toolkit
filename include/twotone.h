@@ -20,13 +20,14 @@ extern "C" {
 
 #define TT_API_1 1
 
-/* How many colours a window may use. Stage 1 builds only TT_COLOURS_2; the
- * others return TT_ERROR_NOT_SUPPORTED. */
+/* How many colours a window may use. That decides only which pictures it can show:
+ * everything else looks the same in all windows. A dialog has the colours of the window
+ * that it belongs to. TT_COLOURS_16 and TT_COLOURS_256 are not built yet. */
 enum {
+    TT_COLOURS_FULL = 0,
     TT_COLOURS_2 = 2,
     TT_COLOURS_16 = 16,
-    TT_COLOURS_256 = 256,
-    TT_COLOURS_FULL = 16777216
+    TT_COLOURS_256 = 256
 };
 
 enum {
@@ -39,8 +40,12 @@ enum {
                               * tt_value() or tt_text(). Several changes may arrive as
                               * one event. What the program does itself is not
                               * reported */
-    TT_EVENT_ACTIVATE = 7    /* item: Enter was pressed in a field, and no button has
-                              * that key */
+    TT_EVENT_ACTIVATE = 7,   /* item: Enter was pressed in a field or on a row, and no
+                              * button has that key; or a row was clicked twice */
+    TT_EVENT_SORT = 8,       /* item: the user pressed the heading of a table.
+                              * tt_sorted() says which column it is sorted by now */
+    TT_EVENT_SIZE = 9        /* item: a place for a picture has another size in pixels
+                              * now. tt_picture_size() says which */
 };
 
 /* Keys are Unicode characters. Keys that are not characters have numbers above
@@ -79,8 +84,8 @@ typedef struct {
 
 /* The age says how many milliseconds ago the user did it, when tt_wait() returns
  * the event. It is -1 if that is not known: take that for old, not for new. Only
- * TT_EVENT_PRESS, TT_EVENT_CHANGE, TT_EVENT_ACTIVATE, TT_EVENT_KEY and
- * TT_EVENT_CLOSE can have one.
+ * TT_EVENT_PRESS, TT_EVENT_CHANGE, TT_EVENT_ACTIVATE, TT_EVENT_SORT, TT_EVENT_KEY
+ * and TT_EVENT_CLOSE can have one.
  *
  * After a program was stuck, all the keys and clicks of that time arrive at once.
  * A program that moves a machine must not carry them out late. Throw away old
@@ -98,7 +103,9 @@ enum {
     TT_ERROR_NOT_SUPPORTED = -8, /* part of the interface, but not built yet */
     TT_ERROR_SYSTEM = -9,        /* the operating system refused something */
     TT_ERROR_STARTED = -10,      /* tt_init() was called twice */
-    TT_ERROR_FULL = -11          /* too many windows, items, entries, fonts or descriptors */
+    TT_ERROR_FULL = -11,         /* too many windows, items, entries, fonts or descriptors */
+    TT_ERROR_COLOURS = -12       /* a picture in colours for a window with two, or a
+                                  * window in colours on a display that has too few */
 };
 
 /* One thread makes all calls, except tt_wake(). */
@@ -166,6 +173,23 @@ TT_PUBLIC int tt_slider(int parent);
 TT_PUBLIC int tt_progress(int parent);
 /* A number in large letters, at the right. Only the program changes it. */
 TT_PUBLIC int tt_display(int parent, const char *text);
+
+/* Rows of text, of which the user can choose one, or several after tt_set_multiple().
+ * tt_add() adds them. Both have a scroll bar when they need one, and take the room that
+ * is left over. They keep a copy of all texts. What is too long for its place ends with
+ * dots. For the size of the window at the beginning, their texts count; after that they
+ * never make a window larger. If a table, a log or a picture is all that a panel holds,
+ * it fills the panel and has no frame of its own. */
+TT_PUBLIC int tt_list(int parent);
+TT_PUBLIC int tt_table(int parent, int columns); /* 1 to 64 columns */
+/* Lines of text that the program adds at the end with tt_add(). When there are more than
+ * this many (1 to 100000), or more than 1,000,000 bytes, the oldest ones go. It moves on
+ * with each new line, unless the user has scrolled back to read. The user can select and
+ * copy. */
+TT_PUBLIC int tt_log(int parent, int lines);
+/* A place for a picture. It is empty until tt_set_picture(). It needs no room by itself:
+ * use tt_set_size() or tt_weight(). */
+TT_PUBLIC int tt_picture(int parent);
 /* The menu bar of a window appears with its first menu. */
 TT_PUBLIC int tt_menu(int window, const char *title);
 TT_PUBLIC int tt_menu_item(int menu, const char *text);
@@ -180,24 +204,80 @@ TT_PUBLIC int tt_span(int item, int columns, int rows);
 TT_PUBLIC int tt_weight(int item, int columns, int rows);
 /* The least size, in logical units, if it should be larger than the item needs. Of
  * a window it is the size it opens with, so it has no effect after tt_show(), and the
- * user can make the window smaller. Use it for scrolled areas; a button knows its size better. 0: as needed. */
+ * user can make the window smaller. Use it for scrolled areas; a button knows its size
+ * better. 0: as needed. */
 TT_PUBLIC int tt_set_size(int item, int width, int height);
 /* Of a window, this is the title. */
 TT_PUBLIC int tt_set_text(int item, const char *text);
 
-/* Options and drop-down lists: adds an entry. Returns its number; the first one is
- * 0. An entry that is not enabled can be seen, but not chosen by the user. After
- * tt_clear() there are none, and none is chosen. There can be 1,000,000. */
+/* Options, drop-down lists, lists and tables: adds an entry. Returns its number; the
+ * first one is 0. There can be 1,000,000. Of a table, this is the text in the first
+ * column. A log has no numbers: there it returns 0. */
 TT_PUBLIC int tt_add(int item, const char *text);
+/* After this there are no entries, and none is chosen. */
 TT_PUBLIC int tt_clear(int item);
+/* Takes one entry away. Those after it get a number that is one less. */
+TT_PUBLIC int tt_remove(int item, int entry);
+TT_PUBLIC int tt_count(int item);
+/* An entry that is not enabled can be seen, but not chosen by the user. */
 TT_PUBLIC int tt_set_entry_enabled(int item, int entry, int enabled);
+/* A number of your own for an entry, such as the one in your database. It stays with the
+ * entry when others are removed. It is 0 until you set it. */
+TT_PUBLIC int tt_set_tag(int item, int entry, int tag);
+TT_PUBLIC int tt_tag(int item, int entry, int *tag);
+/* The texts of an entry. All but tables have only column 0. tt_cell() copies the text in
+ * the same way as tt_text(). */
+TT_PUBLIC int tt_set_cell(int item, int entry, int column, const char *text);
+TT_PUBLIC int tt_cell(int item, int entry, int column, char *buffer, int size);
+
+/* Tables: the heading of a column. If no column has one, there is no line for them. flags
+ * are added together. Without one of the last three, the user cannot sort by it. */
+enum {
+    TT_COLUMN_RIGHT = 1,       /* the texts stand at the right, as numbers should */
+    TT_COLUMN_SORT_TEXT = 2,   /* pressing the heading sorts by text */
+    TT_COLUMN_SORT_NUMBER = 4, /* or by the numbers that the texts begin with */
+    TT_COLUMN_SORT_OWN = 8     /* or the program does it, after TT_EVENT_SORT */
+};
+TT_PUBLIC int tt_set_column(int table, int column, const char *heading, int flags);
+/* Sorting changes only the places. An entry keeps its number, so that the number can be
+ * its place in your own data. The table stays sorted when entries are added or changed.
+ * Column -1 puts them back as they were added. tt_sorted() returns the column. */
+TT_PUBLIC int tt_sort(int table, int column, int descending);
+TT_PUBLIC int tt_sorted(int table, int *descending);
+/* Lists, and tables that are not sorted by text or number: shows the entries in the order
+ * of these numbers. There have to be as many as there are entries, each one once. */
+TT_PUBLIC int tt_set_order(int item, const int *entries, int count);
+
+/* Lists and tables: the user can choose several rows, with Ctrl and Shift as usual.
+ * tt_value() is then one of them, and tt_set_value() chooses only that one. */
+TT_PUBLIC int tt_set_multiple(int item, int multiple);
+TT_PUBLIC int tt_set_selected(int item, int entry, int selected);
+TT_PUBLIC int tt_selected(int item, int entry); /* 1, 0, or an error */
+
+/* Shows a picture in this place, in the middle. Nothing is converted and nothing is
+ * scaled: what is too large is cut off. So ask tt_picture_size() first how many real
+ * pixels the place has, and make the picture of that size. TT_EVENT_SIZE comes when the
+ * place has got its first size, after tt_show(), and with each other one.
+ *
+ * stride is how many bytes there are from one row of the picture to the next. The
+ * pixels are copied. NULL takes the picture away; the other numbers are 0 then. */
+enum {
+    TT_PICTURE_BITS = 1, /* a bit for each pixel, 1 is black. The highest bit of a byte
+                          * is at the left, as in the files that are called PBM */
+    TT_PICTURE_RGB = 2   /* 32 bits, a uint32_t, for each pixel: 0xRRGGBB. The highest 8
+                          * mean nothing and should be 0. Only in a window with
+                          * TT_COLOURS_FULL */
+};
+TT_PUBLIC int tt_set_picture(int item, int format, int width, int height, int stride,
+                             const void *pixels);
+TT_PUBLIC int tt_picture_size(int item, int *width, int *height);
 
 /* Sliders and numbers: the least and the greatest value, and what one key press adds.
  * Progress bars: the least is 0, and the step has no meaning. Without this call, it is
  * 0 to 100 in steps of 1. A value outside is moved to the nearest one inside. */
 TT_PUBLIC int tt_set_range(int item, int least, int most, int step);
-/* The value of pages (the open one), checkboxes, options, drop-down lists, sliders,
- * numbers and progress bars. TT_ERROR_VALUE if the item cannot have it. When the user
+/* The value of pages (the open one), checkboxes, options, drop-down lists, lists, tables
+ * (the chosen entry, or -1), sliders, numbers and progress bars. TT_ERROR_VALUE if the item cannot have it. When the user
  * changes it, TT_EVENT_CHANGE comes. A program that does not agree sets it back. */
 TT_PUBLIC int tt_set_value(int item, int value);
 TT_PUBLIC int tt_value(int item, int *value);
@@ -240,8 +320,8 @@ TT_PUBLIC int tt_set_enabled(int item, int enabled);
  * is shown. TT_ERROR_VALUE if it cannot have it: a label, a disabled button, or
  * something on a page that is not open. */
 TT_PUBLIC int tt_set_focus(int item);
-/* For buttons, checkboxes and menu items: this key presses the item. An item can have up to 4 keys; a menu shows the
- * first. Upper and lower case of a Latin letter are the same key. Shift only
+/* For buttons, checkboxes and menu items: this key presses the item. An item can have up
+ * to 4 keys; a menu shows the first. Upper and lower case of a Latin letter are the same key. Shift only
  * counts for letters together with TT_CTRL or TT_ALT, and for keys that are not
  * characters. Key 0 takes all keys away.
  *

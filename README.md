@@ -6,6 +6,19 @@ no greys. It is made for aged and industrial computers.
 
 **State:** stage 1, in progress. The interface may still change.
 
+It has:
+
+| | |
+|---|---|
+| Structure | windows, dialogs, menus, panels, scrolled areas, pages with tabs, grids |
+| Choices | buttons, checkboxes, options, drop-down lists, sliders, progress bars |
+| Text | labels, fields, passwords, numbers, text areas; dead keys, compose key, clipboard |
+| Data | lists, tables that can be sorted, logs, pictures in two or all colours |
+
+All of them can be used with a pointer, with the keyboard and with a finger. The interface
+is one header of plain C functions, `include/twotone.h`, that any language can call. The
+program `demo/twotone-parts-sampler` shows every part.
+
 ## Building
 
 Needed: a C99 compiler, CMake 3.16 or newer, and
@@ -34,6 +47,10 @@ Its own code is 2126 bytes, and its texts and the table of buttons are 828 bytes
 finished file is larger, 14 to 16 KB. The rest is what every program for a shared
 library needs, and empty space that keeps code and data on separate pages.
 
+The usual build types of CMake work as always, for example
+`-DCMAKE_BUILD_TYPE=MinSizeRel` for the smallest library. Without a build type, `CFLAGS`
+alone decide; if there are none either, it is a `Release` build.
+
 To install it for yourself, with the Calculator, its icon and its entry in the menu:
 
     cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -50,7 +67,7 @@ The checks that run before every merge: `tools/check-all.sh`
 |---|---|
 | `include/twotone.h` | the public interface |
 | `src/` | the library |
-| `demo/` | TwoTone Calculator (Sampler) and its icon, drawn by `tools/make-icon.py` |
+| `demo/` | TwoTone Calculator (Sampler) with its icon, drawn by `tools/make-icon.py`, and TwoTone Parts (Sampler) |
 | `docs/` | testing, event loops, measurements |
 | `third_party/` | the source of the bundled font |
 

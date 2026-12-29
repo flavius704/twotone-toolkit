@@ -1,12 +1,14 @@
 #include "window.h"
 #include "event.h"
 #include "field.h"
+#include "image.h"
 #include "input.h"
 #include "item.h"
 #include "layout.h"
 #include "look.h"
 #include "menu.h"
 #include "paint.h"
+#include "rows.h"
 #include "twotone.h"
 
 #include <limits.h>
@@ -87,6 +89,8 @@ static int arrange(int window)
             tti_server->set_least(window, width, height);
     }
     tti_window_changed_all(window);
+    if (w->pictures > 0 && w->picture.bits != NULL)
+        tti_images_placed(window);
     return error;
 }
 
@@ -280,14 +284,14 @@ static void draw_options(tti_picture *picture, const tti_item *item, int state)
             one |= TTI_CHOSEN;
         if (i == item->cursor)
             one |= state & TTI_FOCUSED;
-        tti_paint_option(picture, rect, tti_entries_text(item->entries, i),
+        tti_paint_option(picture, rect, tti_entries_text(item->entries, i, 0),
                          one);
     }
 }
 
 static void draw_dropdown(tti_picture *picture, const tti_item *item, int state)
 {
-    const char *text = item->value >= 0 ? tti_entries_text(item->entries, item->value) : "";
+    const char *text = item->value >= 0 ? tti_entries_text(item->entries, item->value, 0) : "";
 
     if (state & TTI_PRESSED)
         state &= ~TTI_FOCUSED; /* the keyboard is in the open list */
@@ -314,7 +318,11 @@ static void draw_item(tti_picture *picture, const tti_item *item, int state)
         break;
     case TTI_FIELD:
     case TTI_NUMBER:
+    case TTI_LOG:
     case TTI_AREA: tti_field_draw(picture, (int)(item - tti_items), state); break;
+    case TTI_LIST:
+    case TTI_TABLE: tti_rows_draw(picture, (int)(item - tti_items), state); break;
+    case TTI_PICTURE: tti_image_draw(picture, item, state); break;
     case TTI_OPTIONS: draw_options(picture, item, state); break;
     case TTI_DROPDOWN: draw_dropdown(picture, item, state); break;
     case TTI_SLIDER:
@@ -352,7 +360,7 @@ static void draw_list(tti_window *w, const tti_item *list)
         if (rect.y >= rows.y + rows.height)
             break;
         if (!is_empty(tti_rect_common(rect, w->changed)))
-            tti_paint_row(&w->picture, rect, tti_entries_text(list->entries, i),
+            tti_paint_row(&w->picture, rect, tti_entries_text(list->entries, i, 0),
                           tti_menu_row_state(i));
     }
     w->picture.clip = clip;
@@ -504,7 +512,7 @@ int tti_windows_waiting(void)
 }
 
 /* Returns the handle of a new window, or an error. */
-static int new_window(int kind, int owner, const char *title)
+static int new_window(int kind, int owner, int colours, const char *title)
 {
     int window = tti_window_add(kind, owner);
     int item;
@@ -518,6 +526,7 @@ static int new_window(int kind, int owner, const char *title)
     }
     tti_text_repair(tti_items[item].text);
     tti_windows[window].item = item;
+    tti_windows[window].colours = colours;
     return tti_item_handle(item);
 }
 
@@ -527,11 +536,13 @@ int tt_window(const char *title, int colours)
         return TT_ERROR_NOT_STARTED;
     if (!tti_text_acceptable(title, TTI_TITLE_MOST))
         return TT_ERROR_VALUE;
-    if (colours == TT_COLOURS_16 || colours == TT_COLOURS_256 || colours == TT_COLOURS_FULL)
+    if (colours == TT_COLOURS_16 || colours == TT_COLOURS_256)
         return TT_ERROR_NOT_SUPPORTED;
-    if (colours != TT_COLOURS_2)
+    if (colours != TT_COLOURS_2 && colours != TT_COLOURS_FULL)
         return TT_ERROR_VALUE;
-    return new_window(TTI_NORMAL, -1, title);
+    if (colours == TT_COLOURS_FULL && !tti_server->has_colours())
+        return TT_ERROR_COLOURS;
+    return new_window(TTI_NORMAL, -1, colours, title);
 }
 
 /* The place in tti_windows for the handle of any window, or an error. */
@@ -562,7 +573,7 @@ int tt_dialog(int handle, const char *title)
         return owner;
     if (!tti_text_acceptable(title, TTI_TITLE_MOST))
         return TT_ERROR_VALUE;
-    return new_window(TTI_DIALOG, owner, title);
+    return new_window(TTI_DIALOG, owner, tti_windows[owner].colours, title);
 }
 
 int tt_show(int handle)

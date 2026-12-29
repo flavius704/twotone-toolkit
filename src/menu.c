@@ -434,7 +434,7 @@ static void select_letter(int letter)
     tti_key_simplify(&letter, &modifiers);
     for (int i = 1; i <= count; i++) {
         int row = (menu.selected + i) % count;
-        const char *text = tti_entries_text(tti_items[menu.title].entries, row);
+        const char *text = tti_entries_text(tti_items[menu.title].entries, row, 0);
         int first = tti_next_character(&text);
         tti_key_simplify(&first, &modifiers);
         if (first == letter && !is_disabled(row)) {

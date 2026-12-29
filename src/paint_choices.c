@@ -138,10 +138,39 @@ void tti_paint_row(tti_picture *picture, tti_rect rect, const char *text, int st
         tti_dotted_frame(picture, tti_rect_grown(rect, -TTI_BORDER), 0);
     else if (state & TTI_CHOSEN && !black)
         tti_frame(picture, tti_rect_grown(rect, -1), TTI_BORDER, TTI_INK);
+    if (black && (state & TTI_FOCUSED))
+        tti_frame(picture, tti_rect_grown(rect, -TTI_FOCUS_GAP), 1, TTI_PAPER);
     rect.x += TTI_MENU_PADDING;
     rect.width -= 2 * TTI_MENU_PADDING;
     tti_paint_text(picture, tti_rect_sane(rect), &tti_font_normal, text, TTI_AT_LEFT,
                    black ? TTI_PAPER : TTI_INK);
+}
+
+/* The triangle follows the text. At the right, both move to the left for it. */
+void tti_paint_heading(tti_picture *picture, tti_rect rect, const char *text, int side,
+                       int state)
+{
+    int is_sorted = state & (TTI_UPWARDS | TTI_DOWNWARDS);
+    int extra = is_sorted ? TTI_ARROW_GAP + TTI_ARROW_WIDTH : 0;
+    tti_rect room = tti_rect_sane(rect);
+    int width = tti_text_width(&tti_font_bold, text);
+
+    room.x += TTI_CELL_PADDING;
+    room.width -= 2 * TTI_CELL_PADDING + extra;
+    room.height -= TTI_BORDER;
+    room = tti_rect_sane(room);
+    width = width > room.width ? room.width : width;
+    tti_paint_text(picture, room, &tti_font_bold, text, side, TTI_INK);
+    if (side == TTI_AT_RIGHT)
+        room.x += room.width - width;
+    if (state & TTI_PRESSABLE)
+        tti_fill(picture,
+                 (tti_rect){room.x, room.y + (room.height + tti_font_bold.height) / 2 +
+                                        TTI_UNDERLINE - TTI_BORDER, width, 1}, TTI_INK);
+    if (is_sorted)
+        tti_paint_arrow(picture, (tti_rect){room.x + width + TTI_ARROW_GAP, room.y,
+                                            TTI_ARROW_WIDTH, room.height},
+                        (state & TTI_DOWNWARDS) != 0, TTI_INK);
 }
 
 /* How far the handle can go. */

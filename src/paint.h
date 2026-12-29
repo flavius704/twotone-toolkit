@@ -12,7 +12,11 @@ enum {
     TTI_OPEN = 16, /* a tab */
     TTI_CHOSEN = 32, /* ticked; or the chosen row while the focus is elsewhere */
     TTI_WRONG = 64,
-    TTI_READ_ONLY = 128
+    TTI_READ_ONLY = 128,
+    /* Of the heading of a column: */
+    TTI_PRESSABLE = 256,
+    TTI_UPWARDS = 512,   /* sorted by it, the least first */
+    TTI_DOWNWARDS = 1024
 };
 
 void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
@@ -48,6 +52,9 @@ void tti_paint_display(tti_picture *picture, tti_rect rect, const char *text);
 void tti_paint_check(tti_picture *picture, tti_rect rect, const char *text, int state);
 void tti_paint_option(tti_picture *picture, tti_rect rect, const char *text, int state);
 void tti_paint_dropdown(tti_picture *picture, tti_rect rect, const char *text, int state);
+/* The heading of a column. side is TTI_AT_LEFT or TTI_AT_RIGHT. */
+void tti_paint_heading(tti_picture *picture, tti_rect rect, const char *text, int side,
+                       int state);
 /* One row of a list. */
 void tti_paint_row(tti_picture *picture, tti_rect rect, const char *text, int state);
 

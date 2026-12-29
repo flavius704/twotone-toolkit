@@ -58,7 +58,7 @@ static void check_windows(void)
     CHECK(tt_window(NULL, 2) == TT_ERROR_VALUE);
     CHECK(tt_window("x", 16) == TT_ERROR_NOT_SUPPORTED);
     CHECK(tt_window("x", 256) == TT_ERROR_NOT_SUPPORTED);
-    CHECK(tt_window("x", TT_COLOURS_FULL) == TT_ERROR_NOT_SUPPORTED);
+    CHECK(tt_window("x", TT_COLOURS_256) == TT_ERROR_NOT_SUPPORTED);
     CHECK(tt_window("x", 3) == TT_ERROR_VALUE);
     memset(long_title, 'x', sizeof long_title);
     long_title[sizeof long_title - 1] = '\0';

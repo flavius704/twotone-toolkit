@@ -4,7 +4,7 @@ the server's title bar and with our own. Usage: drive_window.py PROGRAM"""
 import os
 import sys
 
-from sway import at_rest, Program, Screen, User, swaymsg, wait_until, window
+from sway import at_rest, Program, Screen, User, swaymsg, wait_shown, wait_until, window
 
 FRAME, TITLE = 2, 26
 wayland = "WAYLAND_DISPLAY" in os.environ
@@ -76,7 +76,7 @@ def check_plain(scale):
 def check_own_title(scale):
     program = Program(sys.argv[1], "Own", TT_SCALE=str(scale), TT_OWN_TITLE="1")
     size = ((240 + 2 * FRAME) * scale, (120 + TITLE + 3 * FRAME) * scale)
-    wait_until(lambda: window("Own"), "the window")
+    wait_shown("Own")
     wait_until(lambda: window("Own")[3:5] == size, f"size {size}: {window('Own')}")
     x, y, width, height = window("Own")[1:5]
     wait_until(lambda: Screen().black(x, y), "the frame")

@@ -7,6 +7,7 @@
 #include "look.h"
 #include "menu.h"
 #include "paint.h"
+#include "rows.h"
 #include "twotone.h"
 
 #include <limits.h>
@@ -34,6 +35,7 @@ static struct {
     int window, over;
 } closing = {-1, 0};
 
+static int modifiers_down; /* for clicks: see tti_modifiers() */
 static int alt_alone; /* Alt is down, and nothing else happened since */
 
 /* ---- What belongs to a window ---- */
@@ -156,15 +158,17 @@ void tti_input_press(int item, int x, int y, int modifiers)
     tti_event_add(&event);
 }
 
-void tti_input_tell_change(int item)
+void tti_input_tell(int type, int item)
 {
     tt_event event = {0};
 
-    event.type = TT_EVENT_CHANGE;
+    event.type = type;
     event.window = tti_item_handle(tti_windows[tti_items[item].window].item);
     event.item = tti_item_handle(item);
     tti_event_add(&event);
 }
+
+void tti_input_tell_change(int item) { tti_input_tell(TT_EVENT_CHANGE, item); }
 
 void tti_input_user_value(int item, int value)
 {
@@ -211,6 +215,9 @@ static int can_focus(int item)
     case TTI_FIELD:
     case TTI_NUMBER:
     case TTI_AREA:
+    case TTI_LOG:
+    case TTI_LIST:
+    case TTI_TABLE:
     case TTI_BUTTON:
     case TTI_CHECK:
     case TTI_DROPDOWN:
@@ -245,10 +252,10 @@ void tti_input_scroll_to(int item, int offset)
     if (offset == it->offset)
         return;
     it->offset = offset;
-    if (it->kind == TTI_DROPDOWN || it->kind == TTI_AREA)
-        tti_input_changed(item); /* nothing else moves */
+    if (it->kind == TTI_SCROLL)
+        tti_window_arrange(it->window); /* everything in it moves */
     else
-        tti_window_arrange(it->window);
+        tti_input_changed(item);
 }
 
 /* Scrolls until the item can be seen, if it lies in a scrolled area. */
@@ -272,6 +279,8 @@ static void reveal(int item)
     }
 }
 
+static int can_write(int item) { return tti_field_is(item) && tti_items[item].kind != TTI_LOG; }
+
 static void set_focus(int window, int item, int shown)
 {
     tti_window *w = &tti_windows[window];
@@ -290,7 +299,7 @@ static void set_focus(int window, int item, int shown)
     w->focus_shown = item >= 0 && (shown || tti_field_is(item));
     if (before >= 0 && before != item && tti_field_is(before))
         tti_field_leave(before);
-    tti_server->text_input(window, item >= 0 && tti_field_is(item));
+    tti_server->text_input(window, item >= 0 && can_write(item));
     if (item >= 0)
         tti_input_changed(item);
     if (w->focus_shown)
@@ -325,7 +334,7 @@ void tti_input_opened(int window)
 {
     int focus = tti_windows[window].focus;
 
-    tti_server->text_input(window, focus >= 0 && tti_field_is(focus));
+    tti_server->text_input(window, focus >= 0 && can_write(focus));
 }
 
 int tti_input_has_focus(int item)
@@ -740,7 +749,7 @@ static void press_field(int item, int x, int y, int clicks)
     int part = tti_field_button_at(item, x, y);
 
     set_focus(tti_items[item].window, item, 1);
-    if (tti_items[item].kind == TTI_AREA &&
+    if (tti_items[item].has_bar &&
         tti_rect_contains(tti_layout_scroll_bar(&tti_items[item]), x, y)) {
         tti_input_press_bar(item, x, y);
         return;
@@ -774,6 +783,17 @@ static int count_clicks(int window, int x, int y, uint32_t time)
     return last.count;
 }
 
+static void press_rows(int item, int x, int y, int clicks)
+{
+    set_focus(tti_items[item].window, item, 0);
+    tti_input_changed(item); /* the chosen row gets black */
+    if (tti_items[item].has_bar &&
+        tti_rect_contains(tti_layout_scroll_bar(&tti_items[item]), x, y))
+        tti_input_press_bar(item, x, y);
+    else
+        tti_rows_press(item, x, y, clicks, modifiers_down);
+}
+
 static void press_item(int window, int x, int y, int clicks)
 {
     int item;
@@ -794,6 +814,8 @@ static void press_item(int window, int x, int y, int clicks)
         return;
     } else if (tti_field_is(item)) {
         press_field(item, x, y, clicks);
+    } else if (tti_rows_are(item)) {
+        press_rows(item, x, y, clicks);
     } else if (tti_items[item].kind == TTI_SLIDER) {
         set_focus(window, item, 0);
         press_slider(item, x, y);
@@ -892,6 +914,8 @@ void tti_pointer(int window, int what, int x, int y, uint32_t time)
     tti_event_time(0);
 }
 
+void tti_modifiers(int modifiers) { modifiers_down = modifiers; }
+
 void tti_middle(int window, int x, int y, uint32_t time)
 {
     const tti_window *w = &tti_windows[window];
@@ -926,7 +950,8 @@ void tti_wheel(int window, int x, int y, int down, uint32_t time)
     /* If the inner area is at its end, the one around it goes on. */
     for (item = item_at(window, x, y); item >= 0; item = tti_items[item].parent) {
         int before = tti_items[item].offset;
-        if (tti_items[item].kind != TTI_SCROLL && tti_items[item].kind != TTI_AREA)
+        if (tti_items[item].kind != TTI_SCROLL && tti_items[item].kind != TTI_AREA &&
+            tti_items[item].kind != TTI_LOG && !tti_rows_are(item))
             continue;
         tti_input_scroll_to(item, before + down);
         if (tti_items[item].offset != before)
@@ -1081,6 +1106,14 @@ static int holder_key(int window, int key, int modifiers)
     int back = key == TT_KEY_PAGE_UP || key == TT_KEY_UP || key == TT_KEY_LEFT;
     int item;
 
+
+    /* Also after a click, when the frame is not there yet. */
+    if (w->focus >= 0 && tti_rows_are(w->focus) && can_focus(w->focus) &&
+        tti_rows_key(w->focus, key, modifiers)) {
+        tti_windows[window].focus_shown = 1;
+        reveal(w->focus);
+        return 1;
+    }
     if (key == TT_KEY_PAGE_UP || key == TT_KEY_PAGE_DOWN) {
         item = around(window, w->focus, modifiers == TT_CTRL ? TTI_PAGES : TTI_SCROLL);
         if (item < 0 || (modifiers & ~TT_CTRL) != 0)
@@ -1111,16 +1144,6 @@ static int holder_key(int window, int key, int modifiers)
     return 0;
 }
 
-static void tell_activate(int item)
-{
-    tt_event event = {0};
-
-    event.type = TT_EVENT_ACTIVATE;
-    event.window = tti_item_handle(tti_windows[tti_items[item].window].item);
-    event.item = tti_item_handle(item);
-    tti_event_add(&event);
-}
-
 /* Keys that move the focus and press what has it. 1 if it was one of them. */
 static int focus_key(int window, int code, int key, int modifiers)
 {
@@ -1149,7 +1172,7 @@ static int focus_key(int window, int code, int key, int modifiers)
         else if (kind == TTI_DROPDOWN)
             tti_menu_open(w->focus, 0);
         else if (tti_field_is(w->focus) && key == TT_KEY_ENTER)
-            tell_activate(w->focus);
+            tti_input_tell(TT_EVENT_ACTIVATE, w->focus);
         return 1;
     }
     return 0;
@@ -1315,6 +1338,7 @@ int tti_key(int window, int what, int code, int key, int modifiers, const char *
 void tti_keyboard_left(int window)
 {
     alt_alone = 0;
+    modifiers_down = 0;
     again.code = -1;
     if (key_held.window == window)
         let_key_go();

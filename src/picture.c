@@ -426,3 +426,21 @@ void tti_text_part(tti_picture *picture, const tti_font *font, int x, int y, con
 {
     text_until(picture, font, x, y, text, text + bytes, colour);
 }
+
+void tti_bits(tti_picture *picture, int x, int y, const unsigned char *bits, int stride,
+              int width, int height)
+{
+    tti_rect part = tti_rect_common(picture->clip, (tti_rect){x, y, width, height});
+
+    for (int row = part.y; row < part.y + part.height; row++) {
+        const unsigned char *from = bits + (size_t)(row - y) * (size_t)stride;
+        unsigned char *to = picture->bits + (size_t)row * (size_t)picture->stride;
+        for (int column = part.x; column < part.x + part.width; column++) {
+            int bit = 1 << (column & 7);
+            if (from[(column - x) >> 3] >> ((column - x) & 7) & 1)
+                to[column >> 3] = (unsigned char)(to[column >> 3] | bit);
+            else
+                to[column >> 3] = (unsigned char)(to[column >> 3] & ~bit);
+        }
+    }
+}

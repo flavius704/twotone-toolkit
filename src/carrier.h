@@ -41,7 +41,10 @@ typedef struct {
     /* The least size. A window that is smaller grows, if the server lets it. */
     void (*set_least)(int window, int width, int height);
 
-    /* Carries a rectangle of pixels to the server. Returns 1, or 0 if the
+    /* Can this display show more than a few colours? */
+    int (*has_colours)(void);
+    /* Carries a rectangle of pixels to the server. Where tti_window_coloured() has
+     * something, that is sent instead, so that nothing flashes. Returns 1, or 0 if the
      * server is not ready: then the carrier calls tti_window_ready() later. */
     int (*send)(int window, const tti_picture *picture, tti_rect pixels);
 
@@ -62,6 +65,16 @@ typedef struct {
     /* The user drags our own title bar, or an edge (TTI_LEFT + TTI_TOP...). */
     void (*drag)(int window, int edges);
 } tti_carrier;
+
+/* A part of a picture in colours, as far as it can be seen. */
+typedef struct {
+    tti_rect rect;          /* in the window, pixels */
+    const uint32_t *pixels; /* 0xRRGGBB, the upper left one of rect */
+    int stride;             /* pixels from one row to the next */
+} tti_coloured;
+/* The next one in this part of the window. Start with after = -1; what is returned is the
+ * next after, or -1 if there is no other one. They never lie on top of each other. */
+int tti_window_coloured(int window, int after, tti_rect part, tti_coloured *coloured);
 
 /* What one step of a wheel is. */
 enum { TTI_WHEEL_STEP = 60 };
@@ -99,6 +112,8 @@ void tti_window_dismissed(int window); /* a menu was closed by the server */
 enum { TTI_MOVE = 1, TTI_PRESS = 2, TTI_RELEASE = 3, TTI_LEAVE = 4 };
 /* The time is the server's clock in milliseconds, or 0 if it says none. */
 void tti_pointer(int window, int what, int x, int y, uint32_t time);
+/* Which of Shift, Ctrl and Alt are down from now on, for the clicks that come. */
+void tti_modifiers(int modifiers);
 /* The wheel, or two fingers. down is a distance in logical units. */
 void tti_wheel(int window, int x, int y, int down, uint32_t time);
 

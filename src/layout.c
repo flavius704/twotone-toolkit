@@ -2,6 +2,7 @@
 #include "field.h"
 #include "input.h"
 #include "look.h"
+#include "rows.h"
 #include "paint.h"
 #include "twotone.h"
 
@@ -18,6 +19,7 @@ enum { SIZE_MOST = 10000, ROOM_MOST = TTI_FAR };
 enum { ACROSS, DOWN };
 
 /* The least width of a label with more than one word. */
+static int is_opening; /* the first size of a window, not its least */
 static int label_width;
 static int out_of_memory;
 
@@ -90,6 +92,10 @@ static int stretches(int index)
     case TTI_PANEL:
     case TTI_SCROLL:
     case TTI_AREA:
+    case TTI_LOG:
+    case TTI_LIST:
+    case TTI_TABLE:
+    case TTI_PICTURE:
     case TTI_PAGES: return 1;
     case TTI_GRID:
         for (int i = tti_items[index].first; i >= 0; i = tti_items[i].next)
@@ -194,6 +200,8 @@ static track *tracks_of(int grid, int axis)
 /* ---- What everything needs ---- */
 
 /* What a frame, a title and so on take at both ends. */
+static int is_bare(const tti_item *item);
+
 static void edges_of(const tti_item *item, int axis, int *before, int *after)
 {
     int is_framed = item->kind == TTI_PANEL || item->kind == TTI_SCROLL;
@@ -202,6 +210,10 @@ static void edges_of(const tti_item *item, int axis, int *before, int *after)
     if (is_framed || item->kind == TTI_PAGES) {
         *before = TTI_BORDER + TTI_MARGIN;
         *after = TTI_MARGIN + TTI_BORDER + TTI_WINDOW_SHADOW;
+    }
+    if (item->kind == TTI_PANEL && item->first >= 0 && is_bare(&tti_items[item->first])) {
+        *before = TTI_BORDER;
+        *after = TTI_BORDER + TTI_WINDOW_SHADOW;
     }
     if (is_framed && axis == DOWN && item->text[0] != '\0')
         *before += TTI_TITLE_HEIGHT + TTI_BORDER;
@@ -256,7 +268,7 @@ static int need_pages(int pages, int axis)
 
 static int option_width(const tti_item *item)
 {
-    return TTI_CHECK_BOX + TTI_CHECK_GAP + item->entries->widest;
+    return TTI_CHECK_BOX + TTI_CHECK_GAP + item->entries->headings[0].widest;
 }
 
 /* The space between two columns of options is twice the usual one: the text of one
@@ -311,7 +323,7 @@ static int need_leaf(const tti_item *item, int axis)
         if (axis == DOWN)
             return TTI_FIELD_HEIGHT;
         return greater(TTI_DROPDOWN_WIDTH_LEAST,
-                       limited(item->entries->widest + TTI_FIELD_END + 2 * TTI_FIELD_PADDING +
+                       limited(item->entries->headings[0].widest + TTI_FIELD_END + 2 * TTI_FIELD_PADDING +
                                2 * TTI_BORDER));
     case TTI_SLIDER: return axis == DOWN ? TTI_FIELD_HEIGHT : TTI_SLIDER_WIDTH;
     case TTI_PROGRESS: return axis == DOWN ? TTI_PROGRESS_HEIGHT : TTI_SLIDER_WIDTH;
@@ -323,6 +335,16 @@ static int need_leaf(const tti_item *item, int axis)
         return axis == DOWN ? TTI_AREA_LINES_LEAST * TTI_AREA_LINE + 2 * TTI_AREA_ABOVE +
                                   2 * TTI_BORDER
                             : TTI_FIELD_WIDTH + TTI_SCROLL_WIDTH;
+    case TTI_LOG:
+        if (axis == DOWN)
+            return (is_opening ? TTI_LOG_LINES : TTI_AREA_LINES_LEAST) * TTI_LOG_LINE +
+                   2 * TTI_AREA_ABOVE + 2 * tti_layout_frame(item);
+        return (is_opening ? TTI_LOG_WIDTH : TTI_FIELD_WIDTH) + TTI_SCROLL_WIDTH;
+    case TTI_LIST:
+    case TTI_TABLE: return tti_rows_need(item, axis == DOWN, is_opening);
+    case TTI_PICTURE:
+        return (axis == DOWN ? TTI_PICTURE_HEIGHT : TTI_PICTURE_WIDTH) +
+               2 * tti_layout_frame(item);
     case TTI_LABEL:
         if (axis == DOWN)
             return limited(tti_label_height(item->font, item->text, item->rect.width,
@@ -499,6 +521,8 @@ static void put(int index, int axis, int start, int length)
         put_inside(index, axis, start, length);
     else if (item->field != NULL && axis == DOWN)
         tti_field_fit(index);
+    else if (tti_rows_are(index) && axis == DOWN)
+        tti_rows_fit(index);
 }
 
 /* The part of the window where an item can be seen. */
@@ -537,19 +561,32 @@ tti_rect tti_layout_inside(const tti_item *item)
 tti_rect tti_layout_scroll_bar(const tti_item *item)
 {
     tti_rect rect = item->kind == TTI_DROPDOWN ? tti_layout_popup(item)
-                    : item->kind == TTI_AREA   ? tti_layout_area(item)
-                                               : tti_layout_inside(item);
+                    : item->kind == TTI_SCROLL ? tti_layout_inside(item)
+                                               : tti_layout_body(item);
 
     rect.x += rect.width;
     rect.width = item->has_bar ? TTI_SCROLL_WIDTH : 0;
     return rect;
 }
 
-tti_rect tti_layout_area(const tti_item *item)
+/* A table, a log or a picture that is all that a panel holds. It fills the panel, and has
+ * no frame of its own. */
+static int is_bare(const tti_item *item)
 {
-    tti_rect rect = tti_rect_grown(item->rect, -TTI_BORDER);
+    const tti_item *panel = &tti_items[item->parent];
 
-    rect.width -= TTI_SCROLL_WIDTH;
+    return (item->kind == TTI_TABLE || item->kind == TTI_LOG || item->kind == TTI_PICTURE) &&
+           panel->kind == TTI_PANEL && panel->first == panel->last;
+}
+
+int tti_layout_frame(const tti_item *item) { return is_bare(item) ? 0 : TTI_BORDER; }
+
+tti_rect tti_layout_body(const tti_item *item)
+{
+    tti_rect rect = tti_rect_grown(item->rect, -tti_layout_frame(item));
+
+    if (item->has_bar)
+        rect.width -= TTI_SCROLL_WIDTH;
     return tti_rect_sane(rect);
 }
 
@@ -605,6 +642,7 @@ static void need_window(int window_item, int *width, int *height)
 int tti_layout_need(int window_item, int inside_width, int comfortable, int *width, int *height)
 {
     out_of_memory = 0;
+    is_opening = comfortable;
     label_width = comfortable ? TTI_LABEL_WIDTH_MOST : TTI_LABEL_WIDTH_LEAST;
     measure(window_item, ACROSS);
     need_window(window_item, width, height);
