@@ -50,6 +50,7 @@ enum {
     TTI_MENU_PADDING = 12,
     /* 40 is the least height for a finger. */
     TTI_MENU_ENTRY_HEIGHT = 40,
+    TTI_MENU_LETTERS_MOST = 80, /* so wide at most, in letters, with the shortcuts */
     TTI_MENU_SHORTCUT_GAP = 32,
     TTI_TICK_HEIGHT = 12,
     TTI_TICK_ROOM = 26, /* before the texts of a menu in which something can be ticked */

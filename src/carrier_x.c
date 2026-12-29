@@ -502,6 +502,9 @@ static int x_open(int window, const tti_opening *opening)
     w->owner = opening->owner;
     w->width = opening->width * scale;
     w->height = opening->height * scale;
+    /* What does not fit ends with dots. */
+    if (opening->kind == TTI_MENU)
+        w->width = no_more_than(w->width, DisplayWidth(display, DefaultScreen(display)), 1);
     if (w->width > TTI_PICTURE_SIDE_MOST || w->height > TTI_PICTURE_SIDE_MOST)
         return TT_ERROR_VALUE;
     /* Its lower end, with the buttons, would be out of reach. */

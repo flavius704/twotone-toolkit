@@ -525,6 +525,14 @@ static void check_menu_too_wide(void)
     for (int i = 0; i < 5; i++)
         tt_wait(&event, 50);
     CHECK(tt_wait(&event, 50) == 0);
+    /* It is there, no wider than the screen, and its rows end inside of it. */
+    CHECK(tti_menu_window() >= 0);
+    if (tti_menu_window() >= 0) {
+        const tti_window *open = &tti_windows[tti_menu_window()];
+        tti_rect row = tti_items[tti_items[open->item].first].rect;
+        CHECK(open->picture.bits != NULL && open->width > 500 && open->width < 700);
+        CHECK(row.x + row.width < open->width);
+    }
     CHECK(tt_set_text(item, "Short") == 0);
     key(window, TT_KEY_ESCAPE, 0);
     settle();
@@ -535,6 +543,125 @@ static void check_menu_too_wide(void)
     alarm(0);
 }
 
+/* What is seen of a menu whose second row has this text and a shortcut, or none. */
+static tti_picture picture_of(int item, const char *text, int has_shortcut)
+{
+    tti_picture copy = {0};
+    const tti_window *open;
+
+    CHECK(tt_set_text(item, text) == 0);
+    CHECK(tt_set_key(item, 0, 0) == 0);
+    if (has_shortcut)
+        CHECK(tt_set_key(item, 's', TT_CTRL) == 0);
+    settle();
+    key(window, TT_KEY_F1 + 9, 0);
+    settle();
+    CHECK(tti_menu_window() >= 0);
+    if (tti_menu_window() < 0)
+        return copy;
+    open = &tti_windows[tti_menu_window()];
+    CHECK(open->picture.width <= 1280);
+    CHECK(tti_picture_resize(&copy, open->picture.width, open->picture.height,
+                             open->picture.scale) == 0);
+    memcpy(copy.bits, open->picture.bits, (size_t)copy.stride * (size_t)copy.height);
+    key(window, TT_KEY_ESCAPE, 0);
+    settle();
+    return copy;
+}
+
+static int picture_width_is(int item, const char *text, int width)
+{
+    tti_picture picture = picture_of(item, text, 1);
+    int is_so = picture.width == width;
+
+    tti_picture_free(&picture);
+    return is_so;
+}
+
+/* A menu shows as much of a text as if somebody had written it so short by hand. */
+static void check_cut(int item, const char *text, const char *seen, int has_shortcut)
+{
+    tti_picture cut = picture_of(item, text, has_shortcut);
+    tti_picture by_hand = picture_of(item, seen, has_shortcut);
+
+    CHECK(cut.bits != NULL && by_hand.bits != NULL);
+    CHECK(cut.width == by_hand.width && cut.height == by_hand.height);
+    if (cut.bits != NULL && by_hand.bits != NULL && cut.height == by_hand.height)
+        CHECK(memcmp(cut.bits, by_hand.bits, (size_t)cut.stride * (size_t)cut.height) == 0);
+    tti_picture_free(&cut);
+    tti_picture_free(&by_hand);
+}
+
+#define DOTS "\xE2\x80\xA6"
+#define W10 "WWWWWWWWWW"
+#define W60 W10 W10 W10 W10 W10 W10
+#define W70 W60 W10
+static const char lithuanian[] =
+    "Įrašyti žemėlapį į išorinę laikmeną, prieš ta"
+    "i patikrinus, ar joje užtenka laisvos vietos ąčęėįšųūž";
+#define LITHUANIAN_CUT \
+    "Įrašyti žemėlapį į išorinę laikmeną, prieš ta" \
+    "i patikrinus, ar joje užte" DOTS ""
+#define LITHUANIAN_CUT_ALONE \
+    "Įrašyti žemėlapį į išorinę laikmeną, prieš ta" \
+    "i patikrinus, ar joje užtenka lais" DOTS ""
+
+static void check_menu_cuts(void)
+{
+    static char text[4001];
+    int menu = tt_menu(window, "Menu");
+    int item;
+    tti_picture fits, longer;
+
+    tt_menu_item(menu, "Item");
+    item = tt_menu_item(menu, "?");
+    tt_show(window);
+    settle();
+    check_cut(item, lithuanian, LITHUANIAN_CUT, 1);
+    check_cut(item, lithuanian, LITHUANIAN_CUT_ALONE, 0);
+    memset(text, 'W', 4000);
+    check_cut(item, text, W70 "W" DOTS, 1);
+    /* 72 letters fit beside "Ctrl+S", and 80 without a shortcut. One more, and dots come.
+     * That these two differ also proves that the comparison sees something. */
+    for (int has_shortcut = 0; has_shortcut <= 1; has_shortcut++) {
+        int letters = has_shortcut ? 72 : 80;
+        text[letters] = '\0';
+        fits = picture_of(item, text, has_shortcut);
+        text[letters - 1] = 'M';
+        longer = picture_of(item, text, has_shortcut); /* the last letter is really seen */
+        CHECK(fits.width == longer.width);
+        CHECK(memcmp(fits.bits, longer.bits, (size_t)fits.stride * (size_t)fits.height) != 0);
+        tti_picture_free(&fits);
+        tti_picture_free(&longer);
+        memset(text, 'W', 4000);
+        text[letters + 1] = '\0';
+        check_cut(item, text, has_shortcut ? W70 "W" DOTS : W70 "WWWWWWWWW" DOTS, has_shortcut);
+        memset(text, 'W', 4000);
+    }
+}
+
+/* The same screen with twice the density has only 640 units, less than 80 letters need. */
+static void check_menu_wider_than_screen(void)
+{
+    static char text[4001];
+    int menu;
+    int item;
+
+    tt_quit();
+    setenv("TT_SCALE", "2", 1);
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Together", 2);
+    menu = tt_menu(window, "Menu");
+    tt_menu_item(menu, "Item");
+    item = tt_menu_item(menu, "?");
+    tt_show(window);
+    settle();
+    memset(text, 'W', 4000);
+    CHECK(picture_width_is(item, text, 1280));
+    check_cut(item, text, W60 "WWWWWWW" DOTS, 1);
+    setenv("TT_SCALE", "1", 1);
+}
+
 int main(void)
 {
     static void (*const checks[])(void) = {
@@ -542,7 +669,8 @@ int main(void)
         check_touched_slider, check_disabled_while_held, check_areas_in_each_other,
         check_enter_in_dialog, check_no_event_lost, check_page_closes, check_high_area,
         check_long_words, check_frame_of_list, check_sizes, check_sight_in_both,
-        check_too_small, check_frame_of_area, check_menu_too_wide};
+        check_too_small, check_frame_of_area, check_menu_too_wide, check_menu_cuts,
+        check_menu_wider_than_screen};
 
     setenv("TT_SCALE", "1", 1);
     for (size_t i = 0; i < sizeof checks / sizeof *checks; i++) {

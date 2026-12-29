@@ -25,6 +25,7 @@ static int out_of_memory;
 static int is_narrow; /* optional items are left out */
 
 static int greater(int a, int b) { return a > b ? a : b; }
+static int lesser(int a, int b) { return a < b ? a : b; }
 static int limited(int64_t size) { return size > ROOM_MOST ? ROOM_MOST : (int)size; }
 
 static int text_width(const tti_font *font, const char *text)
@@ -775,7 +776,7 @@ int tti_layout_menu_indent(int menu)
     return 0;
 }
 
-void tti_layout_menu(int menu, int *width, int *height)
+void tti_layout_menu(int menu, int given, int *width, int *height)
 {
     char shortcut[TTI_SHORTCUT_SIZE];
     int widest = 0;
@@ -793,13 +794,19 @@ void tti_layout_menu(int menu, int *width, int *height)
     }
     if (widest_shortcut > 0)
         widest = limited((int64_t)widest + TTI_MENU_SHORTCUT_GAP + widest_shortcut);
-    widest = limited((int64_t)widest + tti_layout_menu_indent(menu));
+    /* Not only the server's business: some do not make a menu narrower, and on X the screen
+     * can be two monitors. */
+    widest = lesser(limited((int64_t)widest + tti_layout_menu_indent(menu)),
+                    TTI_MENU_LETTERS_MOST * tti_font_bold.width);
+    *width = limited(widest + 2 * TTI_MENU_PADDING + 2 * TTI_BORDER + TTI_WINDOW_SHADOW);
+    /* The rows end where the menu does, so that their texts end with dots there. */
+    if (given > 0 && given < *width)
+        widest -= *width - given;
     for (int i = tti_items[menu].first; i >= 0; i = tti_items[i].next) {
         int row = tti_items[i].kind == TTI_MENU_LINE ? TTI_BORDER : TTI_MENU_ENTRY_HEIGHT;
         tti_items[i].rect = (tti_rect){TTI_BORDER, y, widest + 2 * TTI_MENU_PADDING, row};
         y = limited(y + row);
     }
-    *width = limited(widest + 2 * TTI_MENU_PADDING + 2 * TTI_BORDER + TTI_WINDOW_SHADOW);
     *height = limited(y + TTI_BORDER + TTI_WINDOW_SHADOW);
 }
 

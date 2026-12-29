@@ -30,8 +30,9 @@ tti_rect tti_layout_popup(const tti_item *list);
 tti_rect tti_layout_row(const tti_item *list, int number);
 /* 1 if a window holds nothing but panels: then dots are seen between them. */
 int tti_layout_on_ground(int window_item);
-/* The size of a menu or a drop-down list when it is open. Places the entries. */
-void tti_layout_menu(int menu, int *width, int *height);
+/* The size that a menu or a drop-down list wants to have when it is open. Places the entries,
+ * in the width that was given to it, or 0 if that is not known yet. */
+void tti_layout_menu(int menu, int given, int *width, int *height);
 /* How far the texts of a menu stand to the right: there may be ticks before them. */
 int tti_layout_menu_indent(int menu);
 

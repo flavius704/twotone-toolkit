@@ -92,16 +92,17 @@ static int arrange(int window)
 
     w->arrange = 0;
     if (w->kind == TTI_MENU) {
-        tti_layout_menu(w->item, &width, &height);
+        /* It does not grow with a longer text: then it is opened again. */
+        tti_layout_menu(w->item, w->width, &width, &height);
     } else {
         tti_rect inside = tti_window_inside(w);
         error = tti_layout_need(w->item, inside.width, 0, &width, &height);
         add_frame(w, &width, &height);
         if (error == 0)
             error = tti_layout_place(w->item, inside);
-        width = lesser(width, TTI_PICTURE_SIDE_MOST);
-        height = lesser(height, TTI_PICTURE_SIDE_MOST);
     }
+    width = lesser(width, TTI_PICTURE_SIDE_MOST);
+    height = lesser(height, TTI_PICTURE_SIDE_MOST);
     if (width != w->least_width || height != w->least_height) {
         w->least_width = width;
         w->least_height = height;
@@ -482,8 +483,9 @@ static int update(int window)
         w->height = (w->picture.height + scale - 1) / scale;
         w->unsent = nothing; /* those were pixels of the old size */
         tti_window_changed_all(window);
-        /* Labels may need another height in the new width. */
-        if (w->kind != TTI_MENU && (error = arrange(window)) != 0)
+        /* Labels may need another height in the new width. A menu may have got less than it
+         * asked for. */
+        if ((error = arrange(window)) != 0)
             return error;
         tti_input_resized(window);
         tti_menu_follow(window);

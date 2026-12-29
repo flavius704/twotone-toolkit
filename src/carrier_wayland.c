@@ -1769,7 +1769,8 @@ static void open_toplevel(int window, const tti_opening *opening)
     wayland_set_least(window, w->least_width, w->least_height);
 }
 
-/* A menu hangs below its title. If there is no room, the server moves it. */
+/* A menu hangs below its title. If there is no room, the server moves it, and if it is wider
+ * than the screen, the server makes it narrower. */
 static void open_popup(int window, const tti_opening *opening)
 {
     wayland_window *w = &windows[window];
@@ -1786,6 +1787,7 @@ static void open_popup(int window, const tti_opening *opening)
     xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
     xdg_positioner_set_constraint_adjustment(positioner,
                                              XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
+                                                 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_X |
                                                  XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y |
                                                  XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y);
     w->popup = xdg_surface_get_popup(w->xdg_surface, windows[opening->owner].xdg_surface,

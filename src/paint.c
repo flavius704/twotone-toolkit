@@ -359,11 +359,14 @@ void tti_paint_menu_entry(tti_picture *picture, tti_rect rect, const char *text,
                   rect.y + (rect.height - TTI_TICK_HEIGHT) / 2, colour);
     room = tti_rect_sane((tti_rect){rect.x + TTI_MENU_PADDING + indent, rect.y,
                                     rect.width - 2 * TTI_MENU_PADDING - indent, rect.height});
-    /* If there is no room for both, the text is more important. */
-    if (shortcut_width > 0 &&
-        tti_text_width(&tti_font_bold, text) + TTI_MENU_PADDING + shortcut_width <= room.width)
+    /* If there is no room for both, the text is cut and not the shortcut: half a shortcut
+     * would be a wrong one. */
+    if (shortcut_width > 0 && shortcut_width <= room.width) {
         tti_text(picture, &tti_font_normal, room.x + room.width - shortcut_width,
                  rect.y + (rect.height - tti_font_normal.height) / 2, shortcut, colour);
+        room.width -= shortcut_width + TTI_MENU_PADDING;
+        room = tti_rect_sane(room);
+    }
     /* Exactly as wide as the letters that fit: the entries of a menu start
      * below each other, also when one of them is shortened. */
     if (tti_text_width(&tti_font_bold, text) < room.width)
