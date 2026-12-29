@@ -10,6 +10,7 @@ Ends with 76 if Sway itself crashed. Then check-random.sh starts both again.
 Usage: monkey.py SECONDS SEED PROGRAM [ARGUMENT...]"""
 import os
 import random
+import re
 import shutil
 import sys
 import tempfile
@@ -24,6 +25,9 @@ user = User()
 KEYS = ("Tab Return Escape space Left Right Up Down F10 BackSpace Delete 0 1 2 5 9 plus minus "
         "asterisk slash equal period KP_7 KP_Enter a f h q x").split()
 CALCULATOR = '[title="^TwoTone Calculator"]'
+# The window has to be named. When the user clicked beside it, Sway would take these commands
+# for the whole workspace, put all windows into a group, and could not move them any more.
+FOCUSED = "[con_id=__focused__]"
 end = time.monotonic() + seconds
 starts = actions = checked = 0
 scale = own_title = 0
@@ -82,11 +86,11 @@ def act(places):
         modifiers = random.choice(["", "", "", "", " shift", " alt", " ctrl"])
         user.do(f"key {random.choice(KEYS)}{modifiers}")
     elif what < 0.97:
-        swaymsg("resize", "set", str(random.randint(1, 1200)), str(random.randint(1, 780)))
+        swaymsg(FOCUSED, "resize", "set", str(random.randint(1, 1200)), str(random.randint(1, 780)))
     elif what < 0.985:
-        swaymsg("floating", "toggle")
+        swaymsg(FOCUSED, "floating", "toggle")
     else:
-        swaymsg("fullscreen", "toggle")
+        swaymsg(FOCUSED, "fullscreen", "toggle")
 
 
 def server_runs():
@@ -111,14 +115,14 @@ def bring_back():
     """Random drags and sizes can leave the window outside the screen, or
     without the keyboard. Then nothing would be tested any more."""
     for place in windows():
+        named = f'[title="^{re.escape(place.title)}$"]' # Sway reads it as a pattern
         middle = place.x + place.width // 2, place.y + place.height // 2
         if not (0 <= middle[0] < 1280 and 0 <= middle[1] < 800 and place.width >= 150):
-            swaymsg("fullscreen", "disable")
-            swaymsg("floating", "enable")
-            swaymsg("resize", "set", "400", "500")
-            swaymsg("move", "position", "300", "100")
+            for command in (("fullscreen", "disable"), ("floating", "enable"),
+                            ("resize", "set", "400", "500"), ("move", "position", "300", "100")):
+                swaymsg(named, *command)
         if not any(each.focused for each in windows()):
-            swaymsg(f'[title="{place.title}"]', "focus")
+            swaymsg(named, "focus")
 
 
 def show_errors():
@@ -156,15 +160,23 @@ def wait_for_program():
 
 
 def quit_with_mouse():
-    """File, Quit. The window has to lie where the menu fits."""
+    """File, Quit. The window has to lie where the menu fits, and must not be so small that
+    File is cut off."""
     for command in (("fullscreen", "disable"), ("floating", "enable"),
                     ("move", "position", "200", "40")):
         swaymsg(CALCULATOR, *command)
     wait_for_program()
+    place = window("TwoTone Calculator (Sampler)")
+    if place and (place.width < 150 or place.height < file_menu()[1] + 10 * scale):
+        swaymsg(CALCULATOR, "resize", "set", "400", "500")
+        swaymsg(CALCULATOR, "move", "position", "200", "40")
+        wait_for_program()
     at_rest()
     place = window("TwoTone Calculator (Sampler)")
     if place is None:
         return
+    if (place.x, place.y) != (200, 40):
+        sys.exit(f"Sway did not move the window, seed {seed}, {actions} actions: {place}")
     x, y = place.x + file_menu()[0], place.y + file_menu()[1]
     user.do(f"move {x + 1} {y}", f"move {x} {y}", "down", "up")
     wait_for_program()

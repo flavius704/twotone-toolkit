@@ -98,6 +98,7 @@ if(TWOTONE_TRUETYPE)
 endif()
 twotone_program(window_program)
 twotone_program(text_program)
+twotone_program(held_program)
 twotone_program(colour_program)
 
 if(TWOTONE_WAYLAND)
@@ -187,6 +188,8 @@ if(TWOTONE_WAYLAND AND PYTHON3)
                 $<TARGET_FILE:calculator>)
         endforeach()
     endif()
+    server_test(drive_held wayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_held.py
+        $<TARGET_FILE:held_program>)
     if(TWOTONE_X)
         foreach(calculator ${calculators})
             server_test(lose_server_idle_${calculator} x ${PYTHON3}

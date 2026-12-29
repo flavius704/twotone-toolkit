@@ -71,7 +71,9 @@ else, for level or for edge.
 There is one exception, on Wayland only: while a copied text of more than about 64 KB
 goes to another program, and all our windows are hidden, nothing wakes the loop.
 `tt_wait()` with a time limit looks after it by itself. In another loop, the rest of
-the text goes on when a window is seen again or anything else happens.
+the text goes on when a window is seen again or anything else happens. The same is true
+for a key that is held after there was no memory for a picture in a new size: it repeats
+again when the window could be drawn.
 
 If the server is slow to take what is sent, `tt_wait()` waits until it does,
 even with a timeout of 0. The program never has to wait for "can be written".

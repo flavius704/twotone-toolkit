@@ -55,6 +55,7 @@ typedef struct {
     int free_width, free_height;     /* the last size that was not fixed, surface units */
     int least_width, least_height;   /* logical units */
     int sent_width, sent_height;     /* of the last picture sent, pixels */
+    int sent_density;                /* and what it was sent for */
     int fixed;                       /* maximised or tiled: the server decides the size */
     int configured;
     int has_text; /* a text field has the keyboard */
@@ -1307,10 +1308,7 @@ static void pulse_done(void *data, struct wl_callback *callback, uint32_t time)
     (void)data;
     (void)time;
     wl_callback_destroy(callback);
-    pulse = NULL;
-    repeat_key();
-    continue_transfers();
-    keep_pulse();
+    pulse = NULL; /* wayland_receive() goes on: a key may be let go in the next event */
 }
 
 static const struct wl_callback_listener pulse_listener = {pulse_done};
@@ -1322,16 +1320,29 @@ static void stop_pulse(void)
     pulse = NULL;
 }
 
+/* Whether the picture that the server has is of the size we agreed to. If not, a
+ * commit would show the old one in the new size. The new one brings its own. The
+ * same pixels can be another size, if the density changed. */
+static int is_up_to_date(const wayland_window *w)
+{
+    return w->sent_density == w->density && w->sent_width == w->width * w->density &&
+           w->sent_height == w->height * w->density;
+}
+
 static void keep_pulse(void)
 {
     int window = keyboard_window;
 
+    /* The keyboard went to another window. The one before may be hidden by now. */
+    if (pulse != NULL && window >= 0 && window != pulse_window)
+        stop_pulse();
     if (pulse != NULL || (repeat.code < 0 && !has_transfers()))
         return;
     for (int i = 0; i < TTI_WINDOWS_MOST && window < 0; i++)
         if (windows[i].sent_width > 0)
             window = i;
-    if (window < 0 || windows[window].sent_width == 0)
+    /* Asking takes a commit. We come here again when the new picture was sent. */
+    if (window < 0 || windows[window].sent_width == 0 || !is_up_to_date(&windows[window]))
         return;
     pulse = wl_surface_frame(windows[window].surface);
     pulse_window = window;
@@ -1339,8 +1350,12 @@ static void keep_pulse(void)
     wl_surface_commit(windows[window].surface);
 }
 
-/* A window that nobody sees gets no frames. */
-static int wayland_patience(void) { return has_transfers() ? 20 : -1; }
+/* A window that nobody sees gets no frames. And without a pulse a held key has to go
+ * on, too: a new picture that is due may fail for want of memory. */
+static int wayland_patience(void)
+{
+    return has_transfers() || (repeat.code >= 0 && pulse == NULL) ? 20 : -1;
+}
 
 /* ---- The seat: which of these devices there are ---- */
 
@@ -1657,9 +1672,8 @@ static void surface_configure(void *data, struct xdg_surface *xdg_surface, uint3
         w->free_height = height;
     }
     if (!first && width == w->width && height == w->height) {
-        /* The answer only counts with a commit. If the picture of this size was
-         * not sent yet, it brings the commit. The old one would be wrong. */
-        if (w->sent_width == width * w->density && w->sent_height == height * w->density)
+        /* The answer only counts with a commit. */
+        if (is_up_to_date(w))
             wl_surface_commit(w->surface);
         return;
     }
@@ -1889,6 +1903,7 @@ static int wayland_send(int window, const tti_picture *picture, tti_rect pixels)
     wl_surface_commit(w->surface);
     w->sent_width = picture->width;
     w->sent_height = picture->height;
+    w->sent_density = w->density;
     if (w->popup != NULL)
         check_keyboard();
     return 1;
@@ -2079,6 +2094,8 @@ static int wayland_receive(void)
     if (wl_display_dispatch_pending(display) < 0)
         return TT_ERROR_SERVER_LOST;
     destroy_closed_surfaces();
+    if (pulse == NULL)
+        repeat_key();
     continue_transfers();
     keep_pulse();
     /* Handling events may have left answers to send. */

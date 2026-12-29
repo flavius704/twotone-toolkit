@@ -39,13 +39,15 @@ loaded only when a program asks for a font of the system.
 
 | | Goal | M4 | M6 |
 |---|---|---|---|
-| Own memory of the Calculator (private) | under 2 MB | 684 KB | 984 KB |
+| Own memory of the Calculator (private) | under 2 MB | 684 KB | 950 to 1,050 KB |
 | Start of the Calculator to visible window | under 100 ms | 8.0 ms, at most 12.1 ms | 9.3 ms, at most 11.1 ms |
 | Calculator in C, stripped | | 22,776 bytes | 22,776 bytes |
 | Own memory of the Parts Sampler (private) | under 3 MB | | 1,948 KB |
 | Start of the Parts Sampler to visible window | | | 55 ms, at most 60 ms |
 | Wake-ups in 60 seconds idle, both programs | 0 | 0 | 0 |
-| Lines without font data and tests | about 6,000 | 5,653 | 18,175 |
+| Lines without font data and tests | about 6,000 | 5,653 | 18,196 |
+
+The memory of the same program differs from start to start; the range is from eight starts.
 
 Also no wake-ups in 60 seconds, on X and on Wayland: a window with a text cursor,
 and an open file chooser.

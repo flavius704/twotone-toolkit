@@ -493,6 +493,10 @@ static int update(int window)
             return error;
         tti_input_resized(window);
         tti_menu_follow(window);
+        /* If they do, only the larger picture is sent, in the next round. After two sizes
+         * in a row, a server can ask for both by turns, and the window jumps. */
+        if (new_size(w))
+            return 0;
     }
     if (w->picture.bits == NULL)
         return 0;

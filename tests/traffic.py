@@ -37,14 +37,19 @@ def two_sizes_by_turns(path, since):
 
 
 def answered_with_old_picture(path):
-    """How often we agreed to a size and then showed a picture of another."""
+    """How often we agreed to a size and then showed a picture of another. For a window
+    that lies free, a size is only a wish: the picture may be as large as the least size that
+    we told the server. But only at once. After one of the size it asked for, the server has
+    two sizes under way, and can ask for them by turns. "Free" is here: at most one state."""
     surface_of, buffer_size, asked, agreed, shown, pending, scale = {}, {}, {}, {}, {}, {}, {}
+    least, is_free, is_new, is_due = {}, {}, {}, {}
     wrong = 0
     for sent, thing, name, values in messages(path):
         if name == "get_xdg_surface":
             surface_of[new_object(values)] = values[1]
             # Numbers are used again: this one may have been another window.
-            for each in (asked, agreed, shown, pending, scale):
+            for each in (asked, agreed, shown, pending, scale, least, is_free, is_new,
+                         is_due):
                 each.pop(values[1], None)
         elif name == "get_toplevel":
             surface_of[new_object(values)] = surface_of[thing]
@@ -52,16 +57,29 @@ def answered_with_old_picture(path):
             buffer_size[new_object(values)] = int(values[2]), int(values[3])
         elif name == "configure" and thing.startswith("xdg_toplevel#"):
             asked[surface_of[thing]] = int(values[0]), int(values[1])
+            is_free[surface_of[thing]] = values[2] in ("array[0]", "array[4]")
+        elif name == "set_min_size":
+            least[surface_of[thing]] = int(values[0]), int(values[1])
         elif name == "ack_configure":
             agreed[surface_of[thing]] = asked.get(surface_of[thing], (0, 0))
+            is_due[surface_of[thing]] = True
         elif name == "set_buffer_scale":
             scale[thing] = int(values[0])
         elif name == "attach":
             pending[thing] = buffer_size.get(values[0])
+            is_new[thing] = True
         elif sent and name == "commit":
             shown[thing] = pending.get(thing, shown.get(thing))
             size = agreed.get(thing, (0, 0))
+            larger = tuple(map(max, size, least.get(thing, (0, 0))))
+            density = scale.get(thing, 1)
+            if is_free.get(thing) and is_new.get(thing) and is_due.get(thing) and \
+                    shown[thing] == tuple(side * density for side in larger):
+                size = agreed[thing] = larger
+            if is_new.get(thing):
+                is_due[thing] = False
+            is_new[thing] = False
             if 0 not in size and shown[thing] is not None and \
-                    shown[thing] != tuple(each * scale.get(thing, 1) for each in size):
+                    shown[thing] != tuple(side * density for side in size):
                 wrong += 1
     return wrong
