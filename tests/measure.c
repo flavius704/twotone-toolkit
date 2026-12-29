@@ -72,22 +72,41 @@ static pid_t start(const char *program, long long *took)
     return child;
 }
 
-/* The sum of the numbers in the lines that start with this word. */
-static long read_number(pid_t process, const char *file, const char *word)
+/* The sum of the numbers in the lines that start with this word. In smaps, only for what
+ * comes from this file, if one is named. */
+static long read_number(pid_t process, const char *file, const char *word, const char *mapped)
 {
-    char line[200];
+    char line[400];
     long sum = 0;
+    int counts = mapped == NULL;
     FILE *opened;
 
     snprintf(line, sizeof line, "/proc/%ld/%s", (long)process, file);
     opened = fopen(line, "r");
     if (opened == NULL)
         exit(1);
-    while (fgets(line, sizeof line, opened) != NULL)
-        if (strncmp(line, word, strlen(word)) == 0)
-            sum += atol(strchr(line, ':') + 1);
+    while (fgets(line, sizeof line, opened) != NULL) {
+        const char *first = strchr(line, ' ');
+        const char *colon = strchr(line, ':');
+        if (mapped != NULL && first != NULL && (colon == NULL || first < colon))
+            counts = strstr(line, mapped) != NULL; /* the addresses: something new begins */
+        else if (counts && strncmp(line, word, strlen(word)) == 0)
+            sum += atol(colon + 1);
+    }
     fclose(opened);
     return sum;
+}
+
+/* With a second one running: what both use is there only once. */
+static void print_memory(pid_t child)
+{
+    printf("own memory (Private_Dirty): %ld KB\n",
+           read_number(child, "smaps_rollup", "Private_Dirty", NULL));
+    printf("shared code: %ld KB, of which libtwotone.so %ld KB\n",
+           read_number(child, "smaps_rollup", "Shared_", NULL),
+           read_number(child, "smaps", "Shared_", "libtwotone.so"));
+    printf("read from files and not shared: %ld KB\n",
+           read_number(child, "smaps_rollup", "Private_Clean", NULL));
 }
 
 static int compare(const void *a, const void *b)
@@ -102,6 +121,8 @@ int main(int count, char **arguments)
     long long took[STARTS];
     long before;
     pid_t child = 0;
+    pid_t second;
+    long long ignored;
 
     if (count != 3)
         return 2;
@@ -121,15 +142,15 @@ int main(int count, char **arguments)
     printf("start to visible window: %.1f ms (middle of %d), at most %.1f ms\n",
            (double)took[STARTS / 2] / 1000, STARTS, (double)took[STARTS - 1] / 1000);
     sleep(1);
-    /* The rest was only read from files: it can be dropped and read again, and is shared as
-     * soon as a second program uses the same library. */
-    printf("private memory: %ld KB, of which not from files: %ld KB\n",
-           read_number(child, "smaps_rollup", "Private_"),
-           read_number(child, "smaps_rollup", "Anonymous:"));
-    before = read_number(child, "status", "voluntary_ctxt_switches");
+    second = start(arguments[2], &ignored);
+    sleep(1);
+    print_memory(child);
+    kill(second, SIGTERM);
+    waitpid(second, NULL, 0);
+    before = read_number(child, "status", "voluntary_ctxt_switches", NULL);
     sleep((unsigned)atoi(arguments[1]));
     printf("wake-ups in %s seconds: %ld\n", arguments[1],
-           read_number(child, "status", "voluntary_ctxt_switches") - before);
+           read_number(child, "status", "voluntary_ctxt_switches", NULL) - before);
     kill(child, SIGTERM);
     waitpid(child, NULL, 0);
     XCloseDisplay(display);

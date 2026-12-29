@@ -67,24 +67,23 @@ On X, a table with 10,000 rows and five columns opens in about 0.2 seconds. The
 file chooser shows a folder with 5,000 files in 0.04 seconds, and one with 50,000
 in under a second.
 
-## Why the Calculator grew, 2026-12-29
+## Own memory and shared code, 2026-12-29
 
-It uses none of the parts that came after M4, and still its private memory grew. All of
-these were measured on the same day, one after the other, three starts each (X only,
-type Release if nothing else is said):
+From here on, memory is measured with two of the same program running, and told apart:
 
-| | Private | of which not from files |
-|---|---|---|
-| with the library of M4 | 524 to 528 KB | 296 to 300 KB |
-| with the library now | 728 to 748 KB | 308 KB |
-| with the library now, MinSizeRel | 620 to 640 KB | 308 to 312 KB |
+- **Own memory** (`Private_Dirty`): what each program has for itself.
+- **Shared code**: read from files, and there only once for all programs that use it. Most of
+  it is the C library and libX11, which nearly every program uses.
 
-So the memory that is really its own grew by about 10 KB. The other 200 KB are pages of
-`libtwotone.so`, which is larger. The system reads them from the file, drops them when
-memory is short, and keeps them only once for all programs that use the library. They
-count as private only because no second program was running. There is nothing in it to
-repair; who wants it smaller builds with `MinSizeRel`.
+X only, type Release if nothing else is said, from two runs of `tests/measure` each:
 
-The numbers of M4 and M6 above, 684 KB and 950 to 1,050 KB, are from another day. How much
-of the system's own libraries counts as private depends on what else is running, so
-only numbers from the same hour can be compared. `tools/measure.sh` now prints both.
+| | Own memory | Shared code | of which `libtwotone.so` |
+|---|---|---|---|
+| Calculator, with the library of M4 | 296 KB | 2,770 to 2,980 KB | 200 KB |
+| Calculator, now | 308 KB | 2,960 to 2,980 KB | 404 KB |
+| Calculator, now, MinSizeRel | 310 KB | 2,890 to 2,980 KB | 310 KB |
+| Parts Sampler, now | 1,048 KB | 3,000 to 3,210 KB | 415 KB |
+
+So the Calculator grew by 12 KB of its own since M4. The rest of what was seen before, "684 KB"
+in M4 and "950 to 1,050 KB" in M6, was the larger library: with only one program running,
+the system counts it as private. Who wants it smaller builds with `MinSizeRel`.
