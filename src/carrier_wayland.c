@@ -183,11 +183,14 @@ static uint32_t pixel(uint32_t colour)
 }
 
 /* Fills the file with zeros. ftruncate() alone would only promise the memory:
- * if there is none left, the program would crash when it draws. */
+ * if there is none left, the program would crash when it draws. And writing alone does not
+ * make it longer on FreeBSD. */
 static int reserve(int fd, size_t size)
 {
     static char zeros[16384]; /* not const: then the library is 16 KB smaller */
 
+    if (ftruncate(fd, (off_t)size) != 0)
+        return -1;
     while (size > 0) {
         ssize_t written = write(fd, zeros, size < sizeof zeros ? size : sizeof zeros);
         if (written > 0)
