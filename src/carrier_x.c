@@ -12,6 +12,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <locale.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -936,21 +937,30 @@ static int menu_is_open(void)
     return 0;
 }
 
-static int has_focus(int window)
+/* Another one has the focus, or nobody has it. Some window managers take it away and give it
+ * back, for instance after a dialog. That is two steps, and we may look between them: so
+ * nobody is asked again for a moment. Only an open menu ever waits here. */
+static int has_lost_focus(int window)
 {
-    Window now;
-    int revert;
+    enum { TRIES = 5, PAUSE_MS = 10 };
 
-    XGetInputFocus(display, &now, &revert);
-    return now == windows[window].id;
+    for (int i = 0;; i++) {
+        Window now;
+        int revert;
+        XGetInputFocus(display, &now, &revert);
+        if (now == windows[window].id)
+            return 0;
+        if ((now != None && now != PointerRoot) || i == TRIES || lost)
+            return 1;
+        poll(NULL, 0, PAUSE_MS);
+    }
 }
 
 /* Another window has the focus now, but an open menu would go on taking all clicks. If we
  * are slow, it can even open after the user has gone.
  *
- * It is no reason that a hotkey program looks at a key. And a window manager can take the
- * focus away and give it back at once, for instance after a dialog. The event only tells the
- * first half, so the server is asked who has it now.
+ * It is no reason that a hotkey program looks at a key. The event may be old, so the server
+ * is asked who has the focus now.
  *
  * Where no window has the focus, keys go to the one under the pointer: that can be the menu. */
 static void close_menus_of(int window, int mode)
@@ -958,7 +968,7 @@ static void close_menus_of(int window, int mode)
     if (windows[window].kind == TTI_MENU)
         window = windows[window].owner;
     if ((mode != NotifyNormal && mode != NotifyWhileGrabbed) || !menu_is_open() ||
-        has_focus(window))
+        !has_lost_focus(window))
         return;
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
         if (windows[i].id != 0 && windows[i].kind == TTI_MENU && windows[i].owner == window)

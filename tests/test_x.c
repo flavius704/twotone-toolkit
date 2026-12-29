@@ -10,6 +10,8 @@
 #include <dlfcn.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static Display *outside;
 static tt_event last;
@@ -286,6 +288,23 @@ static void check_focus_and_menu(void)
     XSetInputFocus(outside, window, RevertToNone, CurrentTime);
     settle();
     CHECK(is_menu_open());
+    /* The same in two steps that another program takes, as a window manager would. */
+    for (int i = 0; i < 40; i++) {
+        pid_t child = fork();
+        if (child == 0) {
+            Display *manager = XOpenDisplay(NULL);
+            XSetInputFocus(manager, None, RevertToNone, CurrentTime);
+            XSync(manager, False);
+            XSetInputFocus(manager, window, RevertToNone, CurrentTime);
+            XSync(manager, False);
+            _exit(0);
+        }
+        CHECK(child > 0);
+        while (waitpid(child, NULL, WNOHANG) == 0)
+            tt_wait(&last, 1);
+        settle();
+        CHECK(is_menu_open());
+    }
     /* This time the user is really gone. */
     XSetInputFocus(outside, None, RevertToNone, CurrentTime);
     settle();
