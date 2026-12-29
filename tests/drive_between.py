@@ -15,7 +15,8 @@ import traffic
 FILE, HELP = (9, 8), (65, 8) # spots in the titles of the menus
 ENTER, LEAVE, KEY = 1, 2, 3 # events of wl_keyboard
 user = User()
-work = tempfile.TemporaryDirectory()
+# The name of a socket must be short, and that of this folder is: see with-server.sh.
+work = tempfile.TemporaryDirectory(dir=os.environ["XDG_RUNTIME_DIR"])
 
 
 class Calculator:
