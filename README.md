@@ -92,16 +92,20 @@ does every part that is disabled.
 
 ## Where it runs
 
-All tests were run on these systems, in December 2026:
+The tests were run on these systems, in December 2026:
 
 | System | Compiler | X | Wayland |
 |---|---|---|---|
 | Linux (Gentoo), x86-64 | gcc 15, clang | yes | yes, Sway 1.11 |
 | FreeBSD 15.2, x86-64 | clang 21 | yes | yes, Sway 1.12 |
 | OpenBSD 8.0, x86-64 | clang 22 | yes | yes, Sway 1.12 |
-| NetBSD 11.1, x86-64 | gcc 12 | yes | not tried |
-| FreeBSD 14.0, armv7 (Raspberry Pi 2) | clang 16 | yes, without a screen | not tried |
-| GNU/Hurd (Debian), x86-64 | gcc 15 | yes, apart from the limit below | not tried |
+| NetBSD 11.1, x86-64 | gcc 12 | yes | tested with X only |
+| FreeBSD 14.0, armv7 (Raspberry Pi 2) | clang 16 | yes, without a screen | tested with X only |
+| GNU/Hurd (Debian), x86-64 | gcc 15 | yes, apart from the limit below | tested with X only |
+
+"Tested with X only" means that the library was built without Wayland there. The tests in which
+Sway plays the desktop, with its windows, clicks and keys, need Wayland, so they did not run
+either, and there are fewer than half as many tests as on the others.
 
 The four systems on x86-64 that are not Linux were virtual machines, and there the samples were
 also used by hand on the real X server, with twm, fvwm, ctwm and IceWM. For 32-bit x86 the

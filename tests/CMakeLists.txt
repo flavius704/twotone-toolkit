@@ -40,7 +40,9 @@ add_test(NAME exported_names
 # Tests that need a display server. with-server.sh starts one for each test.
 # A test whose server is not installed is skipped.
 set(with_server sh ${CMAKE_CURRENT_SOURCE_DIR}/with-server.sh)
-find_program(PYTHON3 python3)
+# Not find_program(): on some systems it is only called python3.12.
+find_package(Python3 COMPONENTS Interpreter)
+set(PYTHON3 ${Python3_EXECUTABLE})
 
 # Both versions of the Calculator, or the one there is, have to pass the same.
 set(calculators "")
@@ -221,13 +223,21 @@ if(TWOTONE_WAYLAND AND PYTHON3)
     server_test(drive_held wayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_held.py
         $<TARGET_FILE:held_program>)
     if(TWOTONE_X)
-        foreach(calculator ${calculators})
-            server_test(lose_server_idle_${calculator} x ${PYTHON3}
-                ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py idle $<TARGET_FILE:${calculator}>)
-        endforeach()
-    endif()
-    if(TWOTONE_X)
         server_test(drive_choice xwayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_choice.py
             $<TARGET_FILE:window_program>)
     endif()
+endif()
+if(TWOTONE_X AND PYTHON3)
+    foreach(calculator ${calculators})
+        server_test(lose_server_idle_${calculator} x ${PYTHON3}
+            ${CMAKE_CURRENT_SOURCE_DIR}/lose_server.py idle $<TARGET_FILE:${calculator}>)
+    endforeach()
+endif()
+
+# Nobody should take a short list of tests for a complete one.
+if(NOT PYTHON3)
+    message(STATUS "TwoTone: no Python 3, so the tests of the Calculator are left out")
+endif()
+if(NOT TWOTONE_WAYLAND)
+    message(STATUS "TwoTone: without Wayland, all tests that play the user in Sway are left out")
 endif()
