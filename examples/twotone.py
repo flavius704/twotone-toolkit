@@ -1,15 +1,76 @@
-"""TwoTone in Python, with nothing but ctypes: what the two examples need.
+"""TwoTone in Python, with nothing but ctypes. Copy this file beside your program.
 
-twotone.h describes each function. A function that is not in this file works, too: all take and
-return an int, a text or a pointer. Texts are bytes in UTF-8, so call text.encode()."""
+call("tt_window", "Title", COLOURS_2) calls any function of the manual. A text can be a str or
+bytes, and None is NULL. The constants have their names from the manual without TT_."""
 import ctypes
 import os
 
 API_1 = 1
+
+COLOURS_FULL = 0
 COLOURS_2 = 2
-PRESS, CLOSE, CHANGE, ACTIVATE = 1, 2, 6, 7
+COLOURS_16 = 16
+COLOURS_256 = 256
+
+EVENT_PRESS = 1
+EVENT_CLOSE = 2
+EVENT_KEY = 3
+EVENT_WAKE = 4
+EVENT_DESCRIPTOR = 5
+EVENT_CHANGE = 6
+EVENT_ACTIVATE = 7
+EVENT_SORT = 8
+EVENT_SIZE = 9
+EVENT_ANSWER = 10
+
+KEY_BACKSPACE = 8
+KEY_TAB = 9
+KEY_ENTER = 13
+KEY_ESCAPE = 27
 KEY_DELETE = 127
+KEY_LEFT = 0x110001
+KEY_RIGHT = 0x110002
+KEY_UP = 0x110003
+KEY_DOWN = 0x110004
+KEY_HOME = 0x110005
+KEY_END = 0x110006
+KEY_PAGE_UP = 0x110007
+KEY_PAGE_DOWN = 0x110008
+KEY_INSERT = 0x110009
+KEY_MENU = 0x11000A
+KEY_F1 = 0x110101
+
+SHIFT = 1
 CTRL = 2
+ALT = 4
+
+ERROR_NOT_STARTED = -1
+ERROR_VERSION = -2
+ERROR_NO_SERVER = -3
+ERROR_SERVER_LOST = -4
+ERROR_MEMORY = -5
+ERROR_HANDLE = -6
+ERROR_VALUE = -7
+ERROR_NOT_SUPPORTED = -8
+ERROR_SYSTEM = -9
+ERROR_STARTED = -10
+ERROR_FULL = -11
+ERROR_COLOURS = -12
+
+COLUMN_RIGHT = 1
+COLUMN_SORT_TEXT = 2
+COLUMN_SORT_NUMBER = 4
+COLUMN_SORT_OWN = 8
+
+PICTURE_BITS = 1
+PICTURE_RGB = 2
+PICTURE_PHOTO = 3
+
+COLOUR_OF_USER = -1
+
+FILE_OPEN = 1
+FILE_SAVE = 2
+FILE_FOLDER = 3
 
 _library = ctypes.CDLL(os.environ.get("TWOTONE_LIBRARY", "libtwotone.so.0"))
 _library.tt_error_text.restype = ctypes.c_char_p
@@ -23,20 +84,39 @@ class Event(ctypes.Structure):
         ("reserved", ctypes.c_int32 * 6)]
 
 
+class Error(Exception):
+    def __init__(self, name, number):
+        super().__init__(f"{name}: {_library.tt_error_text(number).decode()}")
+        self.number = number  # one of ERROR_...
+
+
 def call(name, *values):
-    """call("tt_window", "Title", COLOURS_2). A negative result is an error."""
-    values = [value.encode() if isinstance(value, str) else value for value in values]
+    """Any function. A negative result becomes an exception."""
+    values = [value.encode("utf-8", "surrogateescape") if isinstance(value, str) else value for value in values]
     result = getattr(_library, name)(*values)
     if isinstance(result, int) and result < 0:
-        raise RuntimeError(f"{name}: {_library.tt_error_text(result).decode()}")
+        raise Error(name, result)
     return result
 
 
 def text_of(item):
-    size = call("tt_text", item, None, 0) + 1
+    return _copied("tt_text", item)
+
+
+def answer_of(question):
+    """A line or a path. open() takes the path as it is, also if it is not UTF-8."""
+    return _copied("tt_answer", question)
+
+
+def cell_of(item, entry, column=0):
+    return _copied("tt_cell", item, entry, column)
+
+
+def _copied(name, *place):
+    size = call(name, *place, None, 0) + 1
     buffer = ctypes.create_string_buffer(size)
-    call("tt_text", item, buffer, size)
-    return buffer.value.decode()
+    call(name, *place, buffer, size)
+    return buffer.value.decode("utf-8", "surrogateescape")
 
 
 def value_of(item):

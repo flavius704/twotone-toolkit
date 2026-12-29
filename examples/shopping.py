@@ -54,13 +54,13 @@ class ShoppingList:
         while True:
             event = tt.wait()
             what = event.type, event.item
-            if event.type == tt.CLOSE or what == (tt.PRESS, self.quit):
+            if event.type == tt.EVENT_CLOSE or what == (tt.EVENT_PRESS, self.quit):
                 return
-            if what in ((tt.PRESS, self.add), (tt.ACTIVATE, self.field)):
+            if what in ((tt.EVENT_PRESS, self.add), (tt.EVENT_ACTIVATE, self.field)):
                 self.add_thing()
-            elif what == (tt.PRESS, self.remove):
+            elif what == (tt.EVENT_PRESS, self.remove):
                 self.remove_thing()
-            elif what == (tt.CHANGE, self.list):
+            elif what == (tt.EVENT_CHANGE, self.list):
                 self.show_count()
 
 

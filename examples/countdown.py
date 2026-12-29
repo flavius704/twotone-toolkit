@@ -23,9 +23,9 @@ class Countdown:
         """Has to run until there are no more events, each time before asyncio sleeps after a
         call of the toolkit: that also draws what changed."""
         while (event := tt.wait(0)) is not None:
-            if event.type == tt.CLOSE:
+            if event.type == tt.EVENT_CLOSE:
                 self.finished.set()
-            elif event.type == tt.PRESS and event.item == self.again:
+            elif event.type == tt.EVENT_PRESS and event.item == self.again:
                 self.show(60)
 
     def show(self, seconds):

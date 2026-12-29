@@ -66,7 +66,7 @@ for block in re.finditer(r"^```(\w+)\n(.*?)^```$", manual, re.DOTALL | re.MULTIL
     line = manual[:block.start()].count("\n") + 2
     if kind == "python":
         compile(code, f"{manual_path}:{line}", "exec")
-        if folder:
+        if folder and '"Hello"' in code:
             with open(os.path.join(folder, "hello.py"), "w", encoding="utf-8") as file:
                 file.write(code)
         continue
@@ -94,6 +94,21 @@ for missing in sorted(public - declared):
     faults.append(f"{missing} is not declared in the manual")
 if programs != 1:
     faults.append(f"{programs} whole programs instead of 1")
+
+# twotone.py has all constants, with the numbers of the header.
+with open(os.path.join(os.path.dirname(manual_path), "../examples/twotone.py"),
+          encoding="utf-8") as file:
+    python = dict(re.findall(r"^([A-Z][A-Z0-9_]*) = (\S+)$", file.read(), re.MULTILINE))
+if {f"TT_{name}" for name in python} != constants:
+    faults.append(f"twotone.py has other constants: {constants ^ {'TT_' + n for n in python}}")
+else:
+    checks = "\n".join(f"typedef char is_{name}[TT_{name} == {value} ? 1 : -1];"
+                       for name, value in python.items())
+    result = subprocess.run([compiler, "-x", "c", "-fsyntax-only", "-I",
+                             os.path.dirname(header_path), "-"], capture_output=True, text=True,
+                            input=f"#include <twotone.h>\n{checks}\n")
+    if result.returncode != 0:
+        faults.append(f"twotone.py has other numbers:\n{result.stderr}")
 
 # A link leads to a heading or to a file.
 headings = {re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-")
