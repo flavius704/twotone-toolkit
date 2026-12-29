@@ -11,6 +11,11 @@ mkdir -p "$work"
 LSAN_OPTIONS=suppressions=$root/tests/leaks.txt
 export LSAN_OPTIONS
 
+# Without them, that example is left out of its test, and only its log says so.
+for compiler in c++ rustc; do
+    command -v $compiler > /dev/null || { echo "$compiler is needed for the examples"; exit 1; }
+done
+
 say() { printf '\n== %s\n' "$*"; }
 
 # The builds do not depend on each other, so they run side by side. Each one

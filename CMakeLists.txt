@@ -176,6 +176,11 @@ install(TARGETS twotone twotone_static
 install(FILES include/twotone.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/twotone.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 install(FILES README.md LICENSE THIRD-PARTY-NOTICES.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+# In the same folders as in the repository, because they link to each other.
+install(FILES docs/manual.md docs/event-loops.md DESTINATION ${CMAKE_INSTALL_DOCDIR}/docs)
+install(DIRECTORY examples DESTINATION ${CMAKE_INSTALL_DOCDIR}
+    FILES_MATCHING PATTERN "*.c" PATTERN "*.cpp" PATTERN "*.py" PATTERN "*.rs"
+    PATTERN "__pycache__" EXCLUDE)
 # The same path as in the repository, because the notices link to it.
 install(FILES third_party/terminus-font/OFL.TXT
     DESTINATION ${CMAKE_INSTALL_DOCDIR}/third_party/terminus-font)

@@ -20,6 +20,12 @@ All of them can be used with a pointer, with the keyboard and with a finger. The
 is one header of plain C functions, `include/twotone.h`, that any language can call. The
 program `demo/twotone-parts-sampler` shows every part.
 
+## Writing a program
+
+[docs/manual.md](docs/manual.md) begins with a window in 20 lines and explains every function. The
+folder `examples/` has the same small program in C, C++, Python and Rust, and one in Python that
+waits in the event loop of asyncio.
+
 ## Building
 
 Needed: a C99 compiler, CMake 3.16 or newer, and
@@ -149,7 +155,8 @@ library was only compiled. 64-bit ARM and screens with one bit per pixel were no
 | `include/twotone.h` | the public interface |
 | `src/` | the library |
 | `demo/` | TwoTone Calculator (Sampler) and TwoTone Parts (Sampler), with icons drawn by `tools/make-icon.py`; two mock-ups of larger programs, a long form and the screen of a machine |
-| `docs/` | testing, event loops, measurements |
+| `docs/` | the manual, event loops, testing, measurements |
+| `examples/` | small programs in C, C++, Python and Rust, that are built and used by a test |
 | `third_party/` | the source of the bundled font |
 
 ## Licence

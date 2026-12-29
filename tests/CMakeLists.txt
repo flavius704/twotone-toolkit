@@ -69,6 +69,12 @@ endif()
 if(TWOTONE_DEMO)
     add_test(NAME install COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/check-install.sh
         ${CMAKE_COMMAND} ${PROJECT_BINARY_DIR})
+    set_tests_properties(install PROPERTIES RESOURCE_LOCK install)
+endif()
+if(PYTHON3)
+    add_test(NAME manual COMMAND ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/check_manual.py
+        ${CMAKE_C_COMPILER} ${PROJECT_SOURCE_DIR}/include/twotone.h
+        ${PROJECT_SOURCE_DIR}/docs/manual.md)
 endif()
 
 # server_test(NAME SERVER COMMAND...)
@@ -175,6 +181,13 @@ foreach(server ${servers})
     server_test(random ${server} $<TARGET_FILE:random_program> 1 5)
 endforeach()
 if(TWOTONE_WAYLAND AND PYTHON3)
+    # As the user of a package gets them. Programs of other languages cannot start with a
+    # library that needs a sanitizer.
+    if(NOT CMAKE_C_FLAGS MATCHES "-fsanitize")
+        server_test(examples wayland sh ${CMAKE_CURRENT_SOURCE_DIR}/check-examples.sh
+            ${CMAKE_COMMAND} ${PROJECT_BINARY_DIR} ${PYTHON3} ${CMAKE_C_COMPILER})
+        set_tests_properties(examples_wayland PROPERTIES RESOURCE_LOCK install)
+    endif()
     list(TRANSFORM servers REPLACE "^x$" "xwayland" OUTPUT_VARIABLE drivable)
     foreach(server ${drivable})
         server_test(drive_window ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_window.py
@@ -236,7 +249,11 @@ endif()
 
 # Nobody should take a short list of tests for a complete one.
 if(NOT PYTHON3)
-    message(STATUS "TwoTone: no Python 3, so the tests of the Calculator are left out")
+    message(STATUS "TwoTone: no Python 3, so the tests of the Calculator, the manual and the "
+        "examples are left out")
+endif()
+if(CMAKE_C_FLAGS MATCHES "-fsanitize")
+    message(STATUS "TwoTone: with a sanitizer, the examples are not tested")
 endif()
 if(NOT TWOTONE_WAYLAND)
     message(STATUS "TwoTone: without Wayland, all tests that play the user in Sway are left out")

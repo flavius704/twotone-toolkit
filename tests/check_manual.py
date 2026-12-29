@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""The manual has to know the same functions, constants and numbers as the header, and all its
+code has to compile. Blocks of C are whole programs, or declarations, which the compiler
+compares with the header, or short pieces, which are put into a function.
+Usage: check_manual.py COMPILER HEADER MANUAL [FOLDER], which gets the whole programs."""
+import os
+import re
+import subprocess
+import sys
+
+PIECE = """
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <twotone.h>
+void stop_machine(void);
+void start_machine(void);
+void piece(int window, int field, int label, int start, int stop, tt_event event);
+void piece(int window, int field, int label, int start, int stop, tt_event event)
+{
+    (void)window, (void)field, (void)label, (void)start, (void)stop, (void)event;
+#line %d
+%s}
+"""
+
+
+def without_comments(text):
+    return re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+
+
+def names(pattern, text):
+    return set(re.findall(pattern, text))
+
+
+compiler, header_path, manual_path = sys.argv[1:4]
+folder = sys.argv[4] if len(sys.argv) > 4 else None
+with open(header_path, encoding="utf-8") as file:
+    header = without_comments(file.read())
+with open(manual_path, encoding="utf-8") as file:
+    manual = file.read()
+faults = []
+
+public = names(r"TT_PUBLIC [\w ]*\**(tt_\w+)\(", header)
+described = names(r"\btt_\w+", manual) - {"tt_event"}
+constants = names(r"\bTT_[A-Z0-9_]+\b", header) - {"TT_PUBLIC"}
+mentioned = names(r"\bTT_[A-Z0-9_]+\b", manual) - {"TT_BACKEND", "TT_SCALE"}
+if len(public) < 80 or len(constants) < 50:
+    faults.append("Too little was found in the header")
+for missing in sorted(public - described) + sorted(constants - mentioned):
+    faults.append(f"{missing} is not in the manual")
+for unknown in sorted(described - public) + sorted(mentioned - constants - {"TT_COLOURS"}):
+    faults.append(f"{unknown} is not in the header")
+errors = dict(re.findall(r"(TT_ERROR_\w+) = (-\d+)", header))
+if dict(re.findall(r"\| `(TT_ERROR_\w+)` \| (-\d+) \|", manual)) != errors:
+    faults.append("The numbers of the errors differ")
+fields = names(r"\b(\w+)[;,\[]", re.search(r"typedef struct \{(.*?)\} tt_event", header,
+                                            re.DOTALL).group(1)) - {"reserved"}
+for missing in sorted(field for field in fields if f"`{field}`" not in manual):
+    faults.append(f"{missing} of tt_event is not in the manual")
+
+declared = set()
+programs = 0
+for block in re.finditer(r"^```(\w+)\n(.*?)^```$", manual, re.DOTALL | re.MULTILINE):
+    kind, code = block.groups()
+    line = manual[:block.start()].count("\n") + 2
+    if kind == "python":
+        compile(code, f"{manual_path}:{line}", "exec")
+        if folder:
+            with open(os.path.join(folder, "hello.py"), "w", encoding="utf-8") as file:
+                file.write(code)
+        continue
+    if kind != "c":
+        faults.append(f"Line {line}: code of an unknown kind, {kind}")
+        continue
+    if "int main(" in code:
+        whole = f"#line {line}\n{code}"
+        programs += 1
+        if folder:
+            with open(os.path.join(folder, "hello.c"), "w", encoding="utf-8") as file:
+                file.write(code)
+    elif re.match(r"(int|void|const char \*) ?tt_\w+\(", code):
+        whole = f"#include <twotone.h>\n#line {line}\n{code}"
+        declared |= names(r"\b(tt_\w+)\(", code)
+    else:
+        whole = PIECE % (line, code)
+    result = subprocess.run(
+        [compiler, "-x", "c", "-std=c99", "-Wall", "-Wextra", "-Wpedantic", "-Werror",
+         "-Wno-unused-but-set-variable", "-D_DEFAULT_SOURCE", "-fsyntax-only",
+         "-I", os.path.dirname(header_path), "-"], input=whole, capture_output=True, text=True)
+    if result.returncode != 0:
+        faults.append(f"Line {line} of the manual:\n{result.stderr}")
+for missing in sorted(public - declared):
+    faults.append(f"{missing} is not declared in the manual")
+if programs != 1:
+    faults.append(f"{programs} whole programs instead of 1")
+
+# A link leads to a heading or to a file.
+headings = {re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-")
+            for heading in re.findall(r"^#+ (.*)$", manual, re.MULTILINE)}
+for link in re.findall(r"\]\(([^)]+)\)", manual):
+    if link.startswith("#") and link[1:] not in headings:
+        faults.append(f"No heading for {link}")
+    elif not link.startswith("#") and not os.path.exists(
+            os.path.join(os.path.dirname(manual_path), link)):
+        faults.append(f"No file {link}")
+
+if faults:
+    sys.exit("\n".join(faults))
+print(f"{len(public)} functions and {len(constants)} constants")

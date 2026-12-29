@@ -1,0 +1,756 @@
+# The manual of the TwoTone Application Toolkit
+
+This is for people who write a program with TwoTone. It is written in C, and
+[chapter 14](#14-other-languages) says how to do the same in other languages. `twotone.h` has a few
+more details of each function. Whole programs are in [`examples/`](../examples): the same
+shopping list in C, C++, Python and Rust.
+
+1. [The first window](#1-the-first-window)
+2. [Compiling](#2-compiling)
+3. [How a program works](#3-how-a-program-works)
+4. [Windows and dialogs](#4-windows-and-dialogs)
+5. [Where things stand](#5-where-things-stand)
+6. [Parts to press and choose](#6-parts-to-press-and-choose)
+7. [Text](#7-text)
+8. [Lists, tables and logs](#8-lists-tables-and-logs)
+9. [Menus, keys and help](#9-menus-keys-and-help)
+10. [Asking the user](#10-asking-the-user)
+11. [Pictures, colours, fonts and icons](#11-pictures-colours-fonts-and-icons)
+12. [Waiting, threads and other event loops](#12-waiting-threads-and-other-event-loops)
+13. [Programs that move something](#13-programs-that-move-something)
+14. [Other languages](#14-other-languages)
+15. [Errors](#15-errors)
+16. [Limits](#16-limits)
+17. [Trying a program](#17-trying-a-program)
+
+## 1. The first window
+
+```c
+#include <twotone.h>
+
+int main(void)
+{
+    tt_event event;
+    int window, button;
+
+    if (tt_init(TT_API_1) < 0)
+        return 1;
+    window = tt_window("Hello", TT_COLOURS_2);
+    tt_label(window, "This is a window.");
+    button = tt_button(window, "Close");
+    tt_show(window);
+    while (tt_wait(&event, -1) > 0)
+        if (event.type == TT_EVENT_CLOSE ||
+            (event.type == TT_EVENT_PRESS && event.item == button))
+            break;
+    tt_quit();
+    return 0;
+}
+```
+
+The program makes a window, puts two things in it, shows it, and waits until the user does
+something. The window has the right size by itself. It can be used with a pointer, with the
+keyboard and with a finger. There is nothing more to do for that.
+
+## 2. Compiling
+
+    cc hello.c -o hello $(pkg-config --cflags --libs twotone)
+
+If the library is installed in a place of your own, such as `~/.local`, two programs have to
+know that: `pkg-config` when you compile, and the system when your program starts.
+
+    export PKG_CONFIG_PATH=$HOME/.local/lib64/pkgconfig
+    export LD_LIBRARY_PATH=$HOME/.local/lib64
+
+(On some systems the folder is `lib` and not `lib64`, or has the name of the machine below it.)
+With `pkg-config --static` and the file `libtwotone.a`, the library becomes a part of your
+program.
+
+## 3. How a program works
+
+```c
+int tt_init(int api_version);
+void tt_quit(void);
+int tt_wait(tt_event *event, int timeout_ms);
+const char *tt_error_text(int error);
+```
+
+**Everything is a number.** Windows and items are numbers greater than 0, called handles. You
+get one when you make something, and give it to other functions. After the thing is gone, its
+number means nothing any more, and is not used again for something else.
+
+**Every error is a negative number**, for all functions with a result. `tt_error_text()` says
+what it means. A wrong handle is never dangerous: the function returns `TT_ERROR_HANDLE` and does
+nothing. So a program can make a whole window without looking at each result: if one part could
+not be made, everything that is put into it fails as well. Look at the results at least while you
+develop.
+
+**Texts** are UTF-8 and end with a 0, as usual in C. The library copies every text and every
+picture that you give it. You can free or change yours at once.
+
+**The program goes round in a loop.** `tt_wait()` draws what has changed, and waits until
+something happens. Nothing is seen before it is called. It returns
+
+- 1 when there is an event,
+- 0 when the time is over: `timeout_ms` is in thousandths of a second. -1 waits for ever, 0 does
+  not wait at all,
+- a negative number if something is wrong. Then stop: the display server may be gone.
+
+While your program calculates, its window stands still. For work that takes longer, see
+[chapter 12](#12-waiting-threads-and-other-event-loops).
+
+What happened stands in a `tt_event`. `event.type` says which of the other fields mean something:
+
+| `event.type` | What happened | Fields |
+|---|---|---|
+| `TT_EVENT_PRESS` | a button or an entry of a menu was pressed | `item` |
+| `TT_EVENT_CHANGE` | the user changed a value or a text. Read it with `tt_value()` or `tt_text()` | `item` |
+| `TT_EVENT_ACTIVATE` | Enter in a field, or Enter or two clicks on a row | `item` |
+| `TT_EVENT_CLOSE` | the user wants to close a window. It stays until you call `tt_close()` | `window` |
+| `TT_EVENT_KEY` | a key that nothing in the window uses | `window`, `key`, `modifiers` |
+| `TT_EVENT_ANSWER` | the user answered a question | `item`, `value`, `window` |
+| `TT_EVENT_SORT` | the heading of a table was pressed | `item` |
+| `TT_EVENT_SIZE` | the place for a picture has another size | `item` |
+| `TT_EVENT_WAKE` | `tt_wake()` was called | |
+| `TT_EVENT_DESCRIPTOR` | a file that you watch has data | `fd` |
+
+`event.age` says how many milliseconds ago the user did it, or -1 if that is not known; see
+[chapter 13](#13-programs-that-move-something). `event.item` always is the handle that you got
+when you made the item. What your program does itself, for instance with `tt_set_value()`, is
+not reported.
+
+**Only one thread** may call the library, the one that called `tt_init()`. The only exception
+is `tt_wake()`.
+
+## 4. Windows and dialogs
+
+```c
+int tt_set_application(const char *id);
+int tt_window(const char *title, int colours);
+int tt_dialog(int window, const char *title);
+int tt_show(int window);
+int tt_close(int window);
+```
+
+Every program should call `tt_set_application()` once, before its first `tt_show()`. The name is
+one of your choice, such as `"garden-planner"`: letters, digits, `-`, `_` and `.`. The desktop
+looks for the file `garden-planner.desktop` to find the name and the icon of the program.
+
+For `colours` take `TT_COLOURS_2`. Only a window that shows pictures in colour, or has a part in
+a colour of its own, needs `TT_COLOURS_FULL`; everything else looks the same in both.
+`TT_COLOURS_16` and `TT_COLOURS_256` are not built yet.
+
+A new window cannot be seen. Fill it first, then call `tt_show()`. You can add and change things
+later, too. `tt_close()` closes a window and forgets all that was in it. `tt_quit()` closes all.
+
+A dialog belongs to a window and stays in front of it. As long as it is open, the user cannot
+use the other window, but your program goes on in its loop. Escape and the close box both send
+`TT_EVENT_CLOSE`, with the dialog as `event.window`:
+
+```c
+int dialog = tt_dialog(window, "Settings");
+int done;
+
+tt_check(dialog, "Sound");
+done = tt_button(dialog, "Done");
+tt_show(dialog);
+while (tt_wait(&event, -1) > 0) {
+    if ((event.type == TT_EVENT_PRESS && event.item == done) ||
+        (event.type == TT_EVENT_CLOSE && event.window == dialog)) {
+        tt_close(dialog);
+        break;
+    }
+}
+```
+
+Such a second loop is the shortest way. But the first loop does not run meanwhile, so everything
+that has to go on must be done here as well. In a larger program, keep one loop for all windows.
+
+For a message or a simple question you need no dialog of your own: see
+[chapter 10](#10-asking-the-user).
+
+## 5. Where things stand
+
+You never say where something stands. Items stand **below each other**, in the order in which
+you make them. The first argument, the parent, is what the item lies in: a window, a dialog, or
+one of these:
+
+```c
+int tt_grid(int parent, int columns);
+int tt_panel(int parent, const char *title);
+int tt_scroll(int parent, const char *title);
+int tt_pages(int parent);
+int tt_page(int pages, const char *title);
+int tt_line(int parent);
+```
+
+- `tt_grid()` fills its columns row by row: with 3 columns, the fourth item begins the second
+  row. All cells have the same size. So a grid with two columns is how two things come beside each
+  other. There is no function for an empty cell: use `tt_label(grid, "")`.
+- `tt_panel()` is a frame with a title, or without one if it is `""`.
+- `tt_scroll()` is a panel that can be lower than what is in it.
+- `tt_pages()` has tabs. Its pages are made with `tt_page()`, and things are put into a page.
+- `tt_line()` separates what is above from what is below.
+
+They can lie in each other, up to 8 deep. How large everything is follows from the texts and from
+the font. Four functions change that:
+
+```c
+int tt_weight(int item, int columns, int rows);
+int tt_span(int item, int columns, int rows);
+int tt_set_size(int item, int width, int height);
+int tt_set_optional(int item, int optional);
+```
+
+- `tt_weight()` says who gets the space that is left over. Without it, all cells of a grid are
+  equal. As soon as one item in a grid has a weight, each column is only as wide as it has to be,
+  and the rest goes to those with a weight: 1 and 3 share it as one to three. The same for rows.
+- `tt_span()` lets an item cover several cells.
+- `tt_set_size()` gives a least size to lists, scrolled areas, pictures and the like. For a window
+  it is the size that it opens with.
+- `tt_set_optional()`: this item goes away while the window is too narrow for all.
+
+The sizes are **logical units**. On a usual screen that is one pixel, on a fine one it is two or
+three. A letter is 8 units wide, a line of text is 16 high.
+
+A label with a field beside it that takes the rest, and two buttons of the same size below:
+
+```c
+int form = tt_grid(window, 2);
+int buttons;
+
+tt_label(form, "Name");
+tt_weight(tt_field(form, ""), 1, 0);
+tt_label(form, "Town");
+tt_field(form, "");
+
+buttons = tt_grid(window, 2);
+tt_button(buttons, "Save");
+tt_button(buttons, "Cancel");
+```
+
+## 6. Parts to press and choose
+
+```c
+int tt_button(int parent, const char *text);
+int tt_check(int parent, const char *text);
+int tt_options(int parent, int columns);
+int tt_dropdown(int parent);
+int tt_slider(int parent);
+int tt_progress(int parent);
+
+int tt_set_enabled(int item, int enabled);
+int tt_set_value(int item, int value);
+int tt_value(int item, int *value);
+int tt_set_range(int item, int least, int most, int step);
+```
+
+A button sends `TT_EVENT_PRESS`. All others have a value, which is a whole number, and send
+`TT_EVENT_CHANGE` when the user has changed it:
+
+| Part | Its value |
+|---|---|
+| `tt_check()`, a box that can be ticked | 1 or 0 |
+| `tt_options()`, several options that can all be seen, in so many columns | the number of the chosen one, from 0, or -1 for none |
+| `tt_dropdown()`, the same, but only the chosen one is seen | the same |
+| `tt_slider()`, a handle to move | from 0 to 100, or what `tt_set_range()` says |
+| `tt_progress()`, how much is done; the user cannot change it | the same; or -1 each time when some more is done, and the end is not known |
+| `tt_pages()` | the number of the open page, from 0 |
+| `tt_number()`, see chapter 7 | the number |
+| `tt_list()` and `tt_table()`, see chapter 8 | the number of the chosen row, or -1 |
+
+Options and drop-down lists are empty at first. `tt_add()` adds an entry:
+
+```c
+int size = tt_dropdown(window);
+int chosen;
+
+tt_add(size, "Small");
+tt_add(size, "Large");
+tt_set_value(size, 0);
+
+while (tt_wait(&event, -1) > 0) {
+    if (event.type == TT_EVENT_CLOSE)
+        break;
+    if (event.type == TT_EVENT_CHANGE && event.item == size && tt_value(size, &chosen) == 0)
+        printf("Number %d is chosen now\n", chosen);
+}
+```
+
+If your program does not agree with a change, it sets the old value again. Several changes in a
+short time can come as one event, so always read the value and never count events.
+
+`tt_set_enabled(item, 0)` takes a part out of use: it is drawn with dots, and the user cannot
+press it.
+
+## 7. Text
+
+```c
+int tt_label(int parent, const char *text);
+int tt_display(int parent, const char *text);
+int tt_field(int parent, const char *text);
+int tt_password(int parent);
+int tt_number(int parent, int places);
+int tt_area(int parent, const char *text);
+
+int tt_set_text(int item, const char *text);
+int tt_text(int item, char *buffer, int size);
+int tt_set_read_only(int item, int read_only);
+int tt_set_valid(int item, int valid);
+int tt_set_hint(int item, const char *hint);
+```
+
+| Part | |
+|---|---|
+| `tt_label()` | text to read. If it is too long for one line, it takes several |
+| `tt_display()` | one line in large letters, at the right, as on a pocket calculator |
+| `tt_field()` | one line that the user writes |
+| `tt_password()` | the same, with dots instead of letters |
+| `tt_number()` | a number, with buttons for one step down and up |
+| `tt_area()` | many lines that the user writes |
+
+Selecting, copying, undoing (Ctrl+Z) and letters with accents work by themselves. `tt_set_text()`
+changes the text of all these except a number; of buttons, too, and of a window it changes the
+title.
+
+`tt_text()` copies the text into your memory and returns how many bytes it has, without the 0 at
+its end. If your memory is too small, you get as much as fits. To get all of it, ask first:
+
+```c
+int length = tt_text(field, NULL, 0);
+char *text = length < 0 ? NULL : malloc((size_t)length + 1);
+
+if (text != NULL && tt_text(field, text, length + 1) >= 0)
+    puts(text);
+free(text);
+```
+
+A field sends `TT_EVENT_CHANGE` with each change, and `TT_EVENT_ACTIVATE` when the user presses
+Enter. While the text is not acceptable, call `tt_set_valid(field, 0)`: that shows a sign in the
+field and does nothing else. `tt_set_hint()` is shown while a field is empty.
+
+**A number** has digits after the comma, but its value is a whole number of the last digit. With
+one place, 19.5 is the value 195:
+
+```c
+int width = tt_number(window, 1);
+
+tt_set_range(width, 0, 2500, 5); /* 0.0 to 250.0, in steps of 0.5 */
+tt_set_value(width, 195);        /* 19.5 */
+```
+
+What the user types counts when it is finished, with Enter or by going elsewhere. Your program
+never gets a value outside of the range.
+
+## 8. Lists, tables and logs
+
+```c
+int tt_list(int parent);
+int tt_table(int parent, int columns);
+int tt_log(int parent, int lines);
+
+int tt_add(int item, const char *text);
+int tt_remove(int item, int entry);
+int tt_clear(int item);
+int tt_count(int item);
+int tt_set_cell(int item, int entry, int column, const char *text);
+int tt_cell(int item, int entry, int column, char *buffer, int size);
+int tt_set_tag(int item, int entry, int tag);
+int tt_tag(int item, int entry, int *tag);
+int tt_set_entry_enabled(int item, int entry, int enabled);
+int tt_set_entry_heading(int item, int entry, int heading);
+```
+
+Rows have the numbers 0, 1, 2 and so on. `tt_add()` puts a row at the end and returns its number.
+`tt_remove()` takes one away, and all rows after it get a number that is one less. To find your
+own data again, give a row a number of yours with `tt_set_tag()`: it stays with the row. These
+functions also work with options and drop-down lists.
+
+In a table, `tt_add()` sets the text of the first column, and `tt_set_cell()` that of the others:
+
+```c
+int table = tt_table(window, 2);
+int row;
+
+tt_set_column(table, 0, "Town", TT_COLUMN_SORT_TEXT);
+tt_set_column(table, 1, "Metres", TT_COLUMN_RIGHT | TT_COLUMN_SORT_NUMBER);
+row = tt_add(table, "Vilnius");
+tt_set_cell(table, row, 1, "112");
+row = tt_add(table, "Klaipėda");
+tt_set_cell(table, row, 1, "21");
+tt_set_size(table, 300, 200);
+tt_weight(table, 0, 1);
+```
+
+A click or the arrow keys choose a row: `TT_EVENT_CHANGE`, and `tt_value()` says which. Enter or
+two clicks send `TT_EVENT_ACTIVATE`: that is the moment to open something. After `tt_clear()` or
+when the chosen row was removed, the value is -1.
+
+```c
+int tt_set_column(int table, int column, const char *heading, int flags);
+int tt_sort(int table, int column, int descending);
+int tt_sorted(int table, int *descending);
+int tt_set_order(int item, const int *entries, int count);
+int tt_set_multiple(int item, int multiple);
+int tt_set_selected(int item, int entry, int selected);
+int tt_selected(int item, int entry);
+int tt_set_careful(int item, int careful);
+```
+
+**Sorting.** With `TT_COLUMN_SORT_TEXT` or `TT_COLUMN_SORT_NUMBER`, the user can press the
+heading of a column, and the table does the rest. Only the places change: **a row keeps its
+number.** So the number can be the place in an array of yours. With `TT_COLUMN_SORT_OWN`, your
+program gets `TT_EVENT_SORT`, asks `tt_sorted()` for the column, and gives the new order with
+`tt_set_order()`.
+
+**Several rows** can be chosen after `tt_set_multiple(list, 1)`. Go through all rows and ask
+`tt_selected()` for each.
+
+**If choosing already does something**, for instance starts a song, call `tt_set_careful(list, 1)`.
+Then the arrow keys only look around, and nothing is chosen until Enter, Space or a click.
+
+**A log** is for lines that only the program writes. `tt_add()` puts one at the end, and when there
+are more than `lines`, the oldest goes.
+
+## 9. Menus, keys and help
+
+```c
+int tt_menu(int window, const char *title);
+int tt_menu_item(int menu, const char *text);
+int tt_context_menu(int item);
+int tt_set_key(int item, int key, int modifiers);
+int tt_set_focus(int item);
+int tt_set_help(int item, const char *text);
+```
+
+```c
+int file = tt_menu(window, "File");
+int save = tt_menu_item(file, "Save");
+int quit;
+
+tt_line(file);
+quit = tt_menu_item(file, "Quit");
+tt_set_key(save, 's', TT_CTRL);
+tt_set_key(quit, 'q', TT_CTRL);
+```
+
+An entry of a menu sends `TT_EVENT_PRESS` like a button. `tt_check()` in a menu is an entry that
+can be ticked. `tt_context_menu()` makes the menu for the right button, for one item or for a
+whole window; fill it in the same way. If the user opens it on a row of a list, that row is
+chosen first.
+
+`tt_set_key()` is for buttons, checkboxes and entries of menus. The key is a letter, such as `'s'`,
+or one of these:
+
+`TT_KEY_ENTER`, `TT_KEY_ESCAPE`, `TT_KEY_TAB`, `TT_KEY_BACKSPACE`, `TT_KEY_DELETE`,
+`TT_KEY_INSERT`, `TT_KEY_LEFT`, `TT_KEY_RIGHT`, `TT_KEY_UP`, `TT_KEY_DOWN`, `TT_KEY_HOME`,
+`TT_KEY_END`, `TT_KEY_PAGE_UP`, `TT_KEY_PAGE_DOWN`, `TT_KEY_MENU`, and `TT_KEY_F1`; `TT_KEY_F1 +
+1` is F2, up to F12.
+
+`modifiers` is 0, or `TT_CTRL`, `TT_ALT` and `TT_SHIFT` added together. An item can have up to 4
+keys. While the user writes in a field, plain letters go into the field and not to buttons.
+
+A key that nothing uses comes as `TT_EVENT_KEY`. A letter has its Unicode number there.
+
+The user goes from one part to the next with Tab. `tt_set_focus()` puts the keyboard somewhere, for
+instance into the first field. `tt_set_help()` explains a part in a line at the bottom of the
+window, which is seen while the user is at that part.
+
+## 10. Asking the user
+
+```c
+int tt_about(int window, const char *product, const char *version, const char *notice);
+int tt_ask(int window, const char *title, const char *text, const char *first,
+           const char *second, const char *third);
+int tt_ask_line(int window, const char *title, const char *text);
+int tt_ask_file(int window, int what, const char *title, const char *start, const char *filters);
+int tt_answer(int question, char *buffer, int size);
+int tt_add_place(const char *folder);
+```
+
+`tt_about()` shows a box with the name of your program, and you hear nothing more of it. The
+others ask something. They **return at once** with the handle of the question. The answer comes
+later, as `TT_EVENT_ANSWER`, where `event.item` is that handle:
+
+```c
+int question = tt_ask(window, "Delete", "Delete this picture for ever?", "Delete", "Keep", NULL);
+
+while (tt_wait(&event, -1) > 0) {
+    if (event.type == TT_EVENT_ANSWER && event.item == question) {
+        if (event.value == 1)
+            puts("deleted");
+        break;
+    }
+}
+```
+
+- `tt_ask()` has one to three buttons; give `NULL` for those that you do not need. The value is
+  1, 2 or 3, or 0 if the user closed the question. The last button has the keyboard at first, so
+  put there what does no harm.
+- `tt_ask_line()` asks for one line of text. The value is 1, or 0 if the user did not want to.
+- `tt_ask_file()` asks for `TT_FILE_OPEN`, `TT_FILE_SAVE` or `TT_FILE_FOLDER`. `start` is a
+  folder that ends with `/`, or a whole path, or `NULL`. `filters` is `NULL` for all files, or
+  has a line for each kind.
+
+After an answer of 1, `tt_answer()` gives the line or the path, in the same way as `tt_text()`.
+Do it **before the next `tt_wait()`**, because then the question is gone.
+
+```c
+char path[4096];
+int question = tt_ask_file(window, TT_FILE_OPEN, "Open a text", NULL,
+                           "Texts (*.txt *.md)\nAll files (*)");
+
+while (tt_wait(&event, -1) > 0) {
+    if (event.type == TT_EVENT_ANSWER && event.item == question) {
+        if (event.value == 1) {
+            int length = tt_answer(question, path, sizeof path);
+            if (length >= 0 && length < (int)sizeof path) /* not cut */
+                printf("open %s\n", path);
+        }
+        break;
+    }
+}
+```
+
+The user has already been asked whether a file that exists may be replaced. `tt_add_place()` adds a
+folder of yours to the places at the left of the file window.
+
+## 11. Pictures, colours, fonts and icons
+
+```c
+int tt_picture(int parent);
+int tt_picture_size(int item, int *width, int *height);
+int tt_set_picture(int item, int format, int width, int height, int stride, const void *pixels);
+int tt_set_colours(int item, int background, int text);
+int tt_set_font(int item, const char *name, int size);
+int tt_set_icon(int width, int height, int stride, const void *bits);
+```
+
+**Pictures.** `tt_picture()` makes an empty place; give it a size with `tt_set_size()` or
+`tt_weight()`. The library neither scales nor converts. So wait for `TT_EVENT_SIZE`, ask
+`tt_picture_size()` how many real pixels there are, and draw exactly so many:
+
+```c
+int place = tt_picture(window);
+int width, height;
+
+tt_set_size(place, 200, 100);
+tt_show(window);
+while (tt_wait(&event, -1) > 0 && event.type != TT_EVENT_CLOSE) {
+    if (event.type == TT_EVENT_SIZE && event.item == place &&
+        tt_picture_size(place, &width, &height) == 0) {
+        int stride = (width + 7) / 8;
+        unsigned char *bits = calloc((size_t)stride, (size_t)height);
+        if (bits == NULL)
+            break;
+        for (int y = 0; y < height; y += 4) /* lines */
+            memset(bits + y * stride, 0xFF, (size_t)stride);
+        tt_set_picture(place, TT_PICTURE_BITS, width, height, stride, bits);
+        free(bits);
+    }
+}
+```
+
+`TT_PICTURE_BITS` has one bit for each pixel, 1 is ink, and the highest bit of a byte is at the
+left. `TT_PICTURE_PHOTO` is the same for photographs, where 1 is always the darker colour.
+`TT_PICTURE_RGB` has a `uint32_t` for each pixel, `0xRRGGBB`, and needs a window with
+`TT_COLOURS_FULL`. `stride` is the number of bytes from one row to the next.
+
+**Colours.** Everything has two, ink and paper. They are black on white, unless **the user** has
+chosen others for all programs. Your program cannot change that. But in a window with
+`TT_COLOURS_FULL`, a single part can have its own pair, such as a warning in white on red:
+
+```c
+int full = tt_window("Furnace", TT_COLOURS_FULL);
+int warning = tt_label(full, "Too hot");
+
+tt_set_colours(warning, 0xC00000, 0xFFFFFF);
+```
+
+`TT_COLOUR_OF_USER` for both takes them away again. Never let a colour alone say something: not
+everybody can see it.
+
+**Fonts** can be changed on buttons only. `""` is the bundled font, in size 16 or 32. Another name,
+such as `"sans"` or `"Liberation Sans:bold"`, is a font of the system, in size 8 to 200.
+
+**The icon.** On X, `tt_set_icon()` gives one to the windows of your program: a picture like
+`TT_PICTURE_BITS`, 32 x 32 is a good size. **Under Wayland a program cannot do that.** There the
+desktop takes the icon from a file `ID.desktop`, with the ID that you gave to
+`tt_set_application()`. It is in `~/.local/share/applications` or `/usr/share/applications`. So a
+program for both needs that file, too:
+
+    [Desktop Entry]
+    Type=Application
+    Name=Garden planner
+    Exec=garden-planner
+    Icon=garden-planner
+    StartupWMClass=garden-planner
+
+The icon itself is `~/.local/share/icons/hicolor/48x48/apps/garden-planner.png`, and others beside
+it for more sizes.
+
+## 12. Waiting, threads and other event loops
+
+```c
+int tt_wake(void);
+int tt_watch(int fd);
+int tt_unwatch(int fd);
+int tt_descriptors(int *descriptors, int most);
+```
+
+**Something at certain times.** There are no timers. Give `tt_wait()` a limit, and look at the
+clock yourself. Do not count how often it returns 0: events come in between.
+
+```c
+time_t shown = 0;
+char text[40];
+int result;
+
+while ((result = tt_wait(&event, 200)) >= 0) {
+    time_t now = time(NULL);
+    if (result == 1 && event.type == TT_EVENT_CLOSE)
+        break;
+    if (now != shown) {
+        strftime(text, sizeof text, "%H:%M:%S", localtime(&now));
+        tt_set_text(label, text);
+        shown = now;
+    }
+}
+```
+
+**Long work** belongs into a thread of its own. It must not call the library. When it has
+something to show, it puts that into memory that both share, as always with threads, and calls
+`tt_wake()`. The main thread gets `TT_EVENT_WAKE`, reads it and changes the window. Several calls
+can arrive as one event. `tt_wake()` can also be called in a signal handler. End your threads
+before `tt_quit()`.
+
+**A pipe, a socket or a serial port:** after `tt_watch(fd)`, `TT_EVENT_DESCRIPTOR` comes when
+there is something to read. Read it then, otherwise the event comes again at once. Call
+`tt_unwatch()` before you close the file.
+
+**A program that has an event loop already**, such as that of GLib, Qt or asyncio, waits itself:
+`tt_descriptors()` says on what. [event-loops.md](event-loops.md) has the rules, and
+[`examples/countdown.py`](../examples/countdown.py) is a program of this kind.
+
+## 13. Programs that move something
+
+```c
+int tt_set_stop(int item, int stop);
+```
+
+If your program moves a machine, read this chapter twice.
+
+**Old commands.** A program can be stuck for some seconds, or the computer was busy. All the keys
+and clicks of that time arrive afterwards, at once. The user has given up long ago and may have
+a hand in the machine. So look at `event.age`:
+
+- **A command that starts something:** throw it away if it is old, or if its age is -1, not
+  known.
+- **A stop, or the end of a movement:** never throw it away, however old it is.
+
+```c
+enum { TOO_OLD = 500 }; /* milliseconds */
+
+if (event.type == TT_EVENT_PRESS && event.item == stop)
+    stop_machine();
+else if (event.type == TT_EVENT_PRESS && event.item == start &&
+         event.age >= 0 && event.age <= TOO_OLD)
+    start_machine();
+```
+
+**`tt_set_stop()`** makes a button black where all others are white, so that it is found at once.
+That is all it does. **It is not an emergency stop.** An emergency stop is a switch on the
+machine that cuts the power, and works without any software: your program, this library, the
+display server or the computer can fail at every moment. Do not call a button "emergency stop".
+
+A button does nothing while a dialog is in front of it, or on a page that is not open, and
+neither does its key. So a stop button belongs outside of all pages, and a program that moves a
+machine should not open dialogs meanwhile. With the pointer, a button sends its event when it is
+let go, and with a key when the key goes down. There is no event for the other end: a movement
+that lasts as long as a finger is on a button cannot be made with this library.
+
+## 14. Other languages
+
+Only `int`, texts and pointers to numbers cross the border to the library. So every language that
+can call C can use it, without a layer in between.
+
+- **C++:** include `twotone.h` as it is. [`shopping.cpp`](../examples/shopping.cpp)
+- **Python:** with `ctypes`, which every Python has. [`twotone.py`](../examples/twotone.py) is all
+  that is needed: copy it beside your program. [`shopping.py`](../examples/shopping.py)
+- **Rust:** declare the functions that you use in an `extern "C"` block.
+  [`shopping.rs`](../examples/shopping.rs)
+
+The first window in Python, with that `twotone.py`:
+
+```python
+import twotone as tt
+from twotone import call
+
+call("tt_init", tt.API_1)
+window = call("tt_window", "Hello", tt.COLOURS_2)
+call("tt_label", window, "This is a window.")
+button = call("tt_button", window, "Close")
+call("tt_show", window)
+while (event := tt.wait()) is not None:
+    if event.type == tt.CLOSE or (event.type == tt.PRESS and event.item == button):
+        break
+call("tt_quit")
+```
+
+`call()` takes the name of any function in this manual, and raises an exception when its result is
+negative. Where a function wants a pointer to a number, use `value_of()` as an example. The numbers
+of the constants that `twotone.py` does not have are in `twotone.h`.
+
+A `tt_event` is 16 numbers of 32 bits, in this order: `type`, `window`, `item`, `key`,
+`modifiers`, `x`, `y`, `fd`, `age`, `value`, and six that are 0.
+
+## 15. Errors
+
+| | Number | |
+|---|---|---|
+| `TT_ERROR_NOT_STARTED` | -1 | `tt_init()` was not called, or failed |
+| `TT_ERROR_VERSION` | -2 | the library does not know the version that `tt_init()` was given |
+| `TT_ERROR_NO_SERVER` | -3 | no X or Wayland server could be reached |
+| `TT_ERROR_SERVER_LOST` | -4 | the server is gone. Save what the user did, then `tt_quit()` |
+| `TT_ERROR_MEMORY` | -5 | there is no memory left |
+| `TT_ERROR_HANDLE` | -6 | a wrong or old handle, or the wrong kind of item for this function |
+| `TT_ERROR_VALUE` | -7 | a number or a text is not acceptable |
+| `TT_ERROR_NOT_SUPPORTED` | -8 | not built yet, or left out of this build |
+| `TT_ERROR_SYSTEM` | -9 | the operating system refused something |
+| `TT_ERROR_STARTED` | -10 | `tt_init()` was called twice |
+| `TT_ERROR_FULL` | -11 | too many of something |
+| `TT_ERROR_COLOURS` | -12 | colours in a window with two, or on a display that has too few |
+
+After an error nothing has changed, and the program can go on. Only `TT_ERROR_SERVER_LOST` is
+final. After `tt_quit()`, a program may call `tt_init()` again.
+
+## 16. Limits
+
+| | At most |
+|---|---|
+| Windows, with dialogs, questions and an open menu | 64 |
+| Depth of items in each other | 8 |
+| Columns of a grid, options or a table | 64 |
+| Rows of a list or a table | 1,000,000 |
+| Text of a button, a label, an entry or a field | 10,000 bytes |
+| Title of a window, line of help, text of a question | 1,000 bytes |
+| Text of an area or a log | 1,000,000 bytes |
+| Fonts of the system in use at the same time | 64 |
+| Width of a menu | 80 letters, or the screen. What is longer ends with dots |
+
+**Not there yet:** menus that scroll when they are higher than the screen; a menu for Cut, Copy and
+Paste in text; asking for the place of the cursor, or setting a selection; text areas without
+line breaks; other fonts than the bundled one except on buttons.
+
+## 17. Trying a program
+
+These variables in the environment help while you work on a program:
+
+| | |
+|---|---|
+| `TT_BACKEND=x` or `TT_BACKEND=wayland` | takes this one, and no other. Without it, Wayland comes first where there is one |
+| `TT_SCALE=1`, `2` or `3` | how many pixels a logical unit has |
+| `TT_COLOURS="amber on black"` | other colours. Try your program in white on black at least once |
+
+Before you give your program to others: use it once with the keyboard alone, once in the
+smallest size of its window, and once with `TT_SCALE=2`.
