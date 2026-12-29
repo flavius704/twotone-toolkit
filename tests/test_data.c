@@ -3,6 +3,7 @@
 #include "field.h"
 #include "image.h"
 #include "menu.h"
+#include "places.h"
 #include "redraw.h"
 #include "rows.h"
 #include "user.h"
@@ -136,6 +137,46 @@ static int is_before(const char *language, const char *a, const char *b)
     return result < 0;
 }
 
+static const char *in_table(const void *texts, int number)
+{
+    return ((const char *const *)texts)[number];
+}
+
+/* The prepared keys say the same as the comparison, for each pair, also of broken texts. */
+static void check_keys(const char *language)
+{
+    static const char *const parts[] = {"a", "B", "\xC4\x8C", "\xC5\xA1", "y", "i", " ", "-", "7",
+                                        "10", "\xFF", "\xE4\xBA\x9C", "\xD0\x96", "_", ""};
+    enum { TEXTS = 300, PARTS = sizeof parts / sizeof *parts };
+    static char texts[TEXTS][80];
+    const char *table[TEXTS];
+    tti_keys keys;
+    unsigned number = 7;
+    int wrong = 0;
+
+    for (int i = 0; i < TEXTS; i++) {
+        char *end = texts[i];
+        for (int length = i % 13; length > 0; length--) {
+            number = number * 1103515245u + 12345u;
+            end = tti_append(end, parts[(number >> 16) % PARTS]);
+        }
+        table[i] = texts[i];
+    }
+    setenv("LC_ALL", language, 1);
+    tti_compare_stop();
+    tti_keys_make(&keys, TEXTS, in_table, table);
+    CHECK(strcmp(language, "C") != 0 || keys.bytes == NULL);
+    for (int a = 0; a < TEXTS; a++)
+        for (int b = 0; b < TEXTS; b++) {
+            int with = tti_keys_compare(&keys, a, table[a], b, table[b]);
+            int without = tti_compare_texts(table[a], table[b]);
+            wrong += (with < 0) != (without < 0) || (with > 0) != (without > 0);
+        }
+    CHECK(wrong == 0);
+    printf("%s: %s keys, %d wrong\n", language, keys.bytes == NULL ? "no" : "with", wrong);
+    tti_keys_free(&keys);
+}
+
 static void check_languages(void)
 {
     const char *before = getenv("LC_ALL");
@@ -162,6 +203,9 @@ static void check_languages(void)
     } else {
         printf("Lithuanian is not installed: not tested.\n");
     }
+    check_keys("C");
+    check_keys("en_US.UTF-8");
+    check_keys("lt_LT.UTF-8");
 #ifdef TWOTONE_HAS_STRCOLL_L
     /* All capitals come first there, and still it is an order of its own. Not everybody has
      * these; then ours is as good. */

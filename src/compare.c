@@ -130,12 +130,89 @@ int tti_compare_texts(const char *a, const char *b)
     return result != 0 ? result : compare_letters(a, b);
 }
 
+/* What stands before a key, so that broken texts come last. */
+static const char VALID = 1, BROKEN = 2;
+
+/* Adds a key at *used, and makes more room when there is not enough. 0, or -1. */
+static int add_key(tti_keys *keys, size_t *used, size_t *size, const char *text)
+{
+    int is_right = is_valid(text);
+
+    for (;;) {
+        size_t left = *size - *used;
+        size_t length = 0; /* of the key, without the byte before it and the zero after it */
+        char *bytes;
+        if (is_right)
+            length = strxfrm_l(left > 1 ? keys->bytes + *used + 1 : NULL, text,
+                               left > 1 ? left - 1 : 0, language);
+        if (length > SIZE_MAX / 4 || *size > SIZE_MAX / 4)
+            return -1;
+        if (length + 2 <= left) {
+            keys->bytes[*used] = is_right ? VALID : BROKEN;
+            keys->bytes[*used + 1 + length] = '\0';
+            *used += length + 2;
+            return 0;
+        }
+        bytes = realloc(keys->bytes, 2 * *size + length + 2);
+        if (bytes == NULL)
+            return -1;
+        keys->bytes = bytes;
+        *size = 2 * *size + length + 2;
+    }
+}
+
+void tti_keys_make(tti_keys *keys, int count, const char *(*text_of)(const void *all, int number),
+                   const void *all)
+{
+    size_t used = 0;
+    size_t size = (size_t)count * 32;
+
+    *keys = (tti_keys){NULL, NULL};
+    if (!is_language_read)
+        read_language();
+    if (language == (locale_t)0 || count < 2)
+        return;
+    keys->starts = malloc((size_t)count * sizeof *keys->starts);
+    keys->bytes = malloc(size);
+    for (int i = 0; i < count; i++) {
+        size_t start = used;
+        if (keys->starts == NULL || keys->bytes == NULL ||
+            add_key(keys, &used, &size, text_of(all, i)) != 0) {
+            tti_keys_free(keys);
+            return;
+        }
+        keys->starts[i] = start;
+    }
+}
+
 #else
 
 void tti_compare_stop(void) {}
+void tti_keys_make(tti_keys *keys, int count, const char *(*text_of)(const void *all, int number),
+                   const void *all)
+{
+    (void)count, (void)text_of, (void)all;
+    *keys = (tti_keys){NULL, NULL};
+}
 int tti_compare_texts(const char *a, const char *b) { return compare_letters(a, b); }
 
 #endif
+
+void tti_keys_free(tti_keys *keys)
+{
+    free(keys->bytes);
+    free(keys->starts);
+    *keys = (tti_keys){NULL, NULL};
+}
+
+int tti_keys_compare(const tti_keys *keys, int a, const char *text_a, int b, const char *text_b)
+{
+    int result = 0;
+
+    if (keys->bytes != NULL)
+        result = strcmp(keys->bytes + keys->starts[a], keys->bytes + keys->starts[b]);
+    return result != 0 ? result : tti_compare_texts(text_a, text_b);
+}
 
 /* ---- Numbers ---- */
 

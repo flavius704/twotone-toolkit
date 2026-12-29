@@ -272,26 +272,37 @@ void tti_entries_sort(tti_entries *entries, int column, int descending)
         forget_order(entries);
 }
 
-static int compare(const tti_entries *entries, int a, int b)
+static int sorts_by_number(const tti_entries *entries)
+{
+    return entries->headings[entries->sorted].flags & TT_COLUMN_SORT_NUMBER;
+}
+
+/* For tti_keys_make(). */
+static const char *text_to_sort(const void *entries, int entry)
+{
+    return tti_entries_text(entries, entry, ((const tti_entries *)entries)->sorted);
+}
+
+static int compare(const tti_entries *entries, const tti_keys *keys, int a, int b)
 {
     const char *first = tti_entries_text(entries, a, entries->sorted);
     const char *second = tti_entries_text(entries, b, entries->sorted);
-    int by_number = entries->headings[entries->sorted].flags & TT_COLUMN_SORT_NUMBER;
-    int result = by_number ? tti_compare_numbers(first, second) : tti_compare_texts(first, second);
+    int result = sorts_by_number(entries) ? tti_compare_numbers(first, second)
+                                          : tti_keys_compare(keys, a, first, b, second);
 
     return entries->descending ? -result : result;
 }
 
 /* Merges two sorted parts that lie beside each other. Of equal ones, the first stays first. */
-static void merge(const tti_entries *entries, const int *from, int *to, int start, int middle,
-                  int end)
+static void merge(const tti_entries *entries, const tti_keys *keys, const int *from, int *to,
+                  int start, int middle, int end)
 {
     int left = start;
     int right = middle;
 
     for (int i = start; i < end; i++) {
         int is_left = left < middle &&
-                      (right >= end || compare(entries, from[left], from[right]) <= 0);
+                      (right >= end || compare(entries, keys, from[left], from[right]) <= 0);
         to[i] = is_left ? from[left++] : from[right++];
     }
 }
@@ -301,6 +312,7 @@ static void merge(const tti_entries *entries, const int *from, int *to, int star
 void tti_entries_settle(tti_entries *entries)
 {
     int count = entries->count;
+    tti_keys keys = {NULL, NULL};
     int *from;
     int *to;
 
@@ -313,16 +325,19 @@ void tti_entries_settle(tti_entries *entries)
     to = entries->places;
     for (int i = 0; i < count; i++)
         from[i] = i;
+    if (!sorts_by_number(entries))
+        tti_keys_make(&keys, count, text_to_sort, entries);
     for (int part = 1; part < count; part *= 2) {
         int *other = from;
         for (int start = 0; start < count; start += 2 * part) {
             int middle = start + part < count ? start + part : count;
             int end = start + 2 * part < count ? start + 2 * part : count;
-            merge(entries, from, to, start, middle, end);
+            merge(entries, &keys, from, to, start, middle, end);
         }
         from = to;
         to = other;
     }
+    tti_keys_free(&keys);
     entries->order = from;
     entries->places = to;
     for (int i = 0; i < count; i++)

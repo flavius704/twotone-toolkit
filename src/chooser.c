@@ -329,13 +329,24 @@ static int is_wanted(const tti_chooser *chooser, const entry *entry)
 
 /* qsort() has no place for this. */
 static const tti_chooser *sorting;
+static tti_keys sorting_keys;
 static int sorting_by, sorting_down;
+
+static const char *name_in_row(const void *chooser, int row)
+{
+    const tti_chooser *of = chooser;
+
+    return of->names + of->entries[of->rows[row]].name;
+}
 
 static int compare_rows(const void *a, const void *b)
 {
-    const entry *first = &sorting->entries[sorting->rows[*(const int *)a]];
-    const entry *second = &sorting->entries[sorting->rows[*(const int *)b]];
-    int by_name = tti_compare_texts(sorting->names + first->name, sorting->names + second->name);
+    int row_a = *(const int *)a;
+    int row_b = *(const int *)b;
+    const entry *first = &sorting->entries[sorting->rows[row_a]];
+    const entry *second = &sorting->entries[sorting->rows[row_b]];
+    int by_name = tti_keys_compare(&sorting_keys, row_a, name_in_row(sorting, row_a), row_b,
+                                   name_in_row(sorting, row_b));
     int result = by_name;
 
     if (first->is_folder != second->is_folder) /* folders are always above */
@@ -360,7 +371,9 @@ static void sort_table(tti_chooser *chooser)
         order[i] = i;
     sorting = chooser;
     sorting_by = tt_sorted(chooser->table, &sorting_down);
+    tti_keys_make(&sorting_keys, chooser->row_count, name_in_row, chooser);
     qsort(order, (size_t)chooser->row_count, sizeof *order, compare_rows);
+    tti_keys_free(&sorting_keys);
     tt_set_order(chooser->table, order, chooser->row_count);
     free(order);
 }
