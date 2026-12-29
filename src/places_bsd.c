@@ -15,7 +15,7 @@ typedef struct statfs mounted;
 
 char *tti_mounts_text(void);
 
-/* As /proc/self/mounts would write it. */
+/* As /proc/mounts would write it. */
 static size_t write_path(char *to, const char *path)
 {
     size_t length = 0;

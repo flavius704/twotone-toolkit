@@ -26,7 +26,7 @@ char *tti_read_file(const char *path);
  * be on a network that does not answer. */
 char *tti_places(const char *home, const char *file, const char *mounts);
 
-/* What is mounted now, in the form of /proc/self/mounts, or NULL. It only asks the system
+/* What is mounted now, in the form of /proc/mounts, or NULL. It only asks the system
  * for its list, and touches none of them: that could take minutes. */
 char *tti_mounts_text(void);
 /* Those that are a place for files. */

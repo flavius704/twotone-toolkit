@@ -424,5 +424,6 @@ int tti_is_near(const char *path, const char *from, const char *distant)
 /* tti_mounts_text() is in places_bsd.c: with what BSD needs for it, POSIX would be hidden
  * here. */
 #else
-char *tti_mounts_text(void) { return tti_read_file("/proc/self/mounts"); }
+/* On Linux the same as /proc/self/mounts, which the Hurd does not have. */
+char *tti_mounts_text(void) { return tti_read_file("/proc/mounts"); }
 #endif
