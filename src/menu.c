@@ -1,5 +1,6 @@
 /* Menus with their submenus, and the open list of a drop-down list. One of them can be open. */
 #include "menu.h"
+#include "edit_menu.h"
 #include "input.h"
 #include "item.h"
 #include "layout.h"
@@ -378,6 +379,8 @@ static void choose(const level *at, int row, int modifiers)
     tti_menu_close();
     if (is_list(title))
         tti_input_user_value(title, row);
+    else if (tti_items[row].edits)
+        tti_edit_menu_chosen(row);
     else if (tti_items[row].ticks)
         tti_input_user_value(row, !tti_items[row].value);
     else

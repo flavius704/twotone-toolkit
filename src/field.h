@@ -77,6 +77,10 @@ void tti_field_finish(int item);
 void tti_field_give_up(int item);
 /* The pointer. clicks is 1, 2 or 3. */
 void tti_field_press(int item, int x, int y, int clicks);
+/* The right button: what is selected there stays selected. */
+void tti_field_point(int item, int x, int y);
+/* Where the cursor is now. It need not be seen. */
+tti_rect tti_field_cursor(int item);
 void tti_field_drag(int item, int x, int y);
 void tti_field_release(int item);
 /* The middle button: puts in what was selected last. */

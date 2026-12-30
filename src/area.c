@@ -373,6 +373,25 @@ static int64_t place_in_row(tti_field *field, const tti_row *row, int64_t x)
     return place;
 }
 
+static int limited_to(int64_t length, int most)
+{
+    return length < -most ? -most : length > most ? most : (int)length;
+}
+
+tti_rect tti_area_cursor(int index)
+{
+    tti_item *item = &tti_items[index];
+    tti_field *field = item->field;
+    tti_rect body = tti_layout_body(item);
+    tti_row row = cursor_row(item);
+    int64_t x = tti_row_x(&field->breaks, &field->editor, &row, field->editor.cursor);
+    int64_t y = first_row_y(item) + row.number * row_height(item);
+
+    /* One that is far away is only far. */
+    return (tti_rect){body.x + padding_of(item) + limited_to(x - field->across, INT16_MAX),
+                      body.y + limited_to(y, INT16_MAX), 1, row_height(item)};
+}
+
 int64_t tti_area_place_at(int index, int x, int y)
 {
     const tti_item *item = &tti_items[index];

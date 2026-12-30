@@ -1,4 +1,5 @@
 #include "input.h"
+#include "edit_menu.h"
 #include "area.h"
 #include "clipboard.h"
 #include "event.h"
@@ -974,14 +975,28 @@ static void item_pressed(int item, int x, int y)
 
 /* ---- Context menus ---- */
 
-/* The context menu of this item, or of what it lies in; or -1. */
-static int context_of(int window, int item)
+/* The context menu that the program gave to this item, or -1. */
+static int own_context_of(int item)
 {
-    for (; item >= 0; item = tti_items[item].parent)
-        for (int i = tti_items[tti_windows[window].item].first; i >= 0; i = tti_items[i].next)
-            if (tti_items[i].kind == TTI_CONTEXT && tti_items[i].belongs_to == item &&
-                tti_items[i].first >= 0)
-                return i;
+    int root = tti_windows[tti_items[item].window].item;
+
+    for (int i = tti_items[root].first; i >= 0; i = tti_items[i].next)
+        if (tti_items[i].kind == TTI_CONTEXT && !tti_items[i].edits &&
+            tti_items[i].belongs_to == item && tti_items[i].first >= 0)
+            return i;
+    return -1;
+}
+
+/* That of the item, or of what it lies in; or -1. A field has one by itself. */
+static int context_of(int item)
+{
+    for (; item >= 0; item = tti_items[item].parent) {
+        int menu = own_context_of(item);
+        if (menu < 0 && tti_field_is(item) && !tti_items[item].disabled)
+            menu = tti_edit_menu(item);
+        if (menu >= 0)
+            return menu;
+    }
     return -1;
 }
 
@@ -990,15 +1005,17 @@ static int context_of(int window, int item)
 static int open_context(int window, int x, int y)
 {
     int item = item_at(window, x, y);
-    int context = context_of(window, item >= 0 ? item : tti_windows[window].item);
+    int context = context_of(item >= 0 ? item : tti_windows[window].item);
 
     if (context < 0)
         return 0;
     tti_input_let_go();
-    if (item >= 0 && can_focus(item) && !tti_field_is(item)) {
-        set_focus(window, item, 0);
+    if (item >= 0 && can_focus(item)) {
+        set_focus(window, item, tti_field_is(item));
         if (tti_rows_are(item))
             tti_rows_point(item, x, y);
+        else if (tti_field_is(item))
+            tti_field_point(item, x, y);
     }
     tti_menu_open_at(context, (tti_rect){x, y, 1, 1}, 1);
     return 1;
@@ -1009,7 +1026,7 @@ static int open_context_with_key(int window)
 {
     const tti_window *w = &tti_windows[window];
     int item = w->focus >= 0 && !is_left_out(w->focus) ? w->focus : w->item;
-    int context = context_of(window, item);
+    int context = context_of(item);
     int row = -1;
     tti_rect place;
 
@@ -1022,6 +1039,8 @@ static int open_context_with_key(int window)
         row = tti_rows_point_with_key(item);
     if (row >= 0)
         place = tti_rect_common(tti_rows_rect(&tti_items[item], row), place);
+    else if (tti_field_is(item))
+        place = tti_rect_common(tti_field_cursor(item), place);
     else if (item == w->item)
         place.height = 1;
     tti_menu_open_at(context, place, 0);
@@ -1306,7 +1325,7 @@ static int item_for_key(int window, int key, int modifiers)
     int found = -1;
 
     for (int i = tti_item_after_open(tti_windows[window].item); i >= 0; i = tti_item_after_open(i))
-        if ((found < 0 || tti_items[i].stop) && has_key(&tti_items[i], key, modifiers) &&
+        if ((found < 0 || tti_items[i].stop) && !tti_items[i].edits && has_key(&tti_items[i], key, modifiers) &&
             !is_disabled(i) && is_present(owner_of(i))) {
             found = i;
             if (tti_items[i].stop)

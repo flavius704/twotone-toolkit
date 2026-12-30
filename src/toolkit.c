@@ -308,7 +308,8 @@ int tt_context_menu(int handle)
         return TT_ERROR_HANDLE;
     root = tti_windows[tti_items[item].window].item;
     for (int i = tti_items[root].first; i >= 0; i = tti_items[i].next)
-        if (tti_items[i].kind == TTI_CONTEXT && tti_items[i].belongs_to == item)
+        if (tti_items[i].kind == TTI_CONTEXT && !tti_items[i].edits &&
+            tti_items[i].belongs_to == item)
             return TT_ERROR_VALUE;
     context = tti_add(TTI_CONTEXT, root, "");
     if (context >= 0)

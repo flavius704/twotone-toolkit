@@ -36,6 +36,7 @@ void tti_area_draw(tti_picture *picture, const tti_item *item, int state);
 
 /* Places in the text: at this point, some rows from the cursor away, and where the row of
  * the cursor begins and ends. */
+tti_rect tti_area_cursor(int item); /* where it is in the window */
 int64_t tti_area_place_at(int item, int x, int y);
 int64_t tti_area_rows_away(int item, int rows);
 int64_t tti_area_row_start(int item);

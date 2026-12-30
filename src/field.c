@@ -669,6 +669,29 @@ void tti_field_press(int index, int x, int y, int clicks)
     tti_input_changed(index);
 }
 
+void tti_field_point(int index, int x, int y)
+{
+    const tti_editor *editor = &tti_items[index].field->editor;
+    int64_t place = place_at(index, x, y);
+
+    if (place < tti_editor_from(editor) || place > tti_editor_to(editor) ||
+        editor->cursor == editor->mark)
+        move(index, place, 0);
+}
+
+tti_rect tti_field_cursor(int index)
+{
+    const tti_item *item = &tti_items[index];
+    tti_rect rect = item->rect;
+    int cut;
+
+    if (has_lines(item))
+        return tti_area_cursor(index);
+    rect.x = start_of(item, &cut) + width_until(item->field, item->field->editor.cursor);
+    rect.width = 1;
+    return rect;
+}
+
 void tti_field_drag(int index, int x, int y)
 {
     int64_t place = place_at(index, x, y);

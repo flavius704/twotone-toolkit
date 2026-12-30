@@ -460,6 +460,118 @@ static void check_alt_and_mouse(void)
     }
 }
 
+/* The entry with this text in the open menu, or -1. */
+static int entry_of(const char *text)
+{
+    int menu = tti_menu_window() < 0 ? -1 : tti_windows[tti_menu_window()].item;
+
+    for (int i = menu < 0 ? -1 : tti_items[menu].first; i >= 0; i = tti_items[i].next)
+        if (strcmp(tti_items[i].text, text) == 0)
+            return i;
+    return -1;
+}
+
+static int can_choose(const char *text)
+{
+    return entry_of(text) >= 0 && !tti_items[entry_of(text)].disabled;
+}
+
+static void choose(const char *text)
+{
+    int entry = entry_of(text);
+
+    CHECK(can_choose(text));
+    if (entry < 0)
+        return;
+    settle();
+    tti_pointer(tti_menu_window(), TTI_PRESS, tti_items[entry].rect.x + 5,
+                tti_items[entry].rect.y + 5, 0);
+    tti_pointer(tti_menu_window(), TTI_RELEASE, tti_items[entry].rect.x + 5,
+                tti_items[entry].rect.y + 5, 0);
+    CHECK(tti_menu_window() < 0);
+}
+
+/* The menu that every field has by itself. */
+static void check_own_menu(void)
+{
+    int field = tt_field(window, "");
+    int area = tt_area(window, "");
+    int password = tt_password(window);
+    int button = tt_button(window, "Button");
+    int log = tt_log(window, 10);
+    int place = place_of(window);
+    const tti_editor *editor;
+    tti_rect rect;
+
+    CHECK(tt_set_text(field, "one two") == 0 && tt_set_text(area, "a\nb\nc") == 0);
+    CHECK(tt_set_text(password, "secret") == 0 && tt_add(log, "a line") == 0);
+    settle();
+    rect = tti_items[tti_item_find(field)].rect;
+    editor = &tti_items[tti_item_find(field)].field->editor;
+    /* Behind the text: the cursor goes there, and nothing is selected. */
+    tti_right(place, rect.x + rect.width - 5, rect.y + 5, 0);
+    CHECK(!can_choose("Undo") && !can_choose("Cut") && !can_choose("Copy"));
+    CHECK(!can_choose("Delete") && can_choose("Paste") && editor->cursor == 7);
+    choose("Select All");
+    CHECK(editor->mark == 0 && editor->cursor == 7);
+    /* On the selected text: it stays selected. */
+    tti_right(place, rect.x + 20, rect.y + 5, 0);
+    CHECK(can_choose("Cut") && can_choose("Copy") && editor->cursor - editor->mark == 7);
+    choose("Delete");
+    CHECK(editor->text.length == 0);
+    while (tt_wait(&event, 0) > 0 && event.type != TT_EVENT_CHANGE)
+        ;
+    CHECK(event.type == TT_EVENT_CHANGE && event.item == field); /* the program hears of it */
+    tti_right(place, rect.x + 20, rect.y + 5, 0);
+    CHECK(!can_choose("Select All"));
+    choose("Undo");
+    CHECK(tti_pieces_equal(&editor->text, "one two", 7));
+    /* The entries have no keys of their own: this is one of the button now. */
+    CHECK(tt_set_focus(button) == 0 && tt_set_key(button, 'z', TT_CTRL) == 0);
+    settle();
+    key(window, 'z', TT_CTRL);
+    CHECK(pressed() == button);
+
+    /* With the keyboard: below the cursor. */
+    CHECK(tt_set_focus(area) == 0);
+    key(window, TT_KEY_HOME, TT_CTRL);
+    key(window, TT_KEY_DOWN, 0);
+    key(window, TT_KEY_MENU, 0);
+    CHECK(can_choose("Select All") && tti_menu_selected() == entry_of("Paste"));
+    rect = tti_items[tti_item_find(area)].rect;
+    CHECK(tti_windows[tti_menu_window()].placed_y < rect.y + 3 * TTI_AREA_LINE);
+    tti_menu_close();
+    /* A password shows nothing to others, and a log cannot be changed. */
+    rect = tti_items[tti_item_find(password)].rect;
+    CHECK(tt_set_focus(password) == 0);
+    key(window, 'a', TT_CTRL);
+    tti_right(place, rect.x + 10, rect.y + 5, 0);
+    CHECK(!can_choose("Copy") && !can_choose("Cut") && can_choose("Delete"));
+    rect = tti_items[tti_item_find(log)].rect;
+    tti_right(place, rect.x + 10, rect.y + 10, 0);
+    CHECK(!can_choose("Paste") && !can_choose("Undo") && can_choose("Select All"));
+    tti_menu_close();
+
+    /* The innermost menu wins: the window's is for the button only, that of a field for it. */
+    CHECK(tt_menu_item(tt_context_menu(window), "About") > 0);
+    rect = tti_items[tti_item_find(field)].rect;
+    tti_right(place, rect.x + 5, rect.y + 5, 0);
+    CHECK(can_choose("Select All") && entry_of("About") < 0);
+    tti_right(place, tti_items[tti_item_find(button)].rect.x + 5,
+              tti_items[tti_item_find(button)].rect.y + 5, 0);
+    CHECK(can_choose("About"));
+    CHECK(tt_menu_item(tt_context_menu(field), "Clear") > 0);
+    tti_right(place, rect.x + 5, rect.y + 5, 0);
+    CHECK(can_choose("Clear") && entry_of("Select All") < 0);
+    tti_menu_close();
+    /* A field that is disabled has none. */
+    CHECK(tt_set_enabled(area, 0) == 0);
+    rect = tti_items[tti_item_find(area)].rect;
+    tti_right(place, rect.x + 5, rect.y + 5, 0);
+    CHECK(can_choose("About"));
+    tti_menu_close();
+}
+
 /* An input method can send a whole sentence. It is one change, and one undo. */
 static void check_sentence(void)
 {
@@ -759,7 +871,8 @@ int main(void)
                                            check_cursor_at_end, check_eye,
                                            check_late_answer, check_bar,
                                            check_number, check_area, check_repeats,
-                                           check_repeats_in_menu, check_alt_and_mouse};
+                                           check_repeats_in_menu, check_alt_and_mouse,
+                                           check_own_menu};
 
     setenv("TT_SCALE", "1", 1);
     check_reading();

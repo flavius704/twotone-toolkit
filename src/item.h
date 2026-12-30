@@ -79,6 +79,7 @@ typedef struct {
     int has_colours;  /* tt_set_colours(), and these: */
     tti_pair colours; /* of the text and of what is behind it */
     int belongs_to; /* of a context menu: the item that the user points at */
+    int edits;      /* it is of the menu that fields have by themselves; see edit_menu.c */
     int optional;   /* it goes away when the window is too narrow */
     char *help;     /* for the line at the bottom of the window, or NULL */
     struct {

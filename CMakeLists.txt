@@ -56,6 +56,7 @@ set(sources
     src/folder.c
     src/places.c
     src/layout.c
+    src/edit_menu.c
     src/menu.c
     src/toolkit.c
     src/toolkit_data.c
