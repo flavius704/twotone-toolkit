@@ -8,7 +8,7 @@ from desktop import at_rest, Program, resize, Screen, User, wait_shown, wait_unt
 user = User()
 program = Program(sys.argv[1])
 wait_shown("Colours")
-user.do("move 5 5")
+user.do("move 1270 790") # beside the window: over its frame, IceWM would show a hint
 LARGE, SMALL = 90, 200
 
 
@@ -110,7 +110,7 @@ for size in ((900, 700), (720, 520)):
     wait_until(fits, f"the picture for {size}")
 
 # A film: at no moment is its place empty.
-user.do("move 5 5")
+user.do("move 1270 790") # beside the window: over its frame, IceWM would show a hint
 at_rest()
 large = box(coloured()[LARGE])
 user.do("key f")
