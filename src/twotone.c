@@ -7,6 +7,7 @@
 #include "event.h"
 #include "icon.h"
 #include "item.h"
+#include "one_copy.h"
 #include "system_font.h"
 #include "window.h"
 
@@ -69,6 +70,7 @@ void tt_quit(void)
         if (tti_windows[i].kind != 0)
             tti_window_close(i);
     tti_ask_stop();
+    tti_one_copy_stop();
     tti_items_forget_all();
     tti_clipboard_stop();
     tti_system_fonts_forget();

@@ -14,7 +14,8 @@
 enum { TTI_WINDOWS_MOST = 64 };
 
 /* Kinds of windows. */
-enum { TTI_NORMAL = 1, TTI_DIALOG = 2, TTI_MENU = 3 };
+/* A tool is a dialog that does not stop its owner. */
+enum { TTI_NORMAL = 1, TTI_DIALOG = 2, TTI_MENU = 3, TTI_TOOL = 4 };
 
 typedef struct {
     int kind;
@@ -63,6 +64,15 @@ typedef struct {
     /* Milliseconds after which receive() has to be called although nothing came, or -1.
      * NULL: never needed. */
     int (*patience)(void);
+
+    /* Which display this is, so that two starts of a program can find out if it is the same. */
+    const char *(*display_name)(void);
+    /* What the desktop gave this start of the program as a proof that the user wanted it. It
+     * is for one use, so it is gone afterwards. "" if there is nothing. */
+    void (*start_token)(char *buffer, size_t size);
+    /* Brings a window to the front. token: from start_token() of another start; NULL if the
+     * program wants it by itself. The desktop may refuse. */
+    void (*present)(int window, const char *token);
 
     /* The user drags our own title bar, or an edge (TTI_LEFT + TTI_TOP...). */
     void (*drag)(int window, int edges);

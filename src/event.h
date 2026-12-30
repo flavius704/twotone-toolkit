@@ -21,7 +21,7 @@ void tti_event_time(uint32_t server_time);
 int tti_event_age(uint32_t now, uint32_t server_time);
 /* Forgets the events of a window that is closed. */
 void tti_events_forget(int window_handle);
-/* This one, of this item, is not true any more. */
+/* This one, of this item, is not true any more. Type 0: all of them. */
 void tti_event_forget(int type, int item_handle);
 
 /* Our clock. */

@@ -51,6 +51,9 @@ enum {
                               * window: the one that the question belongs to */
     TT_EVENT_LOADED = 11,    /* item: a text area that tt_read_text() has filled, value: 0,
                               * or an error; then the area is empty */
+    TT_EVENT_TAB_CLOSE = 13, /* item: a page. The user wants to close it, see tt_set_tabs() */
+    TT_EVENT_TAB_NEW = 14,   /* item: pages. The user wants a new one */
+    TT_EVENT_HANDED = 15,    /* item: for tt_handed(). value: how many files there are */
     TT_EVENT_CURSOR = 12     /* item: a text area. Something that tt_text_state() tells has
                               * changed: the cursor, the selection, what is possible now,
                               * whether it is saved. Once for everything that happened, also
@@ -147,6 +150,9 @@ TT_PUBLIC int tt_set_icon(int width, int height, int stride, const void *bits);
 /* A new window is not visible until tt_show(). The title is UTF-8. */
 TT_PUBLIC int tt_window(const char *title, int colours);
 TT_PUBLIC int tt_show(int window);
+/* Brings a window that is open to the front, as far as the desktop allows it: it may refuse, so
+ * that nobody is disturbed while typing in another program. */
+TT_PUBLIC int tt_present(int window);
 /* Closes the window and forgets all its items and waiting events. The dialogs that
  * belong to it are closed, too. */
 TT_PUBLIC int tt_close(int window);
@@ -156,6 +162,9 @@ TT_PUBLIC int tt_close(int window);
  * tt_show() and tt_close() work as in any window. The Escape key and the close
  * box send TT_EVENT_CLOSE. The other window has to be shown first. */
 TT_PUBLIC int tt_dialog(int window, const char *title);
+/* The same, but the user can go on using the other window meanwhile: for searching, a palette
+ * and so on. A dialog of the other window stops both of them. */
+TT_PUBLIC int tt_tool_window(int window, const char *title);
 
 /* Items stand below each other in a window. In a grid they fill it row by row;
  * all its cells have the same size. Items can lie in each other, 8 deep. Nothing
@@ -181,6 +190,20 @@ TT_PUBLIC int tt_scroll(int parent, const char *title);
  * tt_pages() returned. tt_value() says which one is open; 0 is the first. */
 TT_PUBLIC int tt_pages(int parent);
 TT_PUBLIC int tt_page(int pages, const char *title);
+/* The page with this number, as tt_value() counts them. */
+TT_PUBLIC int tt_page_at(int pages, int number);
+/* Removes a page and everything on it. The handles of all that are not valid any more. If it
+ * was the open one, the next one opens, or else the one before. There is no event. */
+TT_PUBLIC int tt_remove_page(int page);
+/* Tabs for documents, which come and go while the program runs. TT_TABS_CLOSE: each one has a
+ * cross. A click there, or with the middle button on the tab, only sends TT_EVENT_TAB_CLOSE,
+ * and the program decides. TT_TABS_NEW: a + behind the last one, for TT_EVENT_TAB_NEW.
+ * TT_TABS_HIDE_ONE: with a single page there is no row. With any of them long titles are
+ * shortened, and arrows appear when there are too many tabs. If such pages are all that a window
+ * holds, they fill it, and so does a text area, list, table, log or picture that is all that a
+ * page holds. 0: ordinary tabs again. */
+enum { TT_TABS_CLOSE = 1, TT_TABS_NEW = 2, TT_TABS_HIDE_ONE = 4 };
+TT_PUBLIC int tt_set_tabs(int pages, int flags);
 /* A box with a text beside it, that can be ticked: value 1 or 0. */
 TT_PUBLIC int tt_check(int parent, const char *text);
 /* Several options, of which the user can choose one. They stand in 1 to 64 columns.
@@ -262,7 +285,7 @@ TT_PUBLIC int tt_clear(int item);
 /* Takes one entry away. Those after it get a number that is one less. If it was the chosen
  * one, none is, but the keyboard stays at that place. */
 TT_PUBLIC int tt_remove(int item, int entry);
-TT_PUBLIC int tt_count(int item);
+TT_PUBLIC int tt_count(int item); /* also how many pages there are */
 /* An entry that is not enabled can be seen, but not chosen by the user. */
 TT_PUBLIC int tt_set_entry_enabled(int item, int entry, int enabled);
 /* Lists only: this entry is a title for those below it. The user cannot choose it. */
@@ -552,6 +575,23 @@ TT_PUBLIC int tt_ask_file(int window, int what, const char *title, const char *s
 TT_PUBLIC int tt_answer(int question, char *buffer, int size);
 /* Another folder in the list of places, after those of the user. Until tt_quit(). */
 TT_PUBLIC int tt_add_place(const char *folder);
+
+/* For a program of which one copy is enough, for each user and each display. Call this after
+ * tt_init(), with a name for the program (letters, digits, '-', '_', '.'; at most 64) and the
+ * files that it was started with; there may be none.
+ *
+ * 1: another copy has them now. Call tt_quit() and end. 0: go on, and open them yourself. From
+ * then on, this copy gets TT_EVENT_HANDED when the program is started again. It is also 0 if
+ * the other copy does not answer within a second. Then there are two.
+ *
+ * With wait, a 1 only comes when the other copy has called tt_handed_done(), or has ended. */
+TT_PUBLIC int tt_hand_over(const char *program, const char *const *files, int count, int wait);
+/* After TT_EVENT_HANDED: copies the path of a file, 0 is the first, and returns how many bytes
+ * it has, without the 0 at its end. They are whole paths, that begin with '/'. If size is not
+ * greater than that, the buffer is empty. tt_present() then brings your window to the front. */
+TT_PUBLIC int tt_handed(int item, int number, char *buffer, int size);
+/* These files are not needed any more: whoever waits can go on. Always call this. */
+TT_PUBLIC int tt_handed_done(int item);
 
 /* Draws what changed, then waits for an event.
  * Returns 1 with an event, 0 when the time is over, or an error.

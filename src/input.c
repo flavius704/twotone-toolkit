@@ -9,6 +9,7 @@
 #include "look.h"
 #include "menu.h"
 #include "paint.h"
+#include "tabs.h"
 #include "rows.h"
 #include "twotone.h"
 
@@ -25,7 +26,7 @@ static struct {
     int from;  /* where the handle was taken. Of a scroll bar: how far from its upper end */
     int is_below; /* it is the bar at the bottom of a text area */
     int value; /* of a slider, at that moment */
-    int entry; /* of options */
+    int entry; /* of options; of tabs: the page */
 } held = {-1, 0, TTI_NOWHERE, 0, 0, 0, 0};
 
 /* The button that a key holds down. It has been pressed already. */
@@ -50,6 +51,11 @@ static int dialog_of(int window)
 {
     int last = -1;
 
+    /* What stops a window stops its tools, too: they may change what the user is asked about. */
+    if (tti_windows[window].kind == TTI_TOOL)
+        last = dialog_of(tti_windows[window].owner);
+    if (last >= 0)
+        return last;
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
         if (tti_windows[i].kind == TTI_DIALOG && tti_windows[i].open &&
             tti_windows[i].owner == window &&
@@ -130,9 +136,18 @@ void tti_input_covered(int window)
         tti_menu_close();
     tti_input_let_go();
     let_key_go();
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        if (tti_windows[i].kind == TTI_TOOL && tti_windows[i].owner == window)
+            tti_input_covered(i);
 }
 
 int tti_input_scroll_part(int item) { return item == held.item ? held.part : TTI_NOWHERE; }
+
+int tti_input_tab_part(int pages, int *page)
+{
+    *page = held.entry;
+    return pages == held.item && held.over ? held.part : TTI_NO_TAB;
+}
 
 int tti_input_state(int item)
 {
@@ -293,7 +308,8 @@ static tti_rect focus_rect(int item)
 
     if (tti_items[item].kind == TTI_OPTIONS && tti_items[item].entries->count > 0)
         return tti_layout_option(&tti_items[item], tti_items[item].cursor);
-    return open >= 0 ? tti_layout_tab(open) : tti_items[item].rect;
+    return open >= 0 ? tti_rect_common(tti_tab_rect(open), tti_tabs_room(item))
+                     : tti_items[item].rect;
 }
 
 void tti_input_scroll_to(int item, int64_t offset)
@@ -414,9 +430,29 @@ static void user_event(const tt_event *event)
     tti_event_add(event);
 }
 
+static int is_in(int item, int outer)
+{
+    while (item >= 0 && item != outer)
+        item = tti_items[item].parent;
+    return item == outer;
+}
+
+/* Whoever changes to another document wants to go on writing there. */
+void tti_input_enter_page(int pages)
+{
+    int page = tti_item_page(pages, tti_items[pages].value);
+
+    for (int i = page; i >= 0 && is_in(i, page); i = tti_item_after_open(i))
+        if (can_focus(i)) {
+            set_focus(tti_items[pages].window, i, 0);
+            return;
+        }
+}
+
 void tti_input_open_page(int pages, int number)
 {
     tti_window *w = &tti_windows[tti_items[pages].window];
+    int was_inside = w->focus >= 0 && w->focus != pages && is_in(w->focus, pages);
 
     if (tti_items[pages].value == number)
         return;
@@ -430,6 +466,8 @@ void tti_input_open_page(int pages, int number)
         tti_menu_close();
     if (w->focus >= 0 && !is_open(w->focus))
         set_focus(tti_items[pages].window, pages, w->focus_shown);
+    if (tti_items[pages].tabs != 0 && was_inside)
+        tti_input_enter_page(pages);
     tti_window_arrange(tti_items[pages].window);
 }
 
@@ -440,6 +478,25 @@ static void user_opens_page(int pages, int number)
         return;
     tti_input_open_page(pages, number);
     tti_input_tell_change(pages);
+}
+
+void tti_input_remove(int item)
+{
+    tti_window *w = &tti_windows[tti_items[item].window];
+
+    tti_menu_close();
+    tti_input_let_go();
+    if (key_held.item >= 0 && is_in(key_held.item, item))
+        let_key_go();
+    if (w->focus >= 0 && is_in(w->focus, item))
+        set_focus(tti_items[item].window, -1, 0);
+    w->hovered = -1;
+    for (int i = 0; i < tti_item_count; i++)
+        if (tti_items[i].kind != 0 && is_in(i, item)) {
+            tti_event_forget(0, tti_item_handle(i));
+            w->coloured -= tti_items[i].kind == TTI_PICTURE;
+            w->coloured -= tti_items[i].has_colours;
+        }
 }
 
 void tti_input_disabled(int item)
@@ -707,18 +764,52 @@ void tti_input_draw_bar(tti_picture *picture, int item)
                              held.is_below ? pressed : TTI_NOWHERE);
 }
 
-static void press_tab(int pages, int x, int y)
+static int number_of(int page)
 {
     int number = 0;
 
-    for (int i = tti_items[pages].first; i >= 0; i = tti_items[i].next) {
-        if (!tti_items[i].disabled && tti_rect_contains(tti_layout_tab(i), x, y)) {
-            set_focus(tti_items[pages].window, pages, 0);
-            user_opens_page(pages, number);
-            return;
-        }
+    for (int i = tti_items[tti_items[page].parent].first; i != page; i = tti_items[i].next)
         number++;
+    return number;
+}
+
+static void tell(int type, int item)
+{
+    tt_event event = event_in(tti_items[item].window, type);
+
+    event.item = tti_item_handle(item);
+    user_event(&event);
+}
+
+/* A tab opens at once. The cross and the + count when they are let go. */
+static void press_tab(int pages, int x, int y)
+{
+    int page;
+    int part = tti_tabs_at(pages, x, y, &page);
+
+    if (part == TTI_TABS_LEFT || part == TTI_TABS_RIGHT)
+        tti_tabs_step(pages, part == TTI_TABS_LEFT);
+    if (part == TTI_NO_TAB || (part == TTI_TAB && tti_items[page].disabled))
+        return;
+    if (part == TTI_TAB) {
+        set_focus(tti_items[pages].window, pages, 0);
+        user_opens_page(pages, number_of(page));
+        if (tti_items[pages].tabs != 0)
+            tti_input_enter_page(pages);
+        return;
     }
+    held.item = pages;
+    held.part = part;
+    held.entry = page;
+    held.over = 1;
+    tti_input_changed(pages);
+}
+
+static int is_over_part(int pages, int x, int y)
+{
+    int page;
+
+    return tti_tabs_at(pages, x, y, &page) == held.part && page == held.entry;
 }
 
 /* With the bar that is held. */
@@ -965,7 +1056,12 @@ static void item_pressed(int item, int x, int y)
     /* The program may have disabled this one option since the press. */
     if (it->kind == TTI_OPTIONS && usable_option(item, held.entry, 1) != held.entry)
         return;
-    if (it->kind == TTI_BUTTON)
+    if (it->kind == TTI_PAGES) {
+        if (is_over_part(item, x, y) && held.part == TTI_TAB_CROSS)
+            tell(TT_EVENT_TAB_CLOSE, held.entry);
+        else if (is_over_part(item, x, y) && held.part == TTI_TAB_NEW)
+            tell(TT_EVENT_TAB_NEW, item);
+    } else if (it->kind == TTI_BUTTON)
         tti_input_press(item, x, y, 0);
     else if (it->kind == TTI_CHECK)
         tti_input_user_value(item, !it->value);
@@ -1082,7 +1178,8 @@ static void item_pointer(int window, int what, int x, int y, uint32_t time)
     if (item < 0 || tti_items[item].window != window)
         return;
     if (what == TTI_MOVE) {
-        int over = is_over(item, x, y);
+        int over = is_over(item, x, y) &&
+                   (tti_items[item].kind != TTI_PAGES || is_over_part(item, x, y));
         if (tti_items[item].kind == TTI_SLIDER) {
             drag_slider(item, x);
             return;
@@ -1172,6 +1269,15 @@ void tti_middle(int window, int x, int y, uint32_t time)
     if (tti_menu_window() >= 0 || dialog_of(window) >= 0 || !to_units(window, &x, &y))
         return;
     item = item_at(window, x, y);
+    if (item >= 0 && tti_items[item].kind == TTI_PAGES) {
+        int page;
+        tti_event_time(time);
+        if (tti_tabs_at(item, x, y, &page) != TTI_NO_TAB && page >= 0 &&
+            (tti_items[item].tabs & TT_TABS_CLOSE))
+            tell(TT_EVENT_TAB_CLOSE, page);
+        tti_event_time(0);
+        return;
+    }
     if (item < 0 || !tti_field_is(item) || !can_focus(item))
         return;
     tti_event_time(time);
@@ -1235,6 +1341,9 @@ void tti_wheel(int window, int x, int y, int down, uint32_t time)
     /* If the inner area is at its end, the one around it goes on. */
     for (item = item_at(window, x, y); item >= 0; item = tti_items[item].parent) {
         int64_t before = tti_items[item].offset;
+        int page;
+        if (tti_items[item].kind == TTI_PAGES && tti_tabs_at(item, x, y, &page) != TTI_NO_TAB)
+            tti_tabs_move(item, down);
         if (tti_items[item].kind != TTI_SCROLL && tti_items[item].kind != TTI_AREA &&
             tti_items[item].kind != TTI_LOG && !tti_rows_are(item))
             continue;
@@ -1435,6 +1544,12 @@ static int holder_key(int window, int key, int modifiers)
             set_focus(window, w->focus, 1); /* draws the frame, even if no row has changed */
         return 1;
     }
+    if (key == TT_KEY_TAB && (modifiers & ~TT_SHIFT) == TT_CTRL) {
+        item = around(window, w->focus, TTI_PAGES);
+        if (item >= 0)
+            open_page_beside(item, modifiers & TT_SHIFT);
+        return item >= 0;
+    }
     if (key == TT_KEY_PAGE_UP || key == TT_KEY_PAGE_DOWN) {
         item = around(window, w->focus, modifiers == TT_CTRL ? TTI_PAGES : TTI_SCROLL);
         if (item < 0 || (modifiers & ~TT_CTRL) != 0)
@@ -1505,7 +1620,8 @@ static int enter_belongs_to_focus(int window, int key, int modifiers)
 {
     const tti_window *w = &tti_windows[window];
 
-    return key == TT_KEY_ENTER && modifiers == 0 && w->kind == TTI_DIALOG && w->focus >= 0 &&
+    return key == TT_KEY_ENTER && modifiers == 0 &&
+           (w->kind == TTI_DIALOG || w->kind == TTI_TOOL) && w->focus >= 0 &&
            w->focus_shown && tti_items[w->focus].kind == TTI_BUTTON && can_focus(w->focus);
 }
 
@@ -1658,7 +1774,8 @@ static void key_down(int window, int code, int key, int modifiers, const char *t
         (plain_modifiers == TT_ALT && tti_menu_open_for(window, plain_key)) ||
         tti_windows[window].ours)
         return;
-    if (key == TT_KEY_ESCAPE && modifiers == 0 && tti_windows[window].kind == TTI_DIALOG) {
+    if (key == TT_KEY_ESCAPE && modifiers == 0 &&
+        (tti_windows[window].kind == TTI_DIALOG || tti_windows[window].kind == TTI_TOOL)) {
         tti_input_close(window);
         return;
     }

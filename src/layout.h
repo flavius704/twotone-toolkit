@@ -17,7 +17,8 @@ int tti_layout_need(int window_item, int inside_width, int comfortable, int *wid
 int tti_layout_place(int window_item, tti_rect inside);
 /* What is inside the frame of a panel, a scrolled area or pages. */
 tti_rect tti_layout_inside(const tti_item *item);
-tti_rect tti_layout_tab(int page);
+/* Pages that have no frame, because they are all that the window holds. */
+int tti_layout_fills_window(const tti_item *pages);
 tti_rect tti_layout_scroll_bar(const tti_item *item);
 tti_rect tti_layout_bar_below(const tti_item *item);
 /* How thick the frame of a text area, a log, a list, a table or a picture is: it can be 0. */

@@ -17,6 +17,7 @@
 #include <locale.h>
 #include <poll.h>
 #include <setjmp.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -34,7 +35,8 @@ enum {
     WM_PROTOCOLS, WM_DELETE_WINDOW, NET_WM_PING, NET_WM_PID, NET_WM_NAME,
     UTF8_STRING, NET_WM_WINDOW_TYPE, NET_WM_WINDOW_TYPE_NORMAL, NET_WM_WINDOW_TYPE_DIALOG,
     NET_WM_WINDOW_TYPE_DROPDOWN_MENU, NET_WM_STATE, NET_WM_STATE_MODAL,
-    NET_WM_ICON, CLIPBOARD, TARGETS, TIMESTAMP, INCR, ANSWER, ATOMS
+    NET_WM_ICON, CLIPBOARD, TARGETS, TIMESTAMP, INCR, ANSWER,
+    NET_SUPPORTED, NET_ACTIVE_WINDOW, ATOMS
 };
 
 static char *atom_names[ATOMS] = {
@@ -42,7 +44,7 @@ static char *atom_names[ATOMS] = {
     "_NET_WM_NAME", "UTF8_STRING", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_NORMAL",
     "_NET_WM_WINDOW_TYPE_DIALOG", "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU", "_NET_WM_STATE",
     "_NET_WM_STATE_MODAL", "_NET_WM_ICON", "CLIPBOARD", "TARGETS", "TIMESTAMP", "INCR",
-    "TWOTONE_ANSWER",
+    "TWOTONE_ANSWER", "_NET_SUPPORTED", "_NET_ACTIVE_WINDOW",
 };
 
 static Display *display;
@@ -54,6 +56,7 @@ static Atom atoms[ATOMS];
 static x_window windows[TTI_WINDOWS_MOST];
 static unsigned char keys_down[256 / 8];
 static int focus_is_new; /* it came from another window, not from a grab */
+static int presented = -1; /* this window waits for the time to come to the front with */
 static Time last_time; /* of the last key or click: the clipboard belongs to the newest */
 static XIM input_method;
 static int input_method_tried;
@@ -294,6 +297,7 @@ static int x_connect(void)
     input_method = NULL;
     input_method_tried = 0;
     owner = asker = None;
+    presented = -1;
     other_error_handler = XSetErrorHandler(on_error);
     other_io_handler = XSetIOErrorHandler(on_io_error);
 #ifdef TWOTONE_X_EXIT_HANDLER
@@ -354,7 +358,7 @@ static void x_set_least(int window, int width, int height)
 
     if (lost || w->kind == TTI_MENU)
         return;
-    hints.flags = PMinSize | (w->kind == TTI_DIALOG ? PPosition : 0);
+    hints.flags = PMinSize | (w->kind == TTI_NORMAL ? 0 : PPosition);
     hints.min_width = width * scale;
     hints.min_height = height * scale;
     if (w->one_size) {
@@ -429,20 +433,23 @@ static void describe(int window, const tti_opening *opening)
     XChangeProperty(display, id, atoms[NET_WM_PID], XA_CARDINAL, 32, PropModeReplace,
                     (unsigned char *)&process, 1);
     set_icon(id);
-    if (opening->kind == TTI_DIALOG) {
+    if (opening->kind != TTI_NORMAL) {
         XSetTransientForHint(display, id, windows[opening->owner].id);
         set_atom(id, NET_WM_WINDOW_TYPE, NET_WM_WINDOW_TYPE_DIALOG);
-        set_atom(id, NET_WM_STATE, NET_WM_STATE_MODAL);
+        if (opening->kind == TTI_DIALOG)
+            set_atom(id, NET_WM_STATE, NET_WM_STATE_MODAL);
     } else {
         set_atom(id, NET_WM_WINDOW_TYPE, NET_WM_WINDOW_TYPE_NORMAL);
     }
 }
 
-/* A menu: below its title. A submenu: beside its row. A dialog: over the middle of its window. That is only a wish, but
- * without it old window managers put it into a corner. Both on the screen. */
+/* A menu: below its title. A submenu: beside its row. A dialog: over the middle of its window. A
+ * tool: in its upper right corner. For both that is only a wish, but without it old window
+ * managers put them into a corner of the screen. All of it on the screen. */
 static void place(int window, const tti_opening *opening, int width, int height, int *x, int *y)
 {
     const x_window *owner = &windows[opening->owner];
+    enum { TOOL_EDGE = 24 };
     int owner_x = 0;
     int owner_y = 0;
     int screen = DefaultScreen(display);
@@ -461,6 +468,9 @@ static void place(int window, const tti_opening *opening, int width, int height,
         *y = owner_y + (anchor.y + anchor.height) * scale;
         if (*y + height > DisplayHeight(display, screen))
             *y -= height + anchor.height * scale;
+    } else if (opening->kind == TTI_TOOL) { /* it should not cover what is in the middle */
+        *x = owner_x + owner->width - width - TOOL_EDGE * scale;
+        *y = owner_y + TOOL_EDGE * scale;
     } else {
         *x = owner_x + (owner->width - width) / 2;
         /* One pixel lower: if it asks for exactly the place that Sway chooses anyway, Sway
@@ -505,6 +515,8 @@ static void x_close(int window)
         XDestroyWindow(display, windows[window].id); /* a grab ends with it */
     }
     memset(&windows[window], 0, sizeof windows[window]);
+    if (presented == window)
+        presented = -1;
 }
 
 static int no_more_than(int length, int most, int least)
@@ -876,6 +888,98 @@ static Window hidden_window(void)
                          CopyFromParent, CWEventMask, &attributes);
 }
 
+/* ---- To the front ---- */
+
+/* ":0.0" and ":0" are the same display, only with another screen. */
+static const char *x_display_name(void)
+{
+    static char name[256];
+    char *colon;
+
+    snprintf(name, sizeof name, "x %s", DisplayString(display));
+    colon = strrchr(name, ':');
+    if (colon != NULL)
+        colon[1 + strcspn(colon + 1, ".")] = 0;
+    return name;
+}
+
+/* The desktop puts the time of the click into the name of the start. */
+static void x_start_token(char *buffer, size_t size)
+{
+    const char *id = getenv("DESKTOP_STARTUP_ID");
+    const char *time = id == NULL ? NULL : strstr(id, "_TIME");
+    size_t length = time == NULL ? 0 : strspn(time + 5, "0123456789");
+
+    if (length < size) {
+        if (length > 0)
+            memcpy(buffer, time + 5, length);
+        buffer[length] = 0;
+    }
+    unsetenv("DESKTOP_STARTUP_ID"); /* or the programs that we start would say that it is theirs */
+}
+
+static int has_active_window(void)
+{
+    Atom type;
+    int format;
+    unsigned long count = 0;
+    unsigned long left;
+    unsigned char *found = NULL;
+    int has = 0;
+
+    if (XGetWindowProperty(display, DefaultRootWindow(display), atoms[NET_SUPPORTED], 0, 1024,
+                           False, XA_ATOM, &type, &format, &count, &left, &found) != Success)
+        return 0;
+    if (format == 32)
+        for (unsigned long i = 0; i < count; i++)
+            has |= ((Atom *)(void *)found)[i] == atoms[NET_ACTIVE_WINDOW];
+    if (found != NULL)
+        XFree(found);
+    return has;
+}
+
+static void present_now(Time time)
+{
+    Window id = presented < 0 ? None : windows[presented].id;
+    XEvent event = {0};
+
+    presented = -1;
+    if (id == None || lost)
+        return;
+    if (!has_active_window()) { /* an old window manager: we may do it ourselves */
+        XMapRaised(display, id);
+        XSetInputFocus(display, id, RevertToParent, time);
+        return;
+    }
+    event.xclient.type = ClientMessage;
+    event.xclient.window = id;
+    event.xclient.message_type = atoms[NET_ACTIVE_WINDOW];
+    event.xclient.format = 32;
+    event.xclient.data.l[0] = 1; /* a program asks, and not a task bar */
+    event.xclient.data.l[1] = (long)time;
+    XSendEvent(display, DefaultRootWindow(display), False,
+               SubstructureNotifyMask | SubstructureRedirectMask, &event);
+}
+
+/* The window manager compares the time with that of the last key: who types somewhere else in
+ * the meantime is not disturbed. Without one, the time is now, and only the server knows it. It
+ * comes with the news about a change of our own. */
+static void x_present(int window, const char *token)
+{
+    Time time = token == NULL ? last_time : (Time)strtoul(token, NULL, 10);
+
+    if (lost)
+        return;
+    presented = window;
+    if (time != CurrentTime) {
+        present_now(time);
+        return;
+    }
+    if (owner == None)
+        owner = hidden_window();
+    XChangeProperty(display, owner, atoms[ANSWER], XA_INTEGER, 32, PropModeAppend, NULL, 0);
+}
+
 static int x_own(int which)
 {
     if (lost)
@@ -1120,7 +1224,9 @@ static int handle_clipboard(const XEvent *event)
         return 0;
     }
     if (event->type == PropertyNotify) {
-        if (asker != None && event->xproperty.window == asker)
+        if (owner != None && event->xproperty.window == owner)
+            present_now(event->xproperty.time);
+        else if (asker != None && event->xproperty.window == asker)
             handle_part(&event->xproperty);
         else
             go_on_sending(&event->xproperty);
@@ -1448,4 +1554,7 @@ const tti_carrier tti_carrier_x = {
     .own = x_own,
     .ask = x_ask,
     .drag = x_drag,
+    .display_name = x_display_name,
+    .start_token = x_start_token,
+    .present = x_present,
 };

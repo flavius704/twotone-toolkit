@@ -8,7 +8,9 @@
 #include "layout.h"
 #include "look.h"
 #include "menu.h"
+#include "one_copy.h"
 #include "paint.h"
+#include "tabs.h"
 #include "rows.h"
 #include "toolkit.h"
 #include "twotone.h"
@@ -270,22 +272,21 @@ static void draw_scroll(tti_picture *picture, const tti_item *item, int state)
         tti_paint_inner_ring(picture, tti_layout_inside(item));
 }
 
-/* The open tab comes last: it covers the line of the page and its neighbours. */
 static void draw_pages(tti_picture *picture, const tti_item *item, int state)
 {
-    int open = tti_item_page((int)(item - tti_items), item->value);
+    int index = (int)(item - tti_items);
+    int height = tti_tabs_height(index);
     tti_rect page = item->rect;
+    int held_page;
+    int held = tti_input_tab_part(index, &held_page);
 
-    page.y += TTI_TAB_HEIGHT;
-    page.height -= TTI_TAB_HEIGHT;
-    tti_paint_panel(picture, page, "");
-    for (int i = item->first; i >= 0; i = tti_items[i].next)
-        if (i != open)
-            tti_paint_tab(picture, tti_layout_tab(i), tti_items[i].text,
-                          tti_items[i].disabled ? TTI_DISABLED : 0);
-    if (open >= 0)
-        tti_paint_tab(picture, tti_layout_tab(open), tti_items[open].text,
-                      TTI_OPEN | (state & TTI_FOCUSED));
+    page.y += height;
+    page.height -= height;
+    if (!tti_layout_fills_window(item))
+        tti_paint_panel(picture, page, "");
+    else if (height > 0)
+        tti_fill(picture, (tti_rect){page.x, page.y, page.width, TTI_BORDER}, TTI_INK);
+    tti_tabs_draw(picture, index, state, held, held_page);
 }
 
 static void draw_options(tti_picture *picture, const tti_item *item, int state)
@@ -604,7 +605,7 @@ int tti_window_find(int handle)
     return window >= 0 && tti_windows[window].ours ? TT_ERROR_HANDLE : window;
 }
 
-int tt_dialog(int handle, const char *title)
+static int window_of(int kind, int handle, const char *title)
 {
     int owner = tti_window_find(handle);
 
@@ -612,8 +613,11 @@ int tt_dialog(int handle, const char *title)
         return owner;
     if (!tti_text_acceptable(title, TTI_TITLE_MOST))
         return TT_ERROR_VALUE;
-    return new_window(TTI_DIALOG, owner, tti_windows[owner].colours, title);
+    return new_window(kind, owner, tti_windows[owner].colours, title);
 }
+
+int tt_dialog(int window, const char *title) { return window_of(TTI_DIALOG, window, title); }
+int tt_tool_window(int window, const char *title) { return window_of(TTI_TOOL, window, title); }
 
 int tt_show(int handle)
 {
@@ -626,9 +630,24 @@ int tt_show(int handle)
     if (tti_windows[window].owner >= 0) {
         if (!tti_windows[tti_windows[window].owner].open)
             return TT_ERROR_VALUE;
-        tti_input_covered(tti_windows[window].owner);
+        if (tti_windows[window].kind == TTI_DIALOG)
+            tti_input_covered(tti_windows[window].owner);
     }
     return tti_window_open(window, nothing);
+}
+
+int tt_present(int handle)
+{
+    int window = tti_window_find(handle);
+
+    if (window < 0)
+        return window;
+    if (!tti_windows[window].open)
+        return TT_ERROR_VALUE;
+    /* A dialog in front of it is what the user has to see first. */
+    tti_server->present(tti_window_with_keyboard(window), tti_one_copy_token());
+    tti_one_copy_token_used();
+    return 0;
 }
 
 int tt_close(int handle)

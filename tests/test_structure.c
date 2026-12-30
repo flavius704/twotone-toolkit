@@ -1,4 +1,5 @@
 /* Labels, panels, weights, pages, scrolled areas, dialogs and the age of events. */
+#include "tabs.h"
 #include "event.h"
 #include "user.h"
 
@@ -34,6 +35,7 @@ static void check_wrong_calls(void)
 
     CHECK(tt_label(1, "a") == TT_ERROR_NOT_STARTED);
     CHECK(tt_dialog(1, "a") == TT_ERROR_NOT_STARTED);
+    CHECK(tt_tool_window(1, "a") == TT_ERROR_NOT_STARTED);
     CHECK(tt_value(1, &value) == TT_ERROR_NOT_STARTED);
     CHECK(tt_init(TT_API_1) == 0);
     window = tt_window("Wrong", 2);
@@ -208,12 +210,12 @@ static void check_pages(void)
 
     /* The user does it. */
     tti_windows_update();
-    tab = tti_layout_tab(tti_item_find(page[2]));
+    tab = tti_tab_rect(tti_item_find(page[2]));
     click(window, tab.x + 10, tab.y + 10);
     CHECK(changed() == pages && tt_value(pages, &value) == 0 && value == 2);
     click(window, tab.x + 10, tab.y + 10);
     CHECK(changed() == 0); /* it is open already */
-    tab = tti_layout_tab(tti_item_find(page[1]));
+    tab = tti_tab_rect(tti_item_find(page[1]));
     click(window, tab.x + 10, tab.y + 10);
     CHECK(changed() == 0); /* disabled */
     key(window, 'q', 0);
@@ -441,6 +443,70 @@ static void check_dialogs(void)
     CHECK(tt_set_text(dialog, "a") == TT_ERROR_HANDLE);
 }
 
+/* A window that stays in front of its owner and stops nothing. */
+static void check_tools(void)
+{
+    int window = tt_window("Owner", 2);
+    int below = tt_button(window, "Below");
+    int tool = tt_tool_window(window, "Find");
+    int inside = tt_button(tool, "Next");
+    int dialog;
+    int button;
+
+    CHECK(tt_tool_window(window, NULL) == TT_ERROR_VALUE);
+    CHECK(tt_tool_window(below, "a") == TT_ERROR_HANDLE);
+    CHECK(tt_show(tool) == TT_ERROR_VALUE); /* its owner is not there yet */
+    CHECK(tt_show(window) == 0);
+    settle();
+    /* What the user holds down stays held when it appears. */
+    point(TTI_PRESS, below);
+    CHECK(tt_show(tool) == 0 && (state(below) & TTI_PRESSED));
+    settle();
+    point(TTI_RELEASE, below);
+    CHECK(pressed() == below);
+    point(TTI_PRESS, inside);
+    point(TTI_RELEASE, inside);
+    CHECK(pressed() == inside);
+    /* Each has its own keys. */
+    key(window, 'x', 0);
+    CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_KEY && event.window == window);
+    key(tool, 'x', 0);
+    CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_KEY && event.window == tool);
+    key(window, TT_KEY_ESCAPE, 0);
+    CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_KEY && event.window == window);
+    key(tool, TT_KEY_ESCAPE, 0);
+    CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_CLOSE && event.window == tool);
+    /* A dialog of the owner stops both, and lets go what is held in either. */
+    point(TTI_PRESS, inside);
+    dialog = tt_dialog(window, "Dialog");
+    button = tt_button(dialog, "OK");
+    CHECK(tt_show(dialog) == 0 && !(state(inside) & TTI_PRESSED));
+    settle();
+    point(TTI_PRESS, inside);
+    point(TTI_RELEASE, inside);
+    point(TTI_PRESS, below);
+    point(TTI_RELEASE, below);
+    CHECK(pressed() == 0);
+    key(tool, 'x', 0);
+    CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_KEY && event.window == dialog);
+    point(TTI_PRESS, button);
+    point(TTI_RELEASE, button);
+    CHECK(pressed() == button && tt_close(dialog) == 0);
+    /* A dialog of the tool stops only the tool. */
+    dialog = tt_dialog(tool, "Dialog");
+    CHECK(tt_show(dialog) == 0);
+    settle();
+    point(TTI_PRESS, inside);
+    point(TTI_RELEASE, inside);
+    CHECK(pressed() == 0);
+    point(TTI_PRESS, below);
+    point(TTI_RELEASE, below);
+    CHECK(pressed() == below);
+    CHECK(tt_close(window) == 0);
+    CHECK(tt_set_text(tool, "a") == TT_ERROR_HANDLE);
+    CHECK(tt_set_text(dialog, "a") == TT_ERROR_HANDLE);
+}
+
 static void check_ages(void)
 {
     int window = tt_window("Ages", 2);
@@ -489,6 +555,7 @@ int main(void)
     check_sizes();
     check_first_size();
     check_dialogs();
+    check_tools();
     check_ages();
     check_many();
     tt_quit();

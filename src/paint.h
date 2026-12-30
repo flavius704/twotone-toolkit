@@ -34,8 +34,15 @@ void tti_paint_ground(tti_picture *picture, tti_rect rect);
 /* rect is all of it, with the shadow. "" is a panel without a title bar. */
 void tti_paint_panel(tti_picture *picture, tti_rect rect, const char *title);
 /* rect ends where the page starts. Paint the open tab last, after the panel of
- * the page: it covers the line. */
-void tti_paint_tab(tti_picture *picture, tti_rect rect, const char *text, int state);
+ * the page: it covers the line.
+ * right is the free room behind the text: TTI_TAB_PADDING, or more for a cross. */
+void tti_paint_tab(tti_picture *picture, tti_rect rect, const char *text, int right, int state);
+/* In the middle of a tab's right end; a + behind the last tab; and an arrow at an end of the
+ * row, which is only seen if there is more on that side. */
+void tti_paint_cross(tti_picture *picture, tti_rect rect, int is_pressed);
+void tti_paint_plus(tti_picture *picture, tti_rect rect, int is_pressed);
+void tti_paint_tabs_arrow(tti_picture *picture, tti_rect rect, int is_left, int is_pressed,
+                          int is_seen);
 
 /* A scroll bar: which part of the content is seen. */
 typedef struct {

@@ -80,6 +80,9 @@ typedef struct {
     tti_pair colours; /* of the text and of what is behind it */
     int belongs_to; /* of a context menu: the item that the user points at */
     int edits;      /* it is of the menu that fields have by themselves; see edit_menu.c */
+    int tabs;       /* of pages: tt_set_tabs(); then offset is how far the row has moved, and: */
+    int tab_shown;  /* the page that was brought into view last, a handle */
+    int tabs_width; /* the room there was at that time */
     int optional;   /* it goes away when the window is too narrow */
     char *help;     /* for the line at the bottom of the window, or NULL */
     struct {
@@ -105,6 +108,8 @@ int tti_item_is_of_menu(int kind);
 int tti_item_is_row_of_menu(int kind); /* entries, submenus and lines */
 /* Can the program put items into this kind? */
 int tti_item_holds_items(int kind);
+/* Forgets an item, everything in it, and the menus that belong to any of it. */
+void tti_item_remove(int item);
 /* A page by its number, or -1. */
 int tti_item_page(int pages, int number);
 /* Forgets every item of a window. */

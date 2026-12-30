@@ -47,6 +47,11 @@ https://gitlab.freedesktop.org/wayland/wayland-protocols
 
   > Copyright © 2018 Simon Ser
 
+- `xdg-activation-v1.xml`: lets a window come to the front.
+
+  > Copyright © 2020 Aleix Pol Gonzalez <aleixpol@kde.org>  
+  > Copyright © 2020 Carlos Garnacho <carlosg@gnome.org>
+
 - `primary-selection-unstable-v1.xml`: what the middle button puts in.
 
   > Copyright © 2015, 2016 Red Hat

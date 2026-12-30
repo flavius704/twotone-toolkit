@@ -59,7 +59,7 @@ static void draw_structure(void)
     tti_paint_panel(&picture, (tti_rect){16, 320, 768, 175}, "");
     for (int i = 0; i < 4; i++)
         tti_paint_tab(&picture, (tti_rect){tabs[i].x, 276, tabs[i].width, TTI_TAB_HEIGHT},
-                      tabs[i].text, tabs[i].state);
+                      tabs[i].text, TTI_TAB_PADDING, tabs[i].state);
     label(&picture, 32, 340, 730,
           "The page \"General\". Its tab is joined to it, the others are cut off by the line. "
           "Try them.");
@@ -91,9 +91,10 @@ static void draw_structure_details(int scale)
     start(&picture, 420, 210, scale);
     tti_paint_ground(&picture, (tti_rect){0, 0, 420, 210});
     tti_paint_panel(&picture, (tti_rect){8, 60, 260, 60}, "");
-    tti_paint_tab(&picture, (tti_rect){104, 16, 80, TTI_TAB_HEIGHT}, "Other", TTI_FOCUSED);
+    tti_paint_tab(&picture, (tti_rect){104, 16, 80, TTI_TAB_HEIGHT}, "Other",
+                  TTI_TAB_PADDING, TTI_FOCUSED);
     tti_paint_tab(&picture, (tti_rect){20, 16, 86, TTI_TAB_HEIGHT}, "Focus",
-                  TTI_OPEN | TTI_FOCUSED);
+                  TTI_TAB_PADDING, TTI_OPEN | TTI_FOCUSED);
     tti_paint_panel(&picture, (tti_rect){8, 130, 180, 70},
                     "A title that is too long for its panel");
     tti_paint_label(&picture, (tti_rect){24, 160, 150, 34}, &tti_font_normal,

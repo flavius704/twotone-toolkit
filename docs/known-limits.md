@@ -26,6 +26,8 @@ Faults and limits that we know of, as of December 2026.
 
 These are not our faults, but a program that uses TT/AT can meet them.
 
+- **Sway: a tool window does not stay in front.** Sway puts the window that was clicked last over
+  all others, also over a window of `tt_tool_window()` that belongs to it.
 - **The Hurd: a watched file that was closed.** If a program closes a descriptor without
   calling `tt_unwatch()` first, `poll()` in glibc does not report it, and without a time limit
   it never returns: the program hears nothing any more. Repaired on 27 December 2026 in

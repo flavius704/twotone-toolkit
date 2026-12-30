@@ -66,6 +66,10 @@ enum {
     TTI_TAB_LOWER = 4,
     TTI_TAB_START = 12,
     TTI_TAB_PADDING = 16,
+    TTI_TAB_CROSS_WIDTH = 34, /* at the right end of a tab */
+    TTI_TAB_NEW_WIDTH = 40,
+    TTI_TAB_ARROW_WIDTH = 32,
+    TTI_TAB_LETTERS_MOST = 24, /* of a title that the user made */
 
     TTI_SCROLL_WIDTH = 28, /* with the line at its left */
     TTI_SCROLL_ARROW = 24, /* the height of its place, without the line */
@@ -100,6 +104,7 @@ enum {
     TTI_EYE_WIDTH = 21,
     TTI_EYE_HEIGHT = 11,
     TTI_AREA_ABOVE = 8,       /* above the first line of a text area */
+    TTI_DOCUMENT_AIR = 4,     /* added on each side if it fills its page */
     TTI_AREA_LINE = 24,
     TTI_AREA_LINES_LEAST = 3, /* ours */
     TTI_TAB_LETTERS = 4,      /* ours: how wide a tab is */

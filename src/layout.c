@@ -2,6 +2,7 @@
 #include "field.h"
 #include "input.h"
 #include "look.h"
+#include "tabs.h"
 #include "rows.h"
 #include "paint.h"
 #include "twotone.h"
@@ -224,6 +225,18 @@ static track *tracks_of(int grid, int axis)
 
 /* What a frame, a title and so on take at both ends. */
 static int is_bare(const tti_item *item);
+static int is_filled(const tti_item *window);
+
+static int holds_bare(const tti_item *item)
+{
+    return item->first >= 0 && is_bare(&tti_items[item->first]);
+}
+
+/* Pages with tabs for documents that are all that a window holds. */
+static int fills_window(const tti_item *item)
+{
+    return item->kind == TTI_PAGES && is_filled(&tti_items[item->parent]);
+}
 
 static void edges_of(const tti_item *item, int axis, int *before, int *after)
 {
@@ -234,18 +247,24 @@ static void edges_of(const tti_item *item, int axis, int *before, int *after)
         *before = TTI_BORDER + TTI_MARGIN;
         *after = TTI_MARGIN + TTI_BORDER + TTI_WINDOW_SHADOW;
     }
-    if (item->kind == TTI_PANEL && item->first >= 0 && is_bare(&tti_items[item->first])) {
+    if ((item->kind == TTI_PANEL && holds_bare(item)) || item->tabs != 0) {
         *before = TTI_BORDER;
         *after = TTI_BORDER + TTI_WINDOW_SHADOW;
     }
+    if (fills_window(item)) { /* only the line below the tabs is left */
+        *before = axis == DOWN && tti_tabs_height((int)(item - tti_items)) > 0 ? TTI_BORDER : 0;
+        *after = 0;
+    }
+    if (item->kind == TTI_PAGE && tti_items[item->parent].tabs != 0 && !holds_bare(item))
+        *before = *after = TTI_MARGIN; /* each page has its own */
     if (is_framed && axis == DOWN && item->text[0] != '\0')
         *before += TTI_TITLE_HEIGHT + TTI_BORDER;
     if (item->kind == TTI_PAGES && axis == DOWN)
-        *before += TTI_TAB_HEIGHT;
+        *before += tti_tabs_height((int)(item - tti_items));
     if (item->kind == TTI_SCROLL && axis == ACROSS && item->has_bar)
         *after += TTI_SCROLL_WIDTH;
     if (item->kind == TTI_WINDOW)
-        *before = *after = TTI_MARGIN;
+        *before = *after = is_filled(item) ? 0 : TTI_MARGIN;
 }
 
 static void measure(int index, int axis);
@@ -269,24 +288,17 @@ static int need_inside(int index, int axis)
     return limited(sum);
 }
 
-static int tab_width(int page)
-{
-    return limited(text_width(&tti_font_bold, tti_items[page].text) + 2 * TTI_TAB_PADDING);
-}
-
 /* All pages get the room of the largest one, so that nothing moves when another
  * one is opened. */
 static int need_pages(int pages, int axis)
 {
-    int64_t tabs = TTI_TAB_START + TTI_BORDER;
     int need = 0;
 
     for (int i = tti_items[pages].first; i >= 0; i = tti_items[i].next) {
         measure(i, axis);
         need = greater(need, need_of(&tti_items[i], axis));
-        tabs += tab_width(i) - TTI_BORDER;
     }
-    return axis == ACROSS ? greater(need, limited(tabs - TTI_MARGIN)) : need;
+    return axis == ACROSS ? greater(need, tti_tabs_need(pages) - TTI_MARGIN) : need;
 }
 
 static int option_width(const tti_item *item)
@@ -416,16 +428,6 @@ static void measure(int index, int axis)
         item->need_height = need;
 }
 
-tti_rect tti_layout_tab(int page)
-{
-    const tti_item *pages = &tti_items[tti_items[page].parent];
-    int x = pages->rect.x + TTI_TAB_START;
-
-    for (int i = pages->first; i != page; i = tti_items[i].next)
-        x = limited((int64_t)x + tab_width(i) - TTI_BORDER);
-    return (tti_rect){x, pages->rect.y, tab_width(page), TTI_TAB_HEIGHT};
-}
-
 /* ---- Where everything goes ---- */
 
 /* The start of each track, and one more for the end. */
@@ -544,9 +546,12 @@ static void put(int index, int axis, int start, int length)
     edges_of(item, axis, &before, &after);
     start += before;
     length = greater(length - before - after, 0);
-    if (item->kind == TTI_PAGES)
+    if (item->kind == TTI_PAGES) {
         for (int i = item->first; i >= 0; i = tti_items[i].next)
             put(i, axis, start, length);
+        if (axis == ACROSS)
+            tti_tabs_fit(index);
+    }
     else if (item->kind == TTI_SCROLL && axis == DOWN)
         put_scroll(index, start, length);
     else if (tti_item_holds_items(item->kind))
@@ -578,8 +583,13 @@ tti_rect tti_layout_inside(const tti_item *item)
     tti_rect rect = item->rect;
     int above = TTI_BORDER;
 
+    if (fills_window(item)) {
+        above = tti_tabs_height((int)(item - tti_items));
+        above += above > 0 ? TTI_BORDER : 0;
+        return tti_rect_sane((tti_rect){rect.x, rect.y + above, rect.width, rect.height - above});
+    }
     if (item->kind == TTI_PAGES)
-        above += TTI_TAB_HEIGHT;
+        above += tti_tabs_height((int)(item - tti_items));
     else if (item->text[0] != '\0')
         above += TTI_TITLE_HEIGHT + TTI_BORDER;
     rect.x += TTI_BORDER;
@@ -613,14 +623,35 @@ tti_rect tti_layout_bar_below(const tti_item *item)
 }
 
 /* A table, a log or a picture that is all that a panel holds. It fills the panel, and has
- * no frame of its own. */
+ * no frame of its own. On a page of document tabs, a text area and a list, too. */
 static int is_bare(const tti_item *item)
 {
-    const tti_item *panel = &tti_items[item->parent];
+    const tti_item *around = &tti_items[item->parent];
+    int is_document = around->kind == TTI_PAGE && tti_items[around->parent].tabs != 0;
 
-    return (item->kind == TTI_TABLE || item->kind == TTI_LOG || item->kind == TTI_PICTURE) &&
-           panel->kind == TTI_PANEL && panel->first == panel->last;
+    if (around->first != around->last || (around->kind != TTI_PANEL && !is_document))
+        return 0;
+    return item->kind == TTI_TABLE || item->kind == TTI_LOG || item->kind == TTI_PICTURE ||
+           (is_document && (item->kind == TTI_AREA || item->kind == TTI_LIST));
 }
+
+static int is_filled(const tti_item *window)
+{
+    int count = 0;
+    int is_document = 0;
+
+    if (window->kind != TTI_WINDOW)
+        return 0;
+    for (int i = window->first; i >= 0; i = tti_items[i].next) {
+        if (tti_item_is_menu(tti_items[i].kind))
+            continue;
+        count++;
+        is_document = tti_items[i].kind == TTI_PAGES && tti_items[i].tabs != 0;
+    }
+    return count == 1 && is_document;
+}
+
+int tti_layout_fills_window(const tti_item *pages) { return fills_window(pages); }
 
 int tti_layout_frame(const tti_item *item) { return is_bare(item) ? 0 : TTI_BORDER; }
 
@@ -765,7 +796,10 @@ static int count_framed(int index)
     return framed;
 }
 
-int tti_layout_on_ground(int window_item) { return count_framed(window_item) > 0; }
+int tti_layout_on_ground(int window_item)
+{
+    return count_framed(window_item) > 0 && !is_filled(&tti_items[window_item]);
+}
 
 /* As wide as the field that it belongs to, unless the server gave it less. */
 static void open_list(tti_item *list, int given, int *width, int *height)

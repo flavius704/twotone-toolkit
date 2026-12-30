@@ -93,8 +93,15 @@ int tt_remove(int handle, int entry)
 
 int tt_count(int handle)
 {
-    int item = find_with_entries(handle);
+    int pages = tti_find_kind(handle, TTI_PAGES);
+    int item = pages < 0 ? find_with_entries(handle) : pages;
+    int count = 0;
 
+    if (pages >= 0) {
+        for (int i = tti_items[pages].first; i >= 0; i = tti_items[i].next)
+            count++;
+        return count;
+    }
     return item < 0 ? item : tti_items[item].entries->count;
 }
 

@@ -145,6 +145,7 @@ else
 xwayland $([ "$kind" = xwayland ] && echo force || echo disable)
 output HEADLESS-1 resolution 1280x800
 default_border none
+focus_on_window_activation focus
 for_window [app_id=".*"] floating enable
 for_window [class=".*"] floating enable
 exec sh -c 'echo "\$WAYLAND_DISPLAY \$DISPLAY \$SWAYSOCK" > $work/ready.part; mv $work/ready.part $work/ready'

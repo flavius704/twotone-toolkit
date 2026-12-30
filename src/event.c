@@ -1,6 +1,7 @@
 #include "event.h"
 #include "area.h"
 #include "ask.h"
+#include "one_copy.h"
 #include "window.h"
 
 #include <errno.h>
@@ -174,7 +175,7 @@ void tti_event_forget(int type, int item_handle)
     int kept = 0;
 
     for (int i = 0; i < queue_length; i++)
-        if (queue[i].type != type || queue[i].item != item_handle)
+        if ((type != 0 && queue[i].type != type) || queue[i].item != item_handle)
             queue[kept++] = queue[i];
     queue_length = kept;
 }
@@ -265,6 +266,10 @@ static int sleep_until_readable(int timeout_ms)
         /* A closed descriptor would be reported for ever. */
         if (waiting[i].revents & POLLNVAL)
             tti_unwatch(waiting[i].fd);
+        else if (waiting[i].fd == tti_one_copy_door()) {
+            tti_one_copy_open_door();
+            continue;
+        }
         add_simple(TT_EVENT_DESCRIPTOR, waiting[i].fd);
     }
     return ready > 0 || is_shorter;
@@ -444,7 +449,8 @@ int tt_unwatch(int fd)
 }
 
 /* Ours are left out. Whoever writes to them rings, too, so the list never changes behind
- * the back of a program with a loop of its own. */
+ * the back of a program with a loop of its own. Only another start of the program cannot ring,
+ * so that door is in the list. */
 int tt_descriptors(int *descriptors, int most)
 {
     int count = FIRST_WATCHED;
@@ -458,7 +464,7 @@ int tt_descriptors(int *descriptors, int most)
     if (most > WAKE)
         descriptors[WAKE] = wake_pipe[0];
     for (int i = 0; i < watched_count; i++) {
-        if (watched[i].is_ours)
+        if (watched[i].is_ours && watched[i].fd != tti_one_copy_door())
             continue;
         if (count < most)
             descriptors[count] = watched[i].fd;

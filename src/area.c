@@ -30,9 +30,21 @@ static int row_height(const tti_item *item)
                : field->breaks.font->height + TTI_AREA_LINE - tti_font_normal.height;
 }
 
+/* A text that fills its page has more air around it, but no frame. */
+static int is_document(const tti_item *item)
+{
+    return item->kind == TTI_AREA && tti_layout_frame(item) == 0;
+}
+
 static int padding_of(const tti_item *item)
 {
-    return item->kind == TTI_LOG ? TTI_LOG_PADDING : TTI_FIELD_PADDING;
+    return item->kind == TTI_LOG ? TTI_LOG_PADDING
+                                 : TTI_FIELD_PADDING + (is_document(item) ? TTI_DOCUMENT_AIR : 0);
+}
+
+static int above_of(const tti_item *item)
+{
+    return TTI_AREA_ABOVE + (is_document(item) ? TTI_DOCUMENT_AIR : 0);
 }
 
 /* For the letters, with the cursor behind the last one. */
@@ -47,7 +59,7 @@ int tti_area_page(const tti_item *item) { return item->seen / row_height(item); 
 
 static void measure(tti_item *item)
 {
-    item->content = item->field->breaks.rows * row_height(item) + 2 * TTI_AREA_ABOVE;
+    item->content = item->field->breaks.rows * row_height(item) + 2 * above_of(item);
     item->seen = tti_layout_body(item).height;
 }
 
@@ -153,7 +165,7 @@ static int64_t first_row_y(const tti_item *item)
 {
     int64_t empty = item->kind == TTI_LOG ? item->seen - item->content : 0;
 
-    return TTI_AREA_ABOVE - item->offset + (empty > 0 ? empty : 0);
+    return above_of(item) - item->offset + (empty > 0 ? empty : 0);
 }
 
 /* ---- Changes ---- */
@@ -272,8 +284,8 @@ void tti_area_scroll_to_cursor(int index)
         int64_t top = cursor_row(item).number * height;
         if (top < item->offset)
             tti_input_scroll_to(index, top);
-        else if (top + height + 2 * TTI_AREA_ABOVE > item->offset + item->seen)
-            tti_input_scroll_to(index, top + height + 2 * TTI_AREA_ABOVE - item->seen);
+        else if (top + height + 2 * above_of(item) > item->offset + item->seen)
+            tti_input_scroll_to(index, top + height + 2 * above_of(item) - item->seen);
         else
             break;
     }
@@ -284,7 +296,7 @@ void tti_area_scroll_to_cursor(int index)
 static int can_see_cursor(tti_item *item)
 {
     int height = row_height(item);
-    int64_t top = TTI_AREA_ABOVE + cursor_row(item).number * height - item->offset;
+    int64_t top = above_of(item) + cursor_row(item).number * height - item->offset;
 
     return top >= 0 && top + height <= item->seen;
 }
@@ -503,7 +515,7 @@ void tti_area_draw(tti_picture *picture, const tti_item *item, int state)
     tti_rect area = tti_layout_body(item);
     tti_rect before = picture->clip;
     int height = row_height(item);
-    int64_t first = (item->offset - TTI_AREA_ABOVE) / height;
+    int64_t first = (item->offset - above_of(item)) / height;
     int frame = tti_layout_frame(item);
     tti_row row;
 
@@ -523,7 +535,8 @@ void tti_area_draw(tti_picture *picture, const tti_item *item, int state)
         draw_row(picture, item, &row, room, state);
     } while (tti_row_next(&field->breaks, editor, &row));
     picture->clip = before;
-    if (frame == 0 && (state & TTI_FOCUSED)) /* outside there is no room for it */
+    /* Outside there is no room for it. In a document the cursor is enough. */
+    if (frame == 0 && !is_document(item) && (state & TTI_FOCUSED))
         tti_paint_inner_ring(picture, area);
 }
 

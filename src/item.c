@@ -231,6 +231,58 @@ void tti_items_forget(int window)
 
 /* The table itself stays, so that handles from before tt_quit() are still
  * noticed after the next tt_init(). */
+static int is_in(int item, int outer)
+{
+    while (item >= 0 && item != outer)
+        item = tti_items[item].parent;
+    return item == outer;
+}
+
+static void unlink_from_parent(int item)
+{
+    tti_item *parent = &tti_items[tti_items[item].parent];
+    int before = -1;
+
+    for (int i = parent->first; i != item; i = tti_items[i].next)
+        before = i;
+    if (before < 0)
+        parent->first = tti_items[item].next;
+    else
+        tti_items[before].next = tti_items[item].next;
+    if (parent->last == item)
+        parent->last = before;
+}
+
+static void forget_all_in(int item)
+{
+    int next;
+
+    for (int i = tti_items[item].first; i >= 0; i = next) {
+        next = tti_items[i].next;
+        forget_all_in(i);
+    }
+    forget(&tti_items[item]);
+}
+
+void tti_item_remove(int item)
+{
+    int root = item;
+    int next;
+
+    while (tti_items[root].parent >= 0)
+        root = tti_items[root].parent;
+    for (int i = tti_items[root].first; i >= 0; i = next) {
+        next = tti_items[i].next;
+        if (tti_items[i].kind == TTI_CONTEXT && !tti_items[i].edits &&
+            is_in(tti_items[i].belongs_to, item)) {
+            unlink_from_parent(i);
+            forget_all_in(i);
+        }
+    }
+    unlink_from_parent(item);
+    forget_all_in(item);
+}
+
 void tti_items_forget_all(void)
 {
     for (int i = 0; i < tti_item_count; i++)

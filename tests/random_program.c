@@ -137,10 +137,55 @@ static int any_file_chooser(void)
     return question;
 }
 
+static int64_t any_place(void) { return below(4) ? below(3000) : any_number(); }
+
+static void replace_any(void)
+{
+    tt_range ranges[3];
+
+    for (int i = 0; i < 3; i++) {
+        ranges[i].from = any_place();
+        ranges[i].to = below(5) ? ranges[i].from + below(9) : any_place();
+    }
+    check(tt_replace(any_handle(), below(9) ? ranges : NULL, below(9) ? below(4) : any_number(),
+                     any_text()));
+}
+
+/* What texts and documents need. */
+static void call_for_documents(void)
+{
+    tt_text_info info;
+
+    switch (below(20)) {
+    case 0: check(tt_text_state(any_handle(), below(9) ? &info : NULL)); break;
+    case 1: check(tt_text_part(any_handle(), any_place(), copied, below(200))); break;
+    case 2: check(tt_select(any_handle(), any_place(), any_place())); break;
+    case 3: check(tt_go_to_line(any_handle(), any_place())); break;
+    case 4: replace_any(); break;
+    case 5:
+    case 6:
+    case 7: check(tt_edit(any_handle(), below(9) ? below(10) : any_number())); break;
+    case 8: check(tt_set_saved(any_handle())); break;
+    case 9: check(tt_set_wrap(any_handle(), below(3))); break;
+    case 10: check(tt_set_line_ending(any_handle(), below(4))); break;
+    case 11: check(tt_set_line_height(any_handle(), below(3) ? below(60) : any_number())); break;
+    case 12: keep(tt_submenu(any_handle(), any_text())); break;
+    case 13: if (below(4) == 0) keep(tt_tool_window(any_handle(), any_text())); break;
+    case 14:
+    case 15: check(tt_set_tabs(any_handle(), below(9))); break;
+    case 16: check(tt_remove_page(any_handle())); break;
+    default: keep(tt_page(any_handle(), any_text())); break;
+    }
+}
+
 static void call_something(void)
 {
     int descriptors[4];
 
+    if (below(6) == 0) {
+        call_for_documents();
+        return;
+    }
     switch (below(100)) {
     case 0: keep(tt_window(any_text(), below(20) ? 2 * below(2) : any_number())); break;
     case 1: if (below(8) == 0) check(tt_close(any_handle())); break;

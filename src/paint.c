@@ -249,6 +249,16 @@ static void bar_with_title(tti_picture *picture, tti_rect rect, const char *titl
     }
 }
 
+static void draw_cross(tti_picture *picture, tti_rect box, int colour)
+{
+    for (int i = 0; i < 10; i++) {
+        int x = box.x + (box.width - 12) / 2;
+        int y = box.y + (box.height - 10) / 2 + i;
+        tti_fill(picture, (tti_rect){x + i, y, 3, 1}, colour);
+        tti_fill(picture, (tti_rect){x + 9 - i, y, 3, 1}, colour);
+    }
+}
+
 void tti_paint_title_bar(tti_picture *picture, tti_rect rect, const char *title, int close_state)
 {
     int colour = close_state & TTI_PRESSED ? TTI_PAPER : TTI_INK;
@@ -264,12 +274,7 @@ void tti_paint_title_bar(tti_picture *picture, tti_rect rect, const char *title,
     tti_fill(picture, box, TTI_INK);
     box.width -= TTI_BORDER;
     tti_fill(picture, box, colour == TTI_INK ? TTI_PAPER : TTI_INK);
-    for (int i = 0; i < 10; i++) {
-        int x = box.x + (box.width - 12) / 2;
-        int y = box.y + (box.height - 10) / 2 + i;
-        tti_fill(picture, (tti_rect){x + i, y, 3, 1}, colour);
-        tti_fill(picture, (tti_rect){x + 9 - i, y, 3, 1}, colour);
-    }
+    draw_cross(picture, box, colour);
     picture->clip = before;
 }
 
@@ -400,7 +405,7 @@ void tti_paint_panel(tti_picture *picture, tti_rect rect, const char *title)
 
 /* Like a button without a shadow whose lower corners are missing. Tabs share the
  * line between them, so each one covers TTI_BORDER of the one before. */
-void tti_paint_tab(tti_picture *picture, tti_rect rect, const char *text, int state)
+void tti_paint_tab(tti_picture *picture, tti_rect rect, const char *text, int right, int state)
 {
     int open = (state & TTI_OPEN) != 0;
     int end;
@@ -432,9 +437,43 @@ void tti_paint_tab(tti_picture *picture, tti_rect rect, const char *text, int st
     if (state & TTI_FOCUSED) /* outside there is no room for the frame */
         tti_frame(picture, tti_rect_grown(room, -TTI_BORDER - TTI_FOCUS_GAP), TTI_FOCUS_LINE,
                   TTI_INK);
-    room = tti_rect_sane((tti_rect){room.x + TTI_BORDER, room.y, room.width - 2 * TTI_BORDER,
+    room = tti_rect_sane((tti_rect){room.x + TTI_BORDER, room.y,
+                                    room.width - 2 * TTI_BORDER - (right - TTI_TAB_PADDING),
                                     room.height});
+    if (right > TTI_TAB_PADDING && tti_text_width(&tti_font_bold, text) > room.width)
+        room = tti_rect_sane((tti_rect){room.x + TTI_TAB_PADDING - TTI_BORDER, room.y,
+                                        room.width - 2 * (TTI_TAB_PADDING - TTI_BORDER),
+                                        room.height});
     tti_paint_text(picture, room, &tti_font_bold, text, TTI_IN_MIDDLE, TTI_INK);
+}
+
+/* A place in the row of tabs that can be pressed. Returns the colour for what is on it. */
+static int tab_button(tti_picture *picture, tti_rect *rect, int is_pressed)
+{
+    enum { AROUND = 6 }; /* the lines of a tab stay */
+
+    *rect = tti_rect_sane((tti_rect){rect->x + AROUND / 2, rect->y + TTI_TAB_LOWER + AROUND,
+                                     rect->width - AROUND, rect->height - TTI_TAB_LOWER - 2 * AROUND});
+    if (is_pressed)
+        tti_fill(picture, *rect, TTI_INK);
+    return is_pressed ? TTI_PAPER : TTI_INK;
+}
+
+void tti_paint_cross(tti_picture *picture, tti_rect rect, int is_pressed)
+{
+    int colour = tab_button(picture, &rect, is_pressed);
+
+    draw_cross(picture, rect, colour);
+}
+
+void tti_paint_plus(tti_picture *picture, tti_rect rect, int is_pressed)
+{
+    int colour = tab_button(picture, &rect, is_pressed);
+    int x = rect.x + rect.width / 2;
+    int y = rect.y + rect.height / 2;
+
+    tti_fill(picture, (tti_rect){x - 5, y - 1, 10, 2}, colour);
+    tti_fill(picture, (tti_rect){x - 1, y - 5, 2, 10}, colour);
 }
 
 /* The way of the handle, between the arrows. */
@@ -515,6 +554,16 @@ static void arrow_lines(tti_picture *picture, tti_rect box, int down, int colour
 void tti_paint_arrow(tti_picture *picture, tti_rect box, int down, int colour)
 {
     arrow_lines(picture, box, down, colour, 0);
+}
+
+void tti_paint_tabs_arrow(tti_picture *picture, tti_rect rect, int is_left, int is_pressed,
+                          int is_seen)
+{
+    int colour = tab_button(picture, &rect, is_pressed && is_seen);
+
+    if (is_seen)
+        arrow_lines(picture, (tti_rect){rect.y, rect.x, rect.height, rect.width}, !is_left,
+                    colour, 1);
 }
 
 void tti_paint_submenu(tti_picture *picture, tti_rect rect, const char *text, int indent,

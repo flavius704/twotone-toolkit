@@ -96,6 +96,8 @@ twotone_program(test_structure)
 twotone_program(test_choices)
 twotone_program(test_text)
 twotone_program(test_area)
+twotone_program(test_tabs)
+twotone_program(test_one_copy)
 twotone_program(test_together)
 twotone_program(test_data)
 twotone_program(test_asking)
@@ -104,9 +106,9 @@ twotone_program(test_questions)
 twotone_program(test_mounts)
 twotone_program(random_program)
 twotone_program(large_program) # for tools/measure-large.sh
-foreach(name test_cut test_items test_structure test_choices test_text test_area test_together
-             test_data test_asking test_widths test_questions test_mounts random_program
-             large_program)
+foreach(name test_cut test_items test_structure test_choices test_text test_area test_tabs
+             test_one_copy test_together test_data test_asking test_widths test_questions
+             test_mounts random_program large_program)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
 if(TWOTONE_HAS_STRCOLL_L)
@@ -117,6 +119,7 @@ if(TWOTONE_TRUETYPE)
 endif()
 twotone_program(window_program)
 twotone_program(text_program)
+twotone_program(document_program)
 twotone_program(held_program)
 twotone_program(colour_program)
 
@@ -165,8 +168,8 @@ if(TWOTONE_TEST_MOUNTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 foreach(server ${servers})
     foreach(name test_wait test_loop test_lost test_again test_closed test_cut test_items
-                 test_structure test_choices test_text test_area test_together test_data
-                 test_asking test_widths test_questions)
+                 test_structure test_choices test_text test_area test_tabs
+                 test_one_copy test_together test_data test_asking test_widths test_questions)
         server_test(${name} ${server} $<TARGET_FILE:${name}>)
     endforeach()
     set_property(TEST test_cut_${server} APPEND PROPERTY ENVIRONMENT
@@ -206,6 +209,10 @@ function(drive_menus server)
             $<TARGET_FILE:calculator> 1 20)
     endif()
 endfunction()
+function(drive_documents server)
+    server_test(drive_documents ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_documents.py
+        $<TARGET_FILE:document_program> $<TARGET_FILE:window_program>)
+endfunction()
 function(drive_calculator server calculator)
     if(TARGET ${calculator})
         server_test(drive_${calculator} ${server} ${PYTHON3}
@@ -216,6 +223,7 @@ endfunction()
 function(drive_everything server)
     drive_window(${server})
     drive_text(${server})
+    drive_documents(${server})
     drive_menus(${server})
     server_test(drive_colours ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_colours.py
         $<TARGET_FILE:colour_program>)
@@ -270,6 +278,7 @@ if(TWOTONE_WAYLAND AND PYTHON3)
         # Few, because Sway loses windows of X now and then: docs/known-limits.md
         drive_window(xwayland)
         drive_text(xwayland)
+        drive_documents(xwayland)
         drive_menus(xwayland)
         drive_calculator(xwayland calculator)
         server_test(drive_choice xwayland ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_choice.py

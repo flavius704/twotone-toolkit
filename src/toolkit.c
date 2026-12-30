@@ -108,6 +108,55 @@ int tt_slider(int parent) { return add(TTI_SLIDER, parent, ""); }
 int tt_progress(int parent) { return add(TTI_PROGRESS, parent, ""); }
 int tt_panel(int parent, const char *title) { return add(TTI_PANEL, parent, title); }
 int tt_scroll(int parent, const char *title) { return add(TTI_SCROLL, parent, title); }
+int tt_set_tabs(int handle, int flags)
+{
+    int pages = tti_find_kind(handle, TTI_PAGES);
+
+    if (pages < 0)
+        return pages;
+    if (flags < 0 || flags > (TT_TABS_CLOSE | TT_TABS_NEW | TT_TABS_HIDE_ONE))
+        return TT_ERROR_VALUE;
+    tti_items[pages].tabs = flags;
+    tti_window_arrange(tti_items[pages].window);
+    return 0;
+}
+
+int tt_page_at(int handle, int number)
+{
+    int pages = tti_find_kind(handle, TTI_PAGES);
+    int page = pages < 0 ? -1 : tti_item_page(pages, number);
+
+    if (pages < 0)
+        return pages;
+    return page < 0 ? TT_ERROR_VALUE : tti_item_handle(page);
+}
+
+int tt_remove_page(int handle)
+{
+    int page = tti_find_kind(handle, TTI_PAGE);
+    int pages = page < 0 ? -1 : tti_items[page].parent;
+    int window = page < 0 ? -1 : tti_items[page].window;
+    int number = 0;
+    int is_open;
+    int had_focus;
+
+    if (page < 0)
+        return page;
+    for (int i = tti_items[pages].first; i != page; i = tti_items[i].next)
+        number++;
+    is_open = number == tti_items[pages].value;
+    had_focus = tti_windows[window].focus;
+    tti_input_remove(page);
+    had_focus = had_focus != tti_windows[window].focus;
+    if (number < tti_items[pages].value || (is_open && tti_items[page].next < 0 && number > 0))
+        tti_items[pages].value--;
+    tti_item_remove(page);
+    if (had_focus && tti_items[pages].tabs != 0)
+        tti_input_enter_page(pages);
+    tti_window_arrange(window);
+    return 0;
+}
+
 int tt_pages(int parent) { return add(TTI_PAGES, parent, ""); }
 
 int tt_page(int pages, const char *title)

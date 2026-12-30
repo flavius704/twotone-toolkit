@@ -1,6 +1,7 @@
 /* Each part gets exactly the width that it asks for. Then its whole text has to be there:
  * otherwise it was measured in another way than it is drawn. All texts here are solid
  * blocks, so a text that is complete is one line of ink of a known length. */
+#include "tabs.h"
 #include "menu.h"
 #include "rows.h"
 #include "user.h"
@@ -94,7 +95,7 @@ static void check_items(int window)
     title = tti_items[tti_item_find(panel)].rect;
     title.height = 28;
     CHECK(is_whole("panel", place_of(window), title, 80));
-    CHECK(is_whole("tab", place_of(window), tti_layout_tab(tti_item_find(page)), 80));
+    CHECK(is_whole("tab", place_of(window), tti_tab_rect(tti_item_find(page)), 80));
 
     tti_menu_open(tti_item_find(dropdown), 0);
     settle();

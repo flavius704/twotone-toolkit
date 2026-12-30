@@ -49,6 +49,8 @@ set(sources
     src/reading.c
     src/field.c
     src/area.c
+    src/same_user.c
+    src/tabs.c
     src/text.c
     src/clipboard.c
     src/ask.c
@@ -65,6 +67,7 @@ set(sources
     src/font_table.c
     src/picture.c
     src/system_font.c
+    src/one_copy.c
     src/paint.c
     src/paint_choices.c
     src/paint_text.c)
@@ -77,6 +80,7 @@ find_package(Threads REQUIRED)
 list(APPEND libraries Threads::Threads)
 list(APPEND private_libraries ${CMAKE_THREAD_LIBS_INIT})
 # The BSDs say in this way what is mounted. NetBSD has the same function in another header.
+include(CheckCSourceCompiles)
 include(CheckSymbolExists)
 check_symbol_exists(getmntinfo "sys/types.h;sys/statvfs.h" TWOTONE_HAS_STATVFS_MOUNTS)
 check_symbol_exists(getmntinfo "sys/param.h;sys/types.h;sys/mount.h" TWOTONE_HAS_GETMNTINFO)
@@ -92,6 +96,17 @@ endif()
 set(CMAKE_REQUIRED_DEFINITIONS -D_POSIX_C_SOURCE=200809L)
 check_symbol_exists(strcoll_l "string.h;locale.h" TWOTONE_HAS_STRCOLL_L)
 unset(CMAKE_REQUIRED_DEFINITIONS)
+# Which user is at the other end of a socket. The Hurd has neither.
+check_symbol_exists(getpeereid "sys/types.h;unistd.h" TWOTONE_HAS_GETPEEREID)
+check_c_source_compiles("#define _GNU_SOURCE
+    #include <sys/socket.h>
+    int main(void) { struct ucred other; return SO_PEERCRED + (int)sizeof other.uid; }"
+    TWOTONE_HAS_PEERCRED)
+if(TWOTONE_HAS_GETPEEREID)
+    list(APPEND definitions TWOTONE_HAS_GETPEEREID)
+elseif(TWOTONE_HAS_PEERCRED)
+    list(APPEND definitions TWOTONE_HAS_PEERCRED)
+endif()
 if(TWOTONE_HAS_STRCOLL_L)
     list(APPEND definitions TWOTONE_HAS_STRCOLL_L)
 endif()
@@ -134,6 +149,13 @@ if(TWOTONE_WAYLAND)
     wayland_protocol(primary-selection
         ${protocols}/unstable/primary-selection/primary-selection-unstable-v1.xml)
     list(APPEND sources ${xdg-shell_files} ${xdg-decoration_files} ${primary-selection_files})
+    # Since wayland-protocols 1.21. Without it, no window can come to the front.
+    set(activation ${protocols}/staging/xdg-activation/xdg-activation-v1.xml)
+    if(EXISTS ${activation})
+        wayland_protocol(xdg-activation ${activation})
+        list(APPEND sources ${xdg-activation_files})
+        list(APPEND definitions TWOTONE_ACTIVATION)
+    endif()
     list(APPEND definitions TWOTONE_WAYLAND)
     list(APPEND libraries PkgConfig::WAYLAND)
     list(APPEND private_packages wayland-client xkbcommon)

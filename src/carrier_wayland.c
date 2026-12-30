@@ -11,6 +11,9 @@
 #include "twotone.h"
 
 #include "primary-selection-client.h"
+#ifdef TWOTONE_ACTIVATION
+#include "xdg-activation-client.h"
+#endif
 #include "xdg-decoration-client.h"
 #include "xdg-shell-client.h"
 
@@ -72,6 +75,11 @@ static struct wl_compositor *compositor;
 static struct wl_shm *shm;
 static struct xdg_wm_base *shell;
 static struct zxdg_decoration_manager_v1 *decorations;
+#ifdef TWOTONE_ACTIVATION
+static struct xdg_activation_v1 *activation;
+static struct xdg_activation_token_v1 *token_wanted;
+static int token_window; /* that comes to the front with it */
+#endif
 static struct wl_seat *seat;
 static uint32_t seat_name;
 static struct wl_pointer *pointer;
@@ -1711,6 +1719,75 @@ static void destroy_closed_surfaces(void)
     closed_surface_count = 0;
 }
 
+/* ---- To the front ---- */
+
+static const char *wayland_display_name(void)
+{
+    static char name[256];
+    const char *display_name = getenv("WAYLAND_DISPLAY");
+
+    snprintf(name, sizeof name, "wayland %s", display_name == NULL ? "wayland-0" : display_name);
+    return name;
+}
+
+static void wayland_start_token(char *buffer, size_t size)
+{
+    const char *token = getenv("XDG_ACTIVATION_TOKEN");
+
+    if (token != NULL && strlen(token) < size)
+        memcpy(buffer, token, strlen(token) + 1);
+    unsetenv("XDG_ACTIVATION_TOKEN"); /* it is not for the programs that we start */
+}
+
+#ifdef TWOTONE_ACTIVATION
+static void stop_token(void)
+{
+    if (token_wanted != NULL)
+        xdg_activation_token_v1_destroy(token_wanted);
+    token_wanted = NULL;
+}
+
+static void token_done(void *data, struct xdg_activation_token_v1 *which, const char *token)
+{
+    (void)data;
+    (void)which;
+    xdg_activation_v1_activate(activation, token, windows[token_window].surface);
+    stop_token();
+}
+
+static const struct xdg_activation_token_v1_listener token_listener = {token_done};
+
+/* Without a token from the desktop we ask for one of our own. It is good if the user has just
+ * clicked in another window of the program. Otherwise the server may only make the window
+ * blink in the task bar. */
+static void wayland_present(int window, const char *token)
+{
+    if (activation == NULL)
+        return;
+    stop_token();
+    if (token != NULL && token[0] != 0) {
+        xdg_activation_v1_activate(activation, token, windows[window].surface);
+        return;
+    }
+    token_window = window;
+    token_wanted = xdg_activation_v1_get_activation_token(activation);
+    if (token_wanted == NULL)
+        return;
+    xdg_activation_token_v1_add_listener(token_wanted, &token_listener, NULL);
+    if (seat != NULL && press_serial != 0)
+        xdg_activation_token_v1_set_serial(token_wanted, press_serial, seat);
+    if (keyboard_window >= 0)
+        xdg_activation_token_v1_set_surface(token_wanted, windows[keyboard_window].surface);
+    xdg_activation_token_v1_commit(token_wanted);
+}
+#else /* the description of the protocol was not there when this was built */
+static void wayland_present(int window, const char *token)
+{
+    (void)window;
+    (void)token;
+}
+#endif
+
 static void wayland_close(int window)
 {
     wayland_window *w = &windows[window];
@@ -1735,6 +1812,10 @@ static void wayland_close(int window)
     memset(w, 0, sizeof *w);
     if (pulse != NULL && pulse_window == window)
         stop_pulse();
+#ifdef TWOTONE_ACTIVATION
+    if (token_window == window)
+        stop_token();
+#endif
     if (pointer_window == window)
         pointer_window = -1;
     if (keyboard_window == window)
@@ -1944,6 +2025,10 @@ static void registry_global(void *data, struct wl_registry *which, uint32_t name
         selected_manager = wl_registry_bind(
             which, name, &zwp_primary_selection_device_manager_v1_interface, 1);
     }
+#ifdef TWOTONE_ACTIVATION
+    if (strcmp(interface, xdg_activation_v1_interface.name) == 0 && activation == NULL)
+        activation = wl_registry_bind(which, name, &xdg_activation_v1_interface, 1);
+#endif
     open_clipboard();
 }
 
@@ -1999,6 +2084,12 @@ static void wayland_disconnect(void)
         wl_seat_release(seat);
     if (decorations != NULL)
         zxdg_decoration_manager_v1_destroy(decorations);
+#ifdef TWOTONE_ACTIVATION
+    stop_token();
+    if (activation != NULL)
+        xdg_activation_v1_destroy(activation);
+    activation = NULL;
+#endif
     if (shell != NULL)
         xdg_wm_base_destroy(shell);
     if (shm != NULL)
@@ -2139,4 +2230,7 @@ const tti_carrier tti_carrier_wayland = {
     .ask = wayland_ask,
     .patience = wayland_patience,
     .drag = wayland_drag,
+    .display_name = wayland_display_name,
+    .start_token = wayland_start_token,
+    .present = wayland_present,
 };

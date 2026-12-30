@@ -21,6 +21,12 @@ void tti_input_covered(int window);
 void tti_input_open_page(int pages, int number);
 /* The arrow of a scroll bar that the pointer holds down, or TTI_NOWHERE. */
 int tti_input_scroll_part(int item);
+/* What the pointer holds down in this row of tabs, see tabs.h; and of which page. */
+int tti_input_tab_part(int pages, int *page);
+/* The keyboard goes to the first item of the open page that can have it. */
+void tti_input_enter_page(int pages);
+/* This item and all in it are about to be removed. */
+void tti_input_remove(int item);
 
 void tti_input_scroll_to(int item, int64_t offset);
 tti_rect tti_input_bar_handle(int item); /* the part of the bar that the user drags */
