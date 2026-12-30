@@ -311,6 +311,10 @@ static void check_little_memory(void)
             break;
         }
     }
+    if (less.rlim_cur < SOME) { /* the Hurd does not count what malloc() gets */
+        CHECK(setrlimit(RLIMIT_AS, &before) == 0 && close(fd) == 0);
+        return;
+    }
     CHECK(tt_read_text(area, fd) == 0);
     CHECK(loaded() == TT_ERROR_MEMORY && tt_text(area, NULL, 0) == 0);
     CHECK(setrlimit(RLIMIT_AS, &before) == 0);

@@ -22,6 +22,7 @@ enum { FIRST = 10, HANDED = 11, NO_SERVER = 12, WRONG = 13 }; /* how a start end
 
 static const char *self;
 static char name[40];
+static char socket_path[600];
 static tt_event event;
 
 static int64_t clock_ms(void)
@@ -73,6 +74,21 @@ static int end_of(pid_t child)
 
     waitpid(child, &status, 0);
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+/* Until another start has become the first copy, however slow the computer is. */
+static void wait_for_first(void)
+{
+    for (int i = 0; i < 1000 && access(socket_path, F_OK) != 0; i++)
+        poll(NULL, 0, 10);
+}
+
+/* Until another start knocks. */
+static void wait_for_knock(void)
+{
+    struct pollfd waiting = {tti_one_copy_door(), POLLIN, 0};
+
+    CHECK(poll(&waiting, 1, 10000) == 1);
 }
 
 /* The item of the next hand-over, or 0. */
@@ -346,15 +362,15 @@ static void check_ending(void)
 
     CHECK(tt_init(TT_API_1) == 0 && tt_hand_over(name, NULL, 0, 0) == 0);
     next = start("stay", "file", NULL);
-    poll(NULL, 0, 500);
+    wait_for_knock();
     tt_quit();
-    poll(NULL, 0, 300); /* or the third one could be faster, and take the place */
+    wait_for_first(); /* or the third one could be faster, and take the place */
     CHECK(end_of(start("go", "file", NULL)) == HANDED);
     CHECK(end_of(next) == 101);
     /* The same if the program ends at another event that was before it. */
     CHECK(tt_init(TT_API_1) == 0 && tt_hand_over(name, NULL, 0, 0) == 0);
     next = start("go", "file", NULL);
-    poll(NULL, 0, 500);
+    wait_for_knock();
     tt_wake();
     CHECK(tt_wait(&event, 1000) == 1 && event.type == TT_EVENT_WAKE);
     tt_quit();
@@ -437,7 +453,7 @@ static void check_crash(void)
     pid_t child = start("stay", "file", NULL);
 
     CHECK(tt_init(TT_API_1) == 0);
-    poll(NULL, 0, 1000);
+    wait_for_first();
     CHECK(tt_hand_over(name, NULL, 0, 0) == 1);
     tt_quit();
     kill(child, SIGKILL);
@@ -491,6 +507,7 @@ int main(int count, char **arguments)
             strstr(entry->d_name, ".lock") == NULL)
             snprintf(path, sizeof path, "%s/twotone/%s", folder, entry->d_name);
     closedir(found);
+    snprintf(socket_path, sizeof socket_path, "%s", path);
     check_files();
     check_strangers(path);
     check_moment(path);

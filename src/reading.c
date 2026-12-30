@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 /* The first block is small, so that the first lines are there at once. */
@@ -89,8 +90,12 @@ static int fill(tti_reading *reading, tti_block *block)
 
 static int read_all(tti_reading *reading)
 {
+    struct stat about;
     int state = 1;
 
+    /* NetBSD would give us the bytes of a folder as if they were a text. */
+    if (fstat(reading->fd, &about) == 0 && S_ISDIR(about.st_mode))
+        return TT_ERROR_SYSTEM;
     for (int64_t size = FIRST; state == 1; size = size * 4 > LARGEST ? LARGEST : size * 4) {
         tti_block *block = tti_block_new(size);
         if (block == NULL)
