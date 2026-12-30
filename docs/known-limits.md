@@ -41,9 +41,11 @@ These are not our faults, but a program that uses TT/AT can meet them.
   screen, has a timer that sends it signals all the time: it crashes there within minutes, or a few
   pixels are black. So some of our tests with a window manager fail there by chance. With
   `Xvfb -dumbSched`, without a timer, all of them passed. (glibc 2.44, 64 bits; with AVX only on an
-  emulated processor.) The cause is found. With a glibc that has the proposed repair, all of our
-  tests passed with the normal Xvfb. Until it is in a release, use `-dumbSched`. See the report on
-  [bug-hurd, 30 December 2026](https://lists.gnu.org/archive/html/bug-hurd/2026-12/msg00472.html).
+  emulated processor.) Reported on
+  [bug-hurd](https://lists.gnu.org/archive/html/bug-hurd/2026-12/msg00472.html), and repaired on
+  30 December 2026 in [glibc, commit f63444c8][glibc-f63444c8]. With this repair, all of our tests
+  passed with the normal Xvfb. A system whose glibc does not have it yet, such as 2.44, still needs
+  `-dumbSched`.
 - **The Hurd: a limit of addresses breaks the heap.** If the heap shrinks while `RLIMIT_AS` is lower
   than what the program uses, a part of it is missing later, and the next `malloc()` that needs
   this part crashes, also without the limit. A program of 20 lines without our library shows it
@@ -80,3 +82,5 @@ These are not our faults, but a program that uses TT/AT can meet them.
   which we met on OpenBSD; and while Sway is starting,
   [merge request 5520](https://gitlab.freedesktop.org/wlroots/wlroots/-/merge_requests/5520),
   which is not in 0.20.3. Under Wayland itself it does not happen.
+
+[glibc-f63444c8]: https://sourceware.org/git/?p=glibc.git;a=commit;h=f63444c892a5442717fe623601ca5eee5125dec0
