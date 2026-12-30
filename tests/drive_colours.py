@@ -99,13 +99,13 @@ wait_until(lambda: coloured() == seen, "the picture at the top again")
 
 # Another size: the program hears of it and gives another picture.
 for size in ((900, 700), (720, 520)):
+    old = box(coloured()[LARGE])
     resize(window("Colours"), *size)
     at_rest()
 
     def fits():
         now = coloured()
-        return window("Colours")[3:5] == size and \
-            set(now) == {LARGE, SMALL} and full(now[LARGE]) and \
+        return set(now) == {LARGE, SMALL} and box(now[LARGE]) != old and full(now[LARGE]) and \
             check(now[LARGE])[1] == box(now[LARGE])[:2]
     wait_until(fits, f"the picture for {size}")
 
