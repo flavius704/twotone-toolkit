@@ -109,6 +109,7 @@ What happened stands in a `tt_event`. `event.type` says which of the other field
 | `TT_EVENT_CLOSE` | the user wants to close a window. It stays until you call `tt_close()` | `window` |
 | `TT_EVENT_KEY` | a key that nothing in the window uses | `window`, `key`, `modifiers` |
 | `TT_EVENT_ANSWER` | the user answered a question | `item`, `value`, `window` |
+| `TT_EVENT_LOADED` | `tt_read_text()` has read the file, or failed | `item`, `value`, `window` |
 | `TT_EVENT_SORT` | the heading of a table was pressed. Unless you sort it yourself, there is nothing to do | `item` |
 | `TT_EVENT_SIZE` | the place for a picture has another size | `item` |
 | `TT_EVENT_WAKE` | `tt_wake()` was called | |
@@ -343,6 +344,7 @@ int tt_field(int parent, const char *text);
 int tt_password(int parent);
 int tt_number(int parent, int places);
 int tt_area(int parent, const char *text);
+int tt_read_text(int area, int fd);
 
 int tt_set_text(int item, const char *text);
 int tt_text(int item, char *buffer, int size);
@@ -380,6 +382,25 @@ A field sends `TT_EVENT_CHANGE` with each change, and `TT_EVENT_ACTIVATE` when t
 Enter. While the text is not acceptable, call `tt_set_valid(field, 0)`: that shows a sign in the
 field and does nothing else. `tt_set_hint()` is shown while a field is empty. After
 `tt_set_read_only(item, 1)`, the user can select and copy the text, but not change it.
+
+**A text area** has no limit but the memory. It keeps every byte: control characters and bytes that
+are not UTF-8 are shown as a box, and a line can end with `\n` or with `\r\n`. What the user types
+and pastes gets the same line breaks as the first line. To show a file, let the area read it:
+
+```c
+int area = tt_area(window, "");
+int file = open("notes.txt", O_RDONLY);
+
+if (file >= 0) {
+    tt_read_text(area, file); /* returns at once */
+    close(file);
+}
+```
+
+The window stays alive, and the text appears as it comes in. Until `TT_EVENT_LOADED` arrives, the
+user cannot change it, and **you must not save it: it may not be all of the file.** `event.value` is
+0 then, or an error: `TT_ERROR_MEMORY`, or `TT_ERROR_SYSTEM` if the file could not be read to its end.
+After an error the area is empty. `tt_set_text()` stops the reading, and no event comes.
 
 **A number** has digits after the comma, but its value is a whole number of the last digit. With
 one place, 19.5 is the value 195:
@@ -895,9 +916,11 @@ final. After `tt_quit()`, a program may call `tt_init()` again.
 | Fonts of the system in use at the same time | 64 |
 | Width of a menu | 80 letters, or the screen. What is longer ends with dots |
 
-**Text areas are going to change.** In this version they hold 1,000,000 bytes, always break long
-lines, and a program can neither ask for the cursor nor select something. None of that is meant to
-stay. So do not build on it, and always ask `tt_text()` how long a text is.
+A text area has no limit, but `tt_text()` can only return one of up to 2 GB; for more it is
+`TT_ERROR_FULL`. A paste into a field is cut at 10,000 bytes.
+
+**Text areas are going to change.** In this version they always break long lines, and a program can
+neither ask for the cursor nor select something. That is not meant to stay.
 
 **Not there yet:** menus that scroll when they are higher than the screen; asking a table in which
 order its rows are shown; other fonts than the bundled one except on buttons.

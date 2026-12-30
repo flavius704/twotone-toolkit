@@ -9,10 +9,12 @@ import subprocess
 import sys
 
 PIECE = """
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include <twotone.h>
 void stop_machine(void);
 void start_machine(void);

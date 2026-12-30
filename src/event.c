@@ -1,10 +1,13 @@
 #include "event.h"
+#include "area.h"
 #include "ask.h"
 #include "window.h"
 
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -259,6 +262,8 @@ static int sleep_until_readable(int timeout_ms)
 int tt_wait(tt_event *event, int timeout_ms)
 {
     struct timespec start = {0, 0};
+    int has_worked = 0;
+    int is_busy = 0;
 
     if (tti_server == NULL)
         return TT_ERROR_NOT_STARTED;
@@ -269,6 +274,7 @@ int tt_wait(tt_event *event, int timeout_ms)
     tti_ask_tidy();
     for (;;) {
         int result;
+        int left;
 
         while (take_event(event)) {
             if (tti_ask_event(event))
@@ -288,8 +294,23 @@ int tt_wait(tt_event *event, int timeout_ms)
         /* Before sleeping, nothing may be left to do. */
         if (queue_length > 0 || queue_failed || tti_windows_waiting())
             continue;
-        result = sleep_until_readable(timeout_ms > 0 ? time_left(&start, timeout_ms)
-                                                     : timeout_ms);
+        /* A program that does not want to wait gets one step of it for each call. */
+        if (timeout_ms != 0 || !has_worked)
+            is_busy = tti_areas_work();
+        else
+            is_busy = tti_areas_are_busy();
+        has_worked = 1;
+        if (queue_length > 0 || queue_failed || tti_windows_waiting())
+            continue;
+        left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms;
+        if (is_busy && left == 0) { /* a program with its own loop has to come back */
+            tti_ring(wake_pipe[1]);
+            return 0;
+        }
+        /* While there is more of it, this only looks whether something else has happened. */
+        result = sleep_until_readable(is_busy ? 0 : left);
+        if (result == 0 && is_busy)
+            continue;
         if (result <= 0)
             return result;
     }
@@ -324,6 +345,26 @@ void tti_ring(int bell)
     /* If there is no room, enough is waiting there already. */
     while (send(bell, &(char){RUNG}, 1, MSG_NOSIGNAL) < 0 && errno == EINTR)
         ;
+}
+
+/* The signals of the program are not for a thread of ours. */
+int tti_thread(void *(*work)(void *), void *given)
+{
+    pthread_attr_t attributes;
+    pthread_t thread;
+    sigset_t all;
+    sigset_t before;
+    int error;
+
+    if (pthread_attr_init(&attributes) != 0)
+        return TT_ERROR_MEMORY;
+    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &before);
+    error = pthread_create(&thread, &attributes, work, given);
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    pthread_attr_destroy(&attributes);
+    return error == 0 ? 0 : TT_ERROR_SYSTEM;
 }
 
 static int place_of(int fd)

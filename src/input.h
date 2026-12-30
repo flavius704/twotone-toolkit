@@ -22,7 +22,8 @@ void tti_input_open_page(int pages, int number);
 /* The arrow of a scroll bar that the pointer holds down, or TTI_NOWHERE. */
 int tti_input_scroll_part(int item);
 
-void tti_input_scroll_to(int item, int offset);
+void tti_input_scroll_to(int item, int64_t offset);
+tti_rect tti_input_bar_handle(int item); /* the part of the bar that the user drags */
 /* The scroll bar of an item, if it has one, and the pointer on it. */
 void tti_input_draw_bar(tti_picture *picture, int item);
 void tti_input_press_bar(int item, int x, int y);

@@ -11,8 +11,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
-#include <pthread.h>
-#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -242,26 +240,6 @@ static void *work(void *given)
 
 /* ---- Outside of it ---- */
 
-/* The signals of the program are not for this thread. */
-static int start_thread(job *job)
-{
-    pthread_attr_t attributes;
-    pthread_t thread;
-    sigset_t all;
-    sigset_t before;
-    int error;
-
-    if (pthread_attr_init(&attributes) != 0)
-        return TT_ERROR_MEMORY;
-    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
-    sigfillset(&all);
-    pthread_sigmask(SIG_SETMASK, &all, &before);
-    error = pthread_create(&thread, &attributes, work, job);
-    pthread_sigmask(SIG_SETMASK, &before, NULL);
-    pthread_attr_destroy(&attributes);
-    return error == 0 ? 0 : TT_ERROR_SYSTEM;
-}
-
 static int start(int what, const char *text, size_t length, int mounts)
 {
     job *job = malloc(sizeof *job + length);
@@ -284,7 +262,7 @@ static int start(int what, const char *text, size_t length, int mounts)
     job->mounts = mounts;
     job->used = 0;
     memcpy(job->text, text, length);
-    if (job->bell < 0 || start_thread(job) != 0) {
+    if (job->bell < 0 || tti_thread(work, job) != 0) {
         tti_folder_stop(ends[0]);
         close(ends[1]);
         if (job->bell >= 0)

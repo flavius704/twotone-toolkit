@@ -1,4 +1,5 @@
 /* Lists, tables, logs and pictures. */
+#include "area_rows.h"
 #include "compare.h"
 #include "field.h"
 #include "image.h"
@@ -586,7 +587,7 @@ static void check_long_log(void)
 {
     int log = tt_log(window, 1000);
     char text[60];
-    int offset;
+    int64_t offset;
     int line;
     double start = seconds();
 
@@ -600,19 +601,19 @@ static void check_long_log(void)
     printf("3000 lines: %.0f ms\n", (seconds() - start) * 1000);
     /* It shows the end. */
     CHECK(it(log)->offset > 0 && it(log)->offset == it(log)->content - it(log)->seen);
-    CHECK(it(log)->field->line_count == 1000);
+    CHECK(it(log)->field->breaks.rows == 1000);
     tt_add(log, "One more");
     settle();
     CHECK(it(log)->offset == it(log)->content - it(log)->seen);
     /* Who has scrolled back keeps the same lines, also when old ones go. */
     tti_input_scroll_to(tti_item_find(log), it(log)->content / 2);
     offset = it(log)->offset;
-    line = it(log)->field->lines[offset / TTI_LOG_LINE];
-    memcpy(text, it(log)->field->editor.bytes + line, 9);
+    line = (int)row_start(it(log)->field, offset / TTI_LOG_LINE);
+    tti_pieces_copy(&it(log)->field->editor.text, line, text, 9);
     tt_add(log, "And another");
     CHECK(it(log)->offset == offset - TTI_LOG_LINE);
-    line = it(log)->field->lines[it(log)->offset / TTI_LOG_LINE];
-    CHECK(memcmp(text, it(log)->field->editor.bytes + line, 9) == 0);
+    line = (int)row_start(it(log)->field, it(log)->offset / TTI_LOG_LINE);
+    CHECK(memcmp(text, tti_pieces_view(&it(log)->field->editor.text, line, 9), 9) == 0);
     settle();
     CHECK(is_drawn_completely());
     /* More bytes than there is room for. */
@@ -975,9 +976,9 @@ static void check_log_place(void)
     settle();
     CHECK(it(log)->offset > 0 && it(log)->offset == it(log)->content - it(log)->seen);
     tti_input_scroll_to(tti_item_find(log), it(log)->content / 2);
-    before = it(log)->field->lines[it(log)->offset / TTI_LOG_LINE];
+    before = (int)row_start(it(log)->field, it(log)->offset / TTI_LOG_LINE);
     resize_to(window, 420, 420);
-    after = it(log)->field->lines[it(log)->offset / TTI_LOG_LINE];
+    after = (int)row_start(it(log)->field, it(log)->offset / TTI_LOG_LINE);
     CHECK(after <= before && before - after < 100);
     CHECK(is_drawn_completely());
 }

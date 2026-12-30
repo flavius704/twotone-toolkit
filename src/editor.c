@@ -5,9 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* A password is one block, with a zero at the end: no copy of it lies anywhere. */
 const char *tti_editor_text(const tti_editor *editor)
 {
-    return editor->bytes == NULL ? "" : editor->bytes;
+    if (editor->secret)
+        return editor->text.count == 0 ? "" : editor->text.pieces[0].bytes;
+    return tti_pieces_string(&editor->text, 0, (int)editor->text.length);
 }
 
 /* ---- Memory ---- */
@@ -21,39 +24,18 @@ void tti_editor_wipe(char *bytes, int length)
         at[i] = 0;
 }
 
-/* realloc() could leave a copy of a password behind. */
-static int make_room(tti_editor *editor, int length)
-{
-    char *larger;
-    int room;
-
-    if (editor->bytes != NULL && length < editor->room)
-        return 0;
-    room = length < 32 ? 64 : length + length / 2 + 1;
-    larger = malloc((size_t)room);
-    if (larger == NULL)
-        return TT_ERROR_MEMORY;
-    memcpy(larger, tti_editor_text(editor), (size_t)editor->length + 1);
-    if (editor->bytes != NULL && editor->secret)
-        tti_editor_wipe(editor->bytes, editor->room);
-    free(editor->bytes);
-    editor->bytes = larger;
-    editor->room = room;
-    return 0;
-}
-
 static void forget_changes(tti_changes *list)
 {
     for (int i = 0; i < list->count; i++)
-        free(list->changes[i].removed);
+        tti_pieces_free(&list->changes[i].removed);
     list->count = 0;
 }
 
 void tti_editor_free(tti_editor *editor)
 {
-    if (editor->bytes != NULL && editor->secret)
-        tti_editor_wipe(editor->bytes, editor->room);
-    free(editor->bytes);
+    if (editor->secret)
+        tti_pieces_forget(&editor->text);
+    tti_pieces_free(&editor->text);
     forget_changes(&editor->done);
     forget_changes(&editor->undone);
     free(editor->done.changes);
@@ -70,66 +52,92 @@ static int is_mark(int32_t code)
            (code >= 0x1F3FB && code <= 0x1F3FF);
 }
 
-static int32_t code_at(const tti_editor *editor, int at)
-{
-    const char *text = tti_editor_text(editor) + at;
+/* A letter with more parts than this is none: somebody wants us to be slow. */
+enum { LETTER_MOST = 64 };
 
-    return tti_next_character(&text);
+/* The character at this place, or -1 for a byte that is none, and where the next one is. */
+static int32_t read_code(const tti_editor *editor, int64_t at, int64_t *next)
+{
+    char bytes[4];
+    const char *text = bytes;
+    int64_t count = tti_pieces_copy(&editor->text, at, bytes, sizeof bytes);
+    int32_t code = tti_next_within(&text, bytes + count);
+
+    *next = at + (text - bytes);
+    return code;
 }
 
-static int code_after(const tti_editor *editor, int at)
+static int32_t code_at(const tti_editor *editor, int64_t at)
 {
-    const char *start = tti_editor_text(editor);
-    const char *text = start + at;
+    int64_t next;
 
-    tti_next_character(&text);
-    return (int)(text - start);
+    return read_code(editor, at, &next);
 }
 
-static int code_before(const tti_editor *editor, int at)
+static int64_t code_after(const tti_editor *editor, int64_t at)
 {
-    do
-        at--;
-    while (at > 0 && (editor->bytes[at] & 0xC0) == 0x80);
-    return at;
+    int64_t next;
+
+    read_code(editor, at, &next);
+    return next;
 }
 
-/* U+200D joins the letters at both of its sides. */
-static int is_joined(const tti_editor *editor, int at)
+/* The longest character that ends here. The text can have bytes that are none: each of them
+ * stands alone. */
+static int64_t code_before(const tti_editor *editor, int64_t at)
 {
-    return at > 0 && at < editor->length &&
-           (is_mark(code_at(editor, at)) || code_at(editor, code_before(editor, at)) == 0x200D);
+    for (int64_t start = at > 4 ? at - 4 : 0; start < at - 1; start++)
+        if (code_after(editor, start) == at)
+            return start;
+    return at - 1;
 }
 
-int tti_editor_after(const tti_editor *editor, int at)
+/* U+200D joins the letters at both of its sides. A line break can have two bytes. */
+static int is_joined(const tti_editor *editor, int64_t at)
 {
-    if (at >= editor->length)
-        return editor->length;
-    do
+    int32_t code;
+    int32_t before;
+
+    if (at <= 0 || at >= editor->text.length)
+        return 0;
+    code = code_at(editor, at);
+    before = code_at(editor, code_before(editor, at));
+    return is_mark(code) || before == 0x200D || (code == '\n' && before == '\r');
+}
+
+int64_t tti_editor_after(const tti_editor *editor, int64_t at)
+{
+    if (at >= editor->text.length)
+        return editor->text.length;
+    at = code_after(editor, at);
+    for (int i = 0; i < LETTER_MOST && is_joined(editor, at); i++)
         at = code_after(editor, at);
-    while (is_joined(editor, at));
     return at;
 }
 
-int tti_editor_before(const tti_editor *editor, int at)
+int64_t tti_editor_before(const tti_editor *editor, int64_t at)
 {
     if (at <= 0)
         return 0;
-    do
+    at = code_before(editor, at);
+    for (int i = 0; i < LETTER_MOST && is_joined(editor, at); i++)
         at = code_before(editor, at);
-    while (is_joined(editor, at));
     return at;
 }
 
-/* The nearest place that is not inside of a letter. */
-static int whole(const tti_editor *editor, int at)
+int64_t tti_editor_whole(const tti_editor *editor, int64_t at)
 {
     if (at <= 0)
         return 0;
-    if (at >= editor->length)
-        return editor->length;
-    while (at > 0 && ((editor->bytes[at] & 0xC0) == 0x80 || is_joined(editor, at)))
-        at--;
+    if (at >= editor->text.length)
+        return editor->text.length;
+    for (int64_t start = at > 3 ? at - 3 : 0; start < at; start++)
+        if (code_after(editor, start) > at) {
+            at = start;
+            break;
+        }
+    for (int i = 0; i < LETTER_MOST && is_joined(editor, at); i++)
+        at = code_before(editor, at);
     return at;
 }
 
@@ -139,7 +147,7 @@ enum { SPACE, SIGN, WORD };
 
 static int class_of(int32_t code)
 {
-    if (code <= ' ' || code == 0xA0)
+    if (code == ' ' || code == '\t' || code == '\n' || code == '\r' || code == 0xA0)
         return SPACE;
     if (code < 0x80 && code != '_' && !(code >= '0' && code <= '9') &&
         !((code | 32) >= 'a' && (code | 32) <= 'z'))
@@ -147,48 +155,70 @@ static int class_of(int32_t code)
     return WORD;
 }
 
-static int class_at(const tti_editor *editor, int at) { return class_of(code_at(editor, at)); }
-
-int tti_editor_word_after(const tti_editor *editor, int at)
+static int class_at(const tti_editor *editor, int64_t at)
 {
+    return class_of(code_at(editor, at));
+}
+
+static int is_break(const tti_editor *editor, int64_t at)
+{
+    int32_t code = code_at(editor, at);
+
+    return code == '\n' || (code == '\r' && code_at(editor, at + 1) == '\n');
+}
+
+/* A row of a million letters without a space is gone through in steps of this size: nobody
+ * waits for its end. */
+enum { WORD_MOST = 65536 };
+
+int64_t tti_editor_word_after(const tti_editor *editor, int64_t at)
+{
+    int64_t length = editor->text.length;
+    int64_t most = at + WORD_MOST < length ? at + WORD_MOST : length;
     int first;
 
-    if (at >= editor->length)
-        return editor->length;
+    if (at >= length)
+        return length;
     first = class_at(editor, at);
-    while (at < editor->length && class_at(editor, at) == first)
+    while (at < most && class_at(editor, at) == first)
         at = tti_editor_after(editor, at);
-    while (at < editor->length && class_at(editor, at) == SPACE)
+    while (at < most && class_at(editor, at) == SPACE)
         at = tti_editor_after(editor, at);
     return at;
 }
 
-int tti_editor_word_before(const tti_editor *editor, int at)
+int64_t tti_editor_word_before(const tti_editor *editor, int64_t at)
 {
+    int64_t least = at > WORD_MOST ? at - WORD_MOST : 0;
     int last;
 
-    while (at > 0 && class_at(editor, tti_editor_before(editor, at)) == SPACE)
+    while (at > least && class_at(editor, tti_editor_before(editor, at)) == SPACE)
         at = tti_editor_before(editor, at);
-    if (at == 0)
-        return 0;
+    if (at <= least)
+        return at;
     last = class_at(editor, tti_editor_before(editor, at));
-    while (at > 0 && class_at(editor, tti_editor_before(editor, at)) == last)
+    while (at > least && class_at(editor, tti_editor_before(editor, at)) == last)
         at = tti_editor_before(editor, at);
     return at;
 }
 
-void tti_editor_select_word(tti_editor *editor, int at)
+void tti_editor_select_word(tti_editor *editor, int64_t at)
 {
-    int from = at = whole(editor, at);
+    int64_t length = editor->text.length;
+    int64_t from = at = tti_editor_whole(editor, at);
+    int64_t least;
+    int64_t most;
     int class;
 
-    if (at == editor->length && at > 0)
+    if (at == length && at > 0)
         from = at = tti_editor_before(editor, at);
+    least = at > WORD_MOST ? at - WORD_MOST : 0;
+    most = at + WORD_MOST < length ? at + WORD_MOST : length;
     class = class_at(editor, at);
-    while (from > 0 && class_at(editor, tti_editor_before(editor, from)) == class &&
-           editor->bytes[tti_editor_before(editor, from)] != '\n')
+    while (from > least && class_at(editor, tti_editor_before(editor, from)) == class &&
+           !is_break(editor, tti_editor_before(editor, from)))
         from = tti_editor_before(editor, from);
-    while (at < editor->length && class_at(editor, at) == class && editor->bytes[at] != '\n')
+    while (at < most && class_at(editor, at) == class && !is_break(editor, at))
         at = tti_editor_after(editor, at);
     editor->mark = from;
     editor->cursor = at;
@@ -231,53 +261,155 @@ int tti_editor_clean(const tti_editor *editor, char *bytes, int length)
     return used;
 }
 
+/* ---- Line breaks ---- */
+
+/* A text keeps the kind of line break that it has. The first one decides. */
+static void look_at_breaks(tti_editor *editor, int64_t from)
+{
+    int64_t at;
+    char before = '\0';
+
+    if (editor->knows_break || editor->one_line)
+        return;
+    at = tti_pieces_find(&editor->text, from, '\n');
+    if (at < 0)
+        return;
+    if (at > 0)
+        tti_pieces_copy(&editor->text, at - 1, &before, 1);
+    editor->knows_break = 1;
+    editor->with_return = before == '\r';
+}
+
+const char *tti_editor_break(const tti_editor *editor)
+{
+    return editor->with_return ? "\r\n" : "\n";
+}
+
+/* Is there a line break of the other kind? */
+static int has_other_break(const tti_editor *editor, const tti_pieces *text)
+{
+    char before = '\0';
+    int64_t length;
+
+    for (int64_t at = 0; at < text->length; at += length) {
+        const char *bytes = tti_pieces_at(text, at, &length);
+        for (int64_t i = 0; i < length; i++) {
+            if (bytes[i] == '\n' && (before == '\r') != editor->with_return)
+                return 1;
+            before = bytes[i];
+        }
+    }
+    return 0;
+}
+
+int tti_editor_adapt(const tti_editor *editor, tti_pieces *text)
+{
+    tti_pieces adapted = {0};
+    char before = '\0';
+
+    if (!has_other_break(editor, text))
+        return 0;
+    for (int64_t at = 0; at < text->length;) {
+        int64_t length;
+        const char *bytes = tti_pieces_at(text, at, &length);
+        const char *feed = memchr(bytes, '\n', (size_t)length);
+        int64_t kept = feed == NULL ? length : feed - bytes;
+        int error = 0;
+        at += kept + (feed != NULL);
+        /* The \r may be the last byte before a feed in the next piece. */
+        if (kept > 0) {
+            if (before == '\r')
+                error = tti_pieces_append(&adapted, "\r", 1);
+            before = bytes[kept - 1];
+            if (error == 0)
+                error = tti_pieces_append(&adapted, bytes, kept - (before == '\r'));
+        }
+        if (feed != NULL && error == 0) {
+            error = tti_pieces_append(&adapted, tti_editor_break(editor),
+                                      1 + editor->with_return);
+            before = '\0';
+        }
+        if (at == text->length && before == '\r' && error == 0)
+            error = tti_pieces_append(&adapted, "\r", 1);
+        if (error != 0) {
+            tti_pieces_free(&adapted);
+            return error;
+        }
+    }
+    tti_pieces_free(text);
+    *text = adapted;
+    return 0;
+}
+
 /* ---- Changes ---- */
 
 /* Where a text has to be cut so that at most this many bytes stay. */
-static int cut(const char *bytes, int length, int most)
+static int cut(const char *bytes, int length, int64_t most)
 {
     if (length <= most)
         return length;
     while (most > 0 && (bytes[most] & 0xC0) == 0x80)
         most--;
-    return most;
+    return (int)most;
 }
 
-/* Puts these bytes where `length` others were. There must be room. */
-static void put(tti_editor *editor, int at, int length, const char *bytes, int added)
+/* A password is written anew each time, and the old one is wiped. */
+static int replace_secret(tti_editor *editor, int64_t from, int64_t to, const tti_pieces *fresh)
 {
-    memmove(editor->bytes + at + added, editor->bytes + at + length,
-            (size_t)(editor->length - at - length) + 1);
-    if (added > 0)
-        memcpy(editor->bytes + at, bytes, (size_t)added);
-    if (editor->secret && added < length) /* what was moved is still there, too */
-        tti_editor_wipe(editor->bytes + editor->length + added - length + 1, length - added);
-    editor->length += added - length;
+    const char *old = tti_editor_text(editor);
+    int64_t rest = editor->text.length - to;
+    int64_t length = from + fresh->length + rest;
+    tti_block *block = tti_block_new(length + 1);
+    tti_pieces text = {0};
+
+    if (block == NULL || tti_pieces_reserve(&text, 1) != 0) {
+        tti_block_leave(block);
+        return TT_ERROR_MEMORY;
+    }
+    memcpy(block->bytes, old, (size_t)from);
+    tti_pieces_copy(fresh, 0, block->bytes + from, fresh->length);
+    memcpy(block->bytes + from + fresh->length, old + to, (size_t)rest);
+    block->bytes[length] = '\0';
+    tti_pieces_add(&text, block, block->bytes, length);
+    tti_block_leave(block);
+    tti_pieces_forget(&editor->text);
+    editor->text = text;
+    return 0;
+}
+
+/* Puts these bytes where others were. */
+static int put(tti_editor *editor, int64_t at, int64_t length, const tti_pieces *fresh)
+{
+    int error = editor->secret ? replace_secret(editor, at, at + length, fresh)
+                               : tti_pieces_replace(&editor->text, at, at + length, fresh);
+
+    if (error != 0)
+        return error;
     editor->changes++;
     editor->changed_at = at;
-    editor->changed_to = at + added;
-    editor->changed_by = added - length;
+    editor->changed_to = at + fresh->length;
+    editor->changed_by = fresh->length - length;
+    if (fresh->length > 0)
+        look_at_breaks(editor, at);
+    return 0;
 }
 
 /* Notes what will be lost. If there is no memory for it, the change cannot be undone,
  * and neither can those before it. */
-static void note(tti_changes *list, const tti_editor *editor, int at, int length, int added)
+static void note(tti_changes *list, const tti_editor *editor, int64_t at, int64_t length,
+                 int64_t added)
 {
-    tti_change change = {at, added, NULL, length};
+    tti_change change = {at, added, {0}};
 
     if (list->changes == NULL)
         list->changes = malloc(TTI_CHANGES_MOST * sizeof *list->changes);
-    if (length > 0)
-        change.removed = malloc((size_t)length);
-    if (list->changes == NULL || (length > 0 && change.removed == NULL)) {
-        free(change.removed);
+    if (list->changes == NULL ||
+        tti_pieces_part(&editor->text, at, at + length, &change.removed) != 0) {
         forget_changes(list);
         return;
     }
-    if (length > 0)
-        memcpy(change.removed, editor->bytes + at, (size_t)length);
     if (list->count == TTI_CHANGES_MOST) {
-        free(list->changes[0].removed);
+        tti_pieces_free(&list->changes[0].removed);
         list->count--;
         memmove(list->changes, list->changes + 1, (size_t)list->count * sizeof change);
     }
@@ -285,68 +417,82 @@ static void note(tti_changes *list, const tti_editor *editor, int at, int length
 }
 
 /* All changes of the user come through here. */
-static int change(tti_editor *editor, int from, int to, const char *bytes, int length)
+static int change(tti_editor *editor, int64_t from, int64_t to, const tti_pieces *fresh)
 {
     int error;
 
-    length = cut(bytes, length, editor->most - (editor->length - (to - from)));
-    if (length <= 0 && from == to)
+    if (fresh->length == 0 && from == to)
         return 0;
-    error = make_room(editor, editor->length - (to - from) + length);
+    error = tti_pieces_reserve(&editor->text, fresh->count + 2);
     if (error != 0)
         return error;
-    if (!editor->secret) {
+    if (editor->secret) {
+        error = put(editor, from, to - from, fresh);
+        if (error != 0)
+            return error;
+    } else {
         tti_changes *done = &editor->done;
         if (editor->is_typing && from == to && done->count > 0 &&
             done->changes[done->count - 1].at + done->changes[done->count - 1].added == from)
-            done->changes[done->count - 1].added += length;
+            done->changes[done->count - 1].added += fresh->length;
         else
-            note(done, editor, from, to - from, length);
+            note(done, editor, from, to - from, fresh->length);
         forget_changes(&editor->undone);
+        put(editor, from, to - from, fresh); /* there is room */
     }
-    put(editor, from, to - from, bytes, length);
-    editor->cursor = editor->mark = whole(editor, from + length);
+    editor->cursor = editor->mark = tti_editor_whole(editor, from + fresh->length);
     editor->is_typing = 0;
     return 0;
 }
 
-int tti_editor_set(tti_editor *editor, const char *bytes, int length)
+int tti_editor_set(tti_editor *editor, const char *bytes, int64_t length)
 {
+    tti_pieces fresh = {0};
     int error;
 
-    length = cut(bytes, length, editor->most);
-    error = make_room(editor, length);
+    if (length > editor->most)
+        length = cut(bytes, (int)length, editor->most);
+    error = tti_pieces_append(&fresh, bytes, length);
+    if (error == 0 && editor->secret)
+        error = replace_secret(editor, 0, editor->text.length, &fresh);
+    if (editor->secret) {
+        tti_pieces_forget(&fresh);
+    } else if (error == 0) {
+        tti_pieces_free(&editor->text);
+        editor->text = fresh;
+    } else {
+        tti_pieces_free(&fresh);
+    }
     if (error != 0)
         return error;
-    if (editor->secret)
-        tti_editor_wipe(editor->bytes, editor->room);
-    memcpy(editor->bytes, bytes, (size_t)length);
-    editor->bytes[length] = '\0';
-    editor->length = editor->cursor = editor->mark = length;
-    editor->is_typing = 0;
+    editor->cursor = editor->mark = editor->text.length;
+    editor->is_typing = editor->knows_break = editor->with_return = 0;
+    look_at_breaks(editor, 0);
     forget_changes(&editor->done);
     forget_changes(&editor->undone);
     return 0;
 }
 
-int tti_editor_append(tti_editor *editor, const char *bytes, int length)
+int tti_editor_append(tti_editor *editor, const tti_pieces *fresh)
 {
-    int was_at_end = editor->cursor == editor->length && editor->mark == editor->length;
-    int error = make_room(editor, editor->length + length);
+    int64_t length = editor->text.length;
+    int was_at_end = editor->cursor == length && editor->mark == length;
+    int error = put(editor, length, 0, fresh);
+
+    if (error == 0 && was_at_end)
+        editor->cursor = editor->mark = editor->text.length;
+    return error;
+}
+
+int tti_editor_drop(tti_editor *editor, int64_t length)
+{
+    int error = put(editor, 0, length, &(tti_pieces){0});
 
     if (error != 0)
         return error;
-    put(editor, editor->length, 0, bytes, length);
-    if (was_at_end)
-        editor->cursor = editor->mark = editor->length;
-    return 0;
-}
-
-void tti_editor_drop(tti_editor *editor, int length)
-{
-    put(editor, 0, length, "", 0);
     editor->cursor = editor->cursor > length ? editor->cursor - length : 0;
     editor->mark = editor->mark > length ? editor->mark - length : 0;
+    return 0;
 }
 
 int tti_editor_type(tti_editor *editor, const char *bytes, int length)
@@ -359,20 +505,45 @@ int tti_editor_type(tti_editor *editor, const char *bytes, int length)
     return error;
 }
 
+/* What is typed goes on where the last letter was written, so that a word is one piece. */
 int tti_editor_paste(tti_editor *editor, const char *bytes, int length)
 {
-    return change(editor, tti_editor_from(editor), tti_editor_to(editor), bytes, length);
+    tti_pieces fresh = {0};
+    int64_t kept = editor->text.length - (tti_editor_to(editor) - tti_editor_from(editor));
+    int error;
+
+    length = cut(bytes, length, editor->most - kept);
+    fresh.spare = editor->text.spare;
+    editor->text.spare = NULL;
+    error = tti_pieces_append(&fresh, bytes, length);
+    editor->text.spare = fresh.spare;
+    fresh.spare = NULL;
+    if (error == 0)
+        error = tti_editor_insert(editor, &fresh);
+    if (editor->secret) {
+        /* The spare block is where the letters were written first. */
+        tti_pieces_forget(&fresh);
+        tti_block_leave(editor->text.spare);
+        editor->text.spare = NULL;
+    }
+    tti_pieces_free(&fresh);
+    return error;
 }
 
-int tti_editor_remove(tti_editor *editor, int to)
+int tti_editor_insert(tti_editor *editor, const tti_pieces *fresh)
 {
-    int from = editor->cursor;
+    return change(editor, tti_editor_from(editor), tti_editor_to(editor), fresh);
+}
+
+int tti_editor_remove(tti_editor *editor, int64_t to)
+{
+    int64_t from = editor->cursor;
 
     if (editor->cursor != editor->mark) {
         from = tti_editor_from(editor);
         to = tti_editor_to(editor);
     }
-    return change(editor, from < to ? from : to, from < to ? to : from, "", 0);
+    return change(editor, from < to ? from : to, from < to ? to : from, &(tti_pieces){0});
 }
 
 /* Takes the last change of one list back, and notes in the other how to do it again. */
@@ -384,15 +555,15 @@ static int take_back(tti_editor *editor, tti_changes *from, tti_changes *to)
     if (from->count == 0)
         return 0;
     last = from->changes[from->count - 1];
-    error = make_room(editor, editor->length - last.added + last.length);
+    error = tti_pieces_reserve(&editor->text, last.removed.count + 2);
     if (error != 0)
         return error;
     from->count--;
-    note(to, editor, last.at, last.added, last.length);
-    put(editor, last.at, last.added, last.removed, last.length);
-    free(last.removed);
-    editor->cursor = editor->mark = whole(editor, last.at + last.length);
+    note(to, editor, last.at, last.added, last.removed.length);
+    put(editor, last.at, last.added, &last.removed);
+    editor->cursor = editor->mark = tti_editor_whole(editor, last.at + last.removed.length);
     editor->is_typing = 0;
+    tti_pieces_free(&last.removed);
     return 0;
 }
 
@@ -408,19 +579,19 @@ int tti_editor_redo(tti_editor *editor)
 
 /* ---- Cursor and selection ---- */
 
-int tti_editor_from(const tti_editor *editor)
+int64_t tti_editor_from(const tti_editor *editor)
 {
     return editor->cursor < editor->mark ? editor->cursor : editor->mark;
 }
 
-int tti_editor_to(const tti_editor *editor)
+int64_t tti_editor_to(const tti_editor *editor)
 {
     return editor->cursor < editor->mark ? editor->mark : editor->cursor;
 }
 
-void tti_editor_move(tti_editor *editor, int to, int select)
+void tti_editor_move(tti_editor *editor, int64_t to, int select)
 {
-    editor->cursor = whole(editor, to);
+    editor->cursor = tti_editor_whole(editor, to);
     if (!select)
         editor->mark = editor->cursor;
     editor->is_typing = 0;

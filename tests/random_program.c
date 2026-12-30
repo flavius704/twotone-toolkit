@@ -10,6 +10,7 @@
 #include "window.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,6 +51,8 @@ static const char *any_text(void)
     /* Rare, because such a window is huge and takes all the time. */
     return below(3000) == 0 ? long_text + 1 : texts[below(12)];
 }
+
+static int own_file = -1;
 
 static void check(int result)
 {
@@ -206,7 +209,14 @@ static void call_something(void)
     case 51: keep(tt_field(any_handle(), any_text())); break;
     case 52: keep(tt_password(any_handle())); break;
     case 53:
-    case 54: keep(tt_area(any_handle(), any_text())); break;
+        keep(tt_area(any_handle(), any_text()));
+        break;
+    case 54:
+        /* The end of this program itself, with zeros and everything else in it, or a wrong
+         * descriptor. */
+        lseek(own_file, -below(200000), SEEK_END);
+        check(tt_read_text(any_handle(), below(9) ? own_file : -1));
+        break;
     case 55:
     case 56: keep(tt_number(any_handle(), below(4) ? below(4) : any_number())); break;
     case 57: check(tt_text(any_handle(), copied, below(5) ? below(200) : any_number() % 200));
@@ -330,8 +340,9 @@ int main(int count, char **arguments)
     setenv("TT_COLOURS", schemes[below(4)], 1);
     memset(long_text, 'W', sizeof long_text - 1);
     end = time(NULL) + atoi(arguments[2]);
+    own_file = open(arguments[0], O_RDONLY);
     result = tt_init(TT_API_1);
-    if (result != 0)
+    if (result != 0 || own_file < 0)
         return 1;
     while (time(NULL) < end) {
         alarm(60); /* a tt_wait() that never returns has to be noticed */

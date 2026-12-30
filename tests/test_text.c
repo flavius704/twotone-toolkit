@@ -1,5 +1,6 @@
 /* Fields, numbers and text areas, as the user meets them. */
 #include "redraw.h"
+#include "area_rows.h"
 #include "clipboard.h"
 #include "field.h"
 #include "menu.h"
@@ -41,7 +42,10 @@ static int heard(int item)
     return type;
 }
 
-static int cursor(int item) { return tti_items[tti_item_find(item)].field->editor.cursor; }
+static int64_t cursor(int item)
+{
+    return tti_items[tti_item_find(item)].field->editor.cursor;
+}
 
 static void click(int item, int x, int y, uint32_t time)
 {
@@ -130,7 +134,7 @@ static void check_field(void)
     key(window, 'y', TT_CTRL);
     CHECK(has(field, "one "));
     /* Lines become spaces in a field. */
-    tti_clipboard_offer(TTI_CLIPBOARD, "a\r\nb\tc", 6);
+    offer(TTI_CLIPBOARD, "a\r\nb\tc");
     key(window, 'a', TT_CTRL);
     key(window, 'v', TT_CTRL);
     CHECK(has(field, "a b c") || has(field, "a  b c"));
@@ -182,7 +186,7 @@ static void check_focus(void)
     CHECK(has(field, "x")); /* what is typed replaces all */
     CHECK(tt_set_focus(hidden) == TT_ERROR_VALUE);
     /* The middle button does nothing behind a dialog. */
-    tti_clipboard_offer(TTI_SELECTED, "y", 1);
+    offer(TTI_SELECTED, "y");
     tti_middle(place_of(window), tti_items[tti_item_find(behind)].rect.x + 20,
                tti_items[tti_item_find(behind)].rect.y + 10, 0);
     CHECK(has(behind, ""));
@@ -221,20 +225,19 @@ static void check_mouse(void)
 static void check_password(void)
 {
     int field = tt_password(window);
-    int length;
 
     settle();
     point(TTI_PRESS, field);
     point(TTI_RELEASE, field);
-    tti_clipboard_offer(TTI_CLIPBOARD, "old", 3);
-    tti_clipboard_offer(TTI_SELECTED, "older", 5);
+    offer(TTI_CLIPBOARD, "old");
+    offer(TTI_SELECTED, "older");
     type("secret");
     CHECK(has(field, "secret"));
     key(window, 'a', TT_CTRL);
     key(window, 'c', TT_CTRL);
     key(window, 'x', TT_CTRL);
-    CHECK(strcmp(tti_clipboard_text(TTI_CLIPBOARD, &length), "old") == 0);
-    CHECK(strcmp(tti_clipboard_text(TTI_SELECTED, &length), "older") == 0);
+    CHECK(is_offered(TTI_CLIPBOARD, "old"));
+    CHECK(is_offered(TTI_SELECTED, "older"));
     CHECK(has(field, "secret"));
 }
 
@@ -331,7 +334,6 @@ static void check_reading(void)
 static void check_area(void)
 {
     int area = tt_area(window, "one\ntwo\nthree");
-    tti_field *field = tti_items[tti_item_find(area)].field;
 
     CHECK(tt_button(window, "Next") > 0);
     settle();
@@ -360,22 +362,12 @@ static void check_area(void)
         static const int keys[] = {'a', 'b', ' ', ' ', TT_KEY_ENTER, 0x10D, TT_KEY_BACKSPACE,
                                    TT_KEY_DELETE, TT_KEY_LEFT, TT_KEY_UP, TT_KEY_DOWN, 'v'};
         int symbol = keys[next_number() % 12];
-        int count;
-        int *kept;
         /* The lines near a change are broken again, the others are kept. That has to give
          * the same as breaking all of them. */
         if (i % 100 == 0)
-            tti_clipboard_offer(TTI_CLIPBOARD, "many words and\na second line, too", 33);
+            offer(TTI_CLIPBOARD, "many words and\na second line, too");
         key(window, symbol, symbol == 'v' ? TT_CTRL : next_number() % 9 == 0 ? TT_SHIFT : 0);
-        count = field->line_count;
-        kept = malloc((size_t)count * sizeof *kept);
-        CHECK(kept != NULL);
-        memcpy(kept, field->lines, (size_t)count * sizeof *kept);
-        field->width = -1; /* as if the window had another size now */
-        tti_field_fit(tti_item_find(area));
-        CHECK(field->line_count == count &&
-              memcmp(kept, field->lines, (size_t)count * sizeof *kept) == 0);
-        free(kept);
+        CHECK(is_broken_right(tti_item_find(area)));
     }
 }
 
@@ -468,26 +460,6 @@ static void check_alt_and_mouse(void)
     }
 }
 
-/* Is the table of lines the same as after breaking everything? */
-static int is_broken_right(int item)
-{
-    tti_field *field = tti_items[tti_item_find(item)].field;
-    int count = field->line_count;
-    int *lines = malloc((size_t)count * sizeof *lines);
-    int width = field->width;
-    int is_right;
-
-    if (lines == NULL)
-        return 0;
-    memcpy(lines, field->lines, (size_t)count * sizeof *lines);
-    field->width = -1;
-    tti_field_fit(tti_item_find(item));
-    is_right = field->width == width && field->line_count == count &&
-               memcmp(lines, field->lines, (size_t)count * sizeof *lines) == 0;
-    free(lines);
-    return is_right;
-}
-
 /* An input method can send a whole sentence. It is one change, and one undo. */
 static void check_sentence(void)
 {
@@ -504,15 +476,15 @@ static void check_sentence(void)
     key(window, TT_KEY_HOME, TT_CTRL);
     tti_key(place_of(window), TTI_KEY_DOWN, 50, 0, 0, sentence, 0);
     settle();
-    CHECK(tt_text(area, NULL, 0) == 1200 + 598 && is_broken_right(area));
+    CHECK(tt_text(area, NULL, 0) == 1200 + 598 && is_broken_right(tti_item_find(area)));
     /* The same instead of a selection. */
     key(window, TT_KEY_END, TT_CTRL | TT_SHIFT);
     tti_key(place_of(window), TTI_KEY_DOWN, 50, 0, 0, sentence, 0);
-    CHECK(tt_text(area, NULL, 0) == 598 + 598 && is_broken_right(area));
+    CHECK(tt_text(area, NULL, 0) == 598 + 598 && is_broken_right(tti_item_find(area)));
     key(window, 'z', TT_CTRL);
-    CHECK(tt_text(area, NULL, 0) == 1200 + 598 && is_broken_right(area));
+    CHECK(tt_text(area, NULL, 0) == 1200 + 598 && is_broken_right(tti_item_find(area)));
     key(window, 'z', TT_CTRL);
-    CHECK(tt_text(area, sentence, sizeof sentence) == 1200 && is_broken_right(area));
+    CHECK(tt_text(area, sentence, sizeof sentence) == 1200 && is_broken_right(tti_item_find(area)));
     CHECK(strncmp(sentence, text, sizeof sentence - 1) == 0);
 }
 
@@ -654,17 +626,16 @@ static void check_bar(void)
 {
     int area = tt_area(window, "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nn\no\np\nq\nr\ns\nt");
     tti_rect bar;
-    int length;
 
     CHECK(tt_set_focus(area) == 0);
     settle();
     key(window, 'a', TT_CTRL);
-    tti_clipboard_offer(TTI_SELECTED, "other", 5);
+    offer(TTI_SELECTED, "other");
     bar = tti_layout_scroll_bar(&tti_items[tti_item_find(area)]);
     tti_pointer(place_of(window), TTI_PRESS, bar.x + 5, bar.y + bar.height - 5, 0);
     tti_pointer(place_of(window), TTI_RELEASE, bar.x + 5, bar.y + bar.height - 5, 0);
     CHECK(tti_items[tti_item_find(area)].offset > 0);
-    CHECK(strcmp(tti_clipboard_text(TTI_SELECTED, &length), "other") == 0);
+    CHECK(is_offered(TTI_SELECTED, "other"));
 }
 
 /* The eye shows the password until it is pressed again or the user goes elsewhere. */
@@ -673,7 +644,6 @@ static void check_eye(void)
     int secret = tt_password(window);
     int plain = tt_field(window, "");
     const tti_item *it = &tti_items[tti_item_find(secret)];
-    int length;
 
     CHECK(tt_set_focus(secret) == 0);
     settle();
@@ -688,10 +658,10 @@ static void check_eye(void)
         settle();
         CHECK(is_drawn_completely());
         /* It can be seen, but still not copied. */
-        tti_clipboard_offer(TTI_CLIPBOARD, "old", 3);
+        offer(TTI_CLIPBOARD, "old");
         key(window, 'a', TT_CTRL);
         key(window, 'c', TT_CTRL);
-        CHECK(strcmp(tti_clipboard_text(TTI_CLIPBOARD, &length), "old") == 0);
+        CHECK(is_offered(TTI_CLIPBOARD, "old"));
         switch (how) {
         case 0: key(window, 'e', TT_CTRL); break;
         case 1: key(window, TT_KEY_TAB, 0); break;
@@ -728,26 +698,31 @@ static void check_forgotten(void)
 {
     int secret = tt_password(window);
     tti_editor *editor = &tti_items[tti_item_find(secret)].field->editor;
+    tti_block *old[8];
+    int count = 0;
 
     CHECK(tt_set_focus(secret) == 0);
     settle();
-    /* What was in fresh memory before is not ours. */
-    key(window, 'c', 0);
-    CHECK(editor->length == 1 && editor->room > 22);
-    memset(editor->bytes + 1, 0, (size_t)editor->room - 1);
-    for (const char *at = "orrect horse battery"; *at != '\0'; at++)
+    /* The memory where it was before each change is not given back while we look. */
+    for (const char *at = "corrEct"; *at != '\0'; at++) {
         key(window, *at, 0);
-    CHECK(editor->length == 21);
+        old[count] = editor->text.pieces[0].block;
+        old[count++]->users++;
+        CHECK(editor->text.length == count && editor->text.spare == NULL);
+    }
+    CHECK(has(secret, "corrEct"));
     key(window, TT_KEY_BACKSPACE, 0);
+    old[count] = editor->text.pieces[0].block;
+    old[count++]->users++;
     key(window, TT_KEY_HOME, 0);
     key(window, TT_KEY_DELETE, 0);
-    CHECK(has(secret, "orrect horse batter"));
-    for (int i = editor->length; i < editor->room; i++)
-        CHECK(editor->bytes[i] == 0);
-    key(window, 'a', TT_CTRL);
-    key(window, TT_KEY_DELETE, 0);
-    for (int i = 0; i < editor->room; i++)
-        CHECK(editor->bytes[i] == 0);
+    CHECK(has(secret, "orrEc"));
+    for (int i = 0; i < count; i++) {
+        for (int at = 0; at < old[i]->size; at++)
+            CHECK(old[i]->bytes[at] == 0);
+        CHECK(old[i]->users == 1);
+        tti_block_leave(old[i]);
+    }
 }
 
 /* The cursor stays in sight when the window gets narrower, but nothing moves for a reader. */
@@ -767,9 +742,7 @@ static void check_resized(void)
         key(window, TT_KEY_DOWN, 0);
     resize_to(window, 250, 260);
     {
-        int line = 0;
-        while (line + 1 < item->field->line_count && item->field->lines[line + 1] <= cursor(area))
-            line++;
+        int64_t line = tti_row_at(&item->field->breaks, &item->field->editor, cursor(area)).number;
         CHECK(line > 40 && line * TTI_AREA_LINE + TTI_AREA_ABOVE >= item->offset);
         CHECK((line + 1) * TTI_AREA_LINE + TTI_AREA_ABOVE <= item->offset + item->seen);
     }

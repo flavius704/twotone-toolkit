@@ -2,6 +2,7 @@
 #include "system_font.h"
 
 #include <limits.h>
+#include <string.h>
 
 const unsigned char *tti_font_letter(const tti_font *font, int32_t code)
 {
@@ -62,6 +63,26 @@ int32_t tti_next_character(const char **text)
     return code;
 }
 
+int32_t tti_next_within(const char **text, const char *end)
+{
+    char last[5] = {0};
+    const char *at = last;
+    int32_t code;
+
+    if (end == NULL)
+        return tti_next_character(text);
+    if (*text < end && **text == '\0') {
+        (*text)++;
+        return -1;
+    }
+    if (end - *text >= 4)
+        return tti_next_character(text);
+    memcpy(last, *text, (size_t)(end - *text));
+    code = tti_next_character(&at);
+    *text += at - last;
+    return code;
+}
+
 int tti_text_length(const char *text)
 {
     int length = 0;
@@ -105,8 +126,7 @@ static int width_until(const tti_font *font, const char *text, const char *end)
     int width = 0;
     int32_t code;
 
-    while (width < TTI_TEXT_WIDTH_MOST && text != end &&
-           (code = tti_next_character(&text)) != 0)
+    while (width < TTI_TEXT_WIDTH_MOST && (code = tti_next_within(&text, end)) != 0)
         width += tti_letter_width(font, code);
     return width < TTI_TEXT_WIDTH_MOST ? width : TTI_TEXT_WIDTH_MOST;
 }
@@ -117,7 +137,7 @@ int tti_drawn_width(const tti_font *font, const char *text, int bytes, int scale
     int pixels = 0;
 
     while (pixels < TTI_TEXT_WIDTH_MOST && text < end) {
-        int32_t code = tti_next_character(&text);
+        int32_t code = tti_next_within(&text, end);
         pixels += font->outlines == NULL ? tti_letter_width(font, code) * scale
                                          : tti_system_letter(font, code, scale)->advance;
     }

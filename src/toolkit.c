@@ -1,4 +1,5 @@
 /* The public functions for items, and the About box. */
+#include "area.h"
 #include "event.h"
 #include "field.h"
 #include "input.h"
@@ -12,6 +13,7 @@
 #include "twotone.h"
 #include "window.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -146,7 +148,7 @@ static int most_of(int kind)
 {
     return kind == TTI_WINDOW  ? TTI_TITLE_MOST
            : kind == TTI_FIELD ? TTI_FIELD_MOST
-           : kind == TTI_AREA  ? TTI_AREA_MOST
+           : kind == TTI_AREA  ? INT_MAX
                                : TTI_TEXT_MOST;
 }
 
@@ -409,6 +411,28 @@ int tti_give_text(const char *text, char *buffer, int size)
     return length;
 }
 
+/* The same for a text that may lie in many pieces. */
+static int give_field(const tti_pieces *text, char *buffer, int size)
+{
+    int length = (int)text->length;
+    int kept;
+
+    if (size < 0 || (buffer == NULL && size > 0))
+        return TT_ERROR_VALUE;
+    if (text->length > INT_MAX)
+        return TT_ERROR_FULL;
+    if (size == 0)
+        return length;
+    kept = (int)tti_pieces_copy(text, 0, buffer, size);
+    if (kept == size) { /* no half letters */
+        kept--;
+        while (kept > 0 && kept > size - 4 && (buffer[kept] & 0xC0) == 0x80)
+            kept--;
+    }
+    buffer[kept] = '\0';
+    return length;
+}
+
 int tt_text(int handle, char *buffer, int size)
 {
     int item = tti_find_own(handle);
@@ -417,10 +441,18 @@ int tt_text(int handle, char *buffer, int size)
         return item;
     if (!has_text(tti_items[item].kind) && tti_items[item].field == NULL)
         return TT_ERROR_HANDLE;
-    return tti_give_text(tti_items[item].field != NULL
-                             ? tti_editor_text(&tti_items[item].field->editor)
-                             : tti_items[item].text,
-                         buffer, size);
+    if (tti_items[item].field != NULL)
+        return give_field(&tti_items[item].field->editor.text, buffer, size);
+    return tti_give_text(tti_items[item].text, buffer, size);
+}
+
+int tt_read_text(int handle, int fd)
+{
+    int item = tti_find_kind(handle, TTI_AREA);
+
+    if (item < 0)
+        return item;
+    return fd < 0 ? TT_ERROR_VALUE : tti_area_read(item, fd);
 }
 
 /* Something that the user can write in. */

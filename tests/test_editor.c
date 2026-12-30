@@ -10,20 +10,26 @@
 
 static tti_editor editor;
 
-static void start(int one_line, int most, const char *text)
+/* All of it, also when it has several lines. */
+static const char *whole(void)
+{
+    return tti_pieces_string(&editor.text, 0, (int)editor.text.length);
+}
+
+static void start(int one_line, int most, const char *is_there)
 {
     tti_editor_free(&editor);
     editor.one_line = one_line;
     editor.most = most;
-    CHECK(tti_editor_set(&editor, text, (int)strlen(text)) == 0);
+    CHECK(tti_editor_set(&editor, is_there, (int64_t)strlen(is_there)) == 0);
 }
 
 static int is(const char *text, int cursor)
 {
-    if (strcmp(tti_editor_text(&editor), text) == 0 && editor.cursor == cursor &&
-        editor.length == (int)strlen(text))
+    if (strcmp(whole(), text) == 0 && editor.cursor == cursor &&
+        editor.text.length == (int)strlen(text))
         return 1;
-    fprintf(stderr, "is \"%s\", %d\n", tti_editor_text(&editor), editor.cursor);
+    fprintf(stderr, "is \"%s\", %d\n", whole(), (int)editor.cursor);
     return 0;
 }
 
@@ -55,7 +61,7 @@ static void check_letters(void)
     CHECK(editor.cursor == 7 && editor.mark == 1);
     tti_editor_move(&editor, 4, 0);
     CHECK(tti_editor_remove(&editor, tti_editor_before(&editor, 4)) == 0);
-    CHECK(editor.cursor == 1 && strncmp(tti_editor_text(&editor), "a\xC5\xA1 ", 4) == 0);
+    CHECK(editor.cursor == 1 && strncmp(whole(), "a\xC5\xA1 ", 4) == 0);
 }
 
 static void check_words(void)
@@ -140,16 +146,20 @@ static void check_foreign(void)
 
 static void check_password(void)
 {
-    char *bytes;
+    tti_block *old;
 
     start(1, 100, "");
     editor.secret = 1;
     type("secret");
     CHECK(tti_editor_undo(&editor) == 0 && is("secret", 6) && editor.done.changes == NULL);
-    bytes = editor.bytes;
-    CHECK(tti_editor_set(&editor, "", 0) == 0 && bytes == editor.bytes);
-    for (int i = 0; i < editor.room; i++)
-        CHECK(bytes[i] == 0);
+    CHECK(editor.text.count == 1 && editor.text.spare == NULL);
+    old = editor.text.pieces[0].block;
+    old->users++; /* so that we can look at it afterwards */
+    CHECK(tti_editor_set(&editor, "", 0) == 0);
+    for (int i = 0; i < old->size; i++)
+        CHECK(old->bytes[i] == 0);
+    CHECK(old->users == 1);
+    tti_block_leave(old);
 }
 
 static unsigned random_state = 5;
@@ -171,35 +181,35 @@ static void check_random(void)
     for (int round = 0; round < 300; round++) {
         int count = 0;
         start(0, TEXT, "Prad\xC5\xBEia");
-        strcpy(history[0], tti_editor_text(&editor));
+        strcpy(history[0], whole());
         while (count < STEPS) {
-            int from, to;
+            int64_t from, to;
             char expected[2 * TEXT + 1];
             const char *piece = pieces[below(7)];
-            tti_editor_move(&editor, below(editor.length + 1), 0);
-            tti_editor_move(&editor, below(editor.length + 1), below(2));
+            tti_editor_move(&editor, below((int)editor.text.length + 1), 0);
+            tti_editor_move(&editor, below((int)editor.text.length + 1), below(2));
             from = tti_editor_from(&editor);
             to = tti_editor_to(&editor);
-            if (editor.length - (to - from) + (int)strlen(piece) > TEXT)
+            if (editor.text.length - (to - from) + (int)strlen(piece) > TEXT)
                 continue;
-            memcpy(expected, tti_editor_text(&editor), (size_t)from);
+            memcpy(expected, whole(), (size_t)from);
             if (below(3) == 0 && from != to) {
-                strcpy(expected + from, tti_editor_text(&editor) + to);
+                strcpy(expected + from, whole() + to);
                 CHECK(tti_editor_remove(&editor, 0) == 0);
             } else {
                 strcpy(expected + from, piece);
-                strcat(expected, tti_editor_text(&editor) + to);
+                strcat(expected, whole() + to);
                 CHECK(tti_editor_paste(&editor, piece, (int)strlen(piece)) == 0);
             }
-            CHECK(strcmp(expected, tti_editor_text(&editor)) == 0);
+            CHECK(strcmp(expected, whole()) == 0);
             strcpy(history[++count], expected);
         }
         for (int i = STEPS - 1; i >= 0; i--)
             CHECK(tti_editor_undo(&editor) == 0 &&
-                  strcmp(tti_editor_text(&editor), history[i]) == 0);
+                  strcmp(whole(), history[i]) == 0);
         for (int i = 1; i <= STEPS; i++)
             CHECK(tti_editor_redo(&editor) == 0 &&
-                  strcmp(tti_editor_text(&editor), history[i]) == 0);
+                  strcmp(whole(), history[i]) == 0);
     }
 }
 
@@ -218,7 +228,7 @@ int main(void)
         CHECK(tti_editor_paste(&editor, "x", 1) == 0);
     for (int i = 0; i < 150; i++)
         CHECK(tti_editor_undo(&editor) == 0);
-    CHECK(editor.length == 50);
+    CHECK(editor.text.length == 50);
     tti_editor_free(&editor);
     return CHECK_RESULT();
 }

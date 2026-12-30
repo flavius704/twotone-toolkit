@@ -449,19 +449,19 @@ static tti_rect scroll_way(tti_rect rect)
 tti_rect tti_scroll_handle(tti_rect rect, tti_scrolled scrolled)
 {
     tti_rect way;
-    int hidden = scrolled.all - scrolled.seen;
+    int64_t hidden = scrolled.all - scrolled.seen;
     int height;
 
     way = scroll_way(tti_rect_sane(rect));
     way = tti_rect_sane((tti_rect){way.x + 3, way.y + 2, way.width - 6, way.height - 4});
     if (scrolled.all <= 0 || hidden <= 0)
         return way;
-    height = (int)((int64_t)way.height * scrolled.seen / scrolled.all);
+    height = (int)(way.height * (int64_t)scrolled.seen / scrolled.all);
     if (height < TTI_SCROLL_HANDLE_LEAST)
         height = TTI_SCROLL_HANDLE_LEAST;
     if (height > way.height)
         height = way.height;
-    way.y += (int)((int64_t)(way.height - height) * scrolled.offset / hidden);
+    way.y += (int)((way.height - height) * scrolled.offset / hidden);
     way.height = height;
     return way;
 }

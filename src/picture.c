@@ -361,7 +361,7 @@ static void draw_system_text(tti_picture *picture, const tti_font *font, int x, 
     int32_t code;
 
     x = pixels(picture, x);
-    while (x < right && text != end && (code = tti_next_character(&text)) != 0) {
+    while (x < right && (code = tti_next_within(&text, end)) != 0) {
         const tti_letter *letter = tti_system_letter(font, code, picture->scale);
         if (letter->found)
             draw_system_letter(picture, letter, x, y, colour);
@@ -377,7 +377,7 @@ static void draw_bundled_text(tti_picture *picture, const tti_font *font, int x,
     int right = (picture->clip.x + picture->clip.width + picture->scale - 1) / picture->scale;
     int32_t code;
 
-    while (x < right && text != end && (code = tti_next_character(&text)) != 0) {
+    while (x < right && (code = tti_next_within(&text, end)) != 0) {
         const unsigned char *letter = tti_font_letter(font, code);
         int width = tti_letter_width(font, code);
         if (letter == NULL)

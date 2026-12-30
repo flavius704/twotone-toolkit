@@ -47,8 +47,10 @@ enum {
                               * tt_sorted() says which column it is sorted by now */
     TT_EVENT_SIZE = 9,       /* item: a place for a picture has another size in pixels
                               * now. tt_picture_size() says which */
-    TT_EVENT_ANSWER = 10     /* item: the question that is answered, value: the answer,
+    TT_EVENT_ANSWER = 10,    /* item: the question that is answered, value: the answer,
                               * window: the one that the question belongs to */
+    TT_EVENT_LOADED = 11     /* item: a text area that tt_read_text() has filled, value: 0,
+                              * or an error; then the area is empty */
 };
 
 /* Keys are Unicode characters. Keys that are not characters have numbers above
@@ -83,7 +85,7 @@ typedef struct {
     int32_t x, y;        /* in logical units */
     int32_t fd;
     int32_t age;         /* see below */
-    int32_t value;       /* of TT_EVENT_ANSWER */
+    int32_t value;       /* of TT_EVENT_ANSWER and TT_EVENT_LOADED */
     int32_t reserved[6]; /* 0 */
 } tt_event;              /* always 64 bytes */
 
@@ -336,10 +338,14 @@ TT_PUBLIC int tt_set_value(int item, int value);
 TT_PUBLIC int tt_value(int item, int *value);
 
 /* Text that the user writes. A field has one line and holds 10,000 bytes, an area has
- * many. In this version it holds 1,000,000 and always breaks lines at words, and what is
- * too long is cut when the user pastes it. None of that is meant to stay. An area
- * always has a scroll bar, and takes room like a scrolled area.
+ * many, and holds as much as there is memory. What is too long for a field is cut when
+ * the user pastes it; that is not meant to stay. An area always has a scroll bar, and takes
+ * room like a scrolled area. In this version it always breaks lines at words.
  * text can be "".
+ *
+ * An area keeps every byte. Control characters and bytes that are not UTF-8 are shown as a
+ * box. A line ends with a line feed, or with a carriage return and a line feed; what the
+ * user types and pastes gets the kind that the first line has.
  *
  * While one of them has the keyboard, letters go into it and not to the buttons that
  * have them as keys. Function keys, Escape, and keys with TT_CTRL or TT_ALT still reach
@@ -347,6 +353,14 @@ TT_PUBLIC int tt_value(int item, int *value);
  * that move the cursor. Enter does, too, except in an area. */
 TT_PUBLIC int tt_field(int parent, const char *text);
 TT_PUBLIC int tt_area(int parent, const char *text);
+/* Fills an area with a file, from where the descriptor stands to its end. It returns at
+ * once, and the program goes on; what is there already is shown, but the user cannot
+ * change it yet. You can close the descriptor. TT_EVENT_LOADED comes when all is there, or
+ * when it failed: TT_ERROR_MEMORY, or TT_ERROR_SYSTEM if the file cannot be read, for
+ * instance because it is a folder. Before that event, do not save what is in the area: it
+ * is not all of the file. tt_set_text() and another tt_read_text() stop the reading, and
+ * then no event comes for it. */
+TT_PUBLIC int tt_read_text(int area, int fd);
 /* A field that shows only dots. Nothing in it can be copied. When the text changes, the
  * old one is overwritten in the memory. With the eye at its end, or with Ctrl and E, the
  * user can look at it. The dots come back when the user goes elsewhere. */
@@ -361,7 +375,8 @@ TT_PUBLIC int tt_password(int parent);
 TT_PUBLIC int tt_number(int parent, int places);
 /* Copies the text of a field, an area, or of anything else that has one. Returns how
  * many bytes it has, without the 0 at its end. If size is not greater than that, only
- * as many whole letters are copied as fit. With size 0, buffer can be NULL. Of a number,
+ * as many whole letters are copied as fit. With size 0, buffer can be NULL. TT_ERROR_FULL
+ * for more than 2 GB. An area read from a file can have zeros in its text. Of a number,
  * it is what stands there now, also while the user is still typing it. */
 TT_PUBLIC int tt_text(int item, char *buffer, int size);
 /* The user can select and copy, but not change it. For fields, numbers and areas. */

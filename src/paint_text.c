@@ -14,14 +14,14 @@ static int advance_of(int32_t code, int secret)
 }
 
 /* Without the limit that labels have: the cursor stands after a text of any length. An int is
- * enough for the 1,000,000 bytes of an area, even if all of them are tabs. */
+ * enough for a row of an area, which is never longer than TTI_VIEW_MOST. */
 int tti_edited_width(const char *text, int length, int secret)
 {
     const char *end = text + length;
     int width = 0;
 
     while (text < end)
-        width += advance_of(tti_next_character(&text), secret);
+        width += advance_of(tti_next_within(&text, end), secret);
     return width;
 }
 
@@ -32,13 +32,50 @@ int tti_edited_place(const char *text, int length, int secret, int x)
 
     while (at < text + length) {
         const char *next = at;
-        int advance = advance_of(tti_next_character(&next), secret);
+        int advance = advance_of(tti_next_within(&next, text + length), secret);
         if (x < width + (advance + 1) / 2)
             break;
         width += advance;
         at = next;
     }
     return (int)(at - text);
+}
+
+/* Most texts have many more plain letters than others, and a large one is measured in
+ * front of the user. So they have a short way here. */
+int tti_edited_row(const char *text, int length, int start, int room, int *next)
+{
+    int plain = tti_letter_width(font, 'x');
+    int after_space = -1;
+    int width = 0;
+    int at = start;
+
+    while (at < length) {
+        const char *here = text + at;
+        int32_t code = (unsigned char)*here;
+        int before = at;
+        if (code > ' ' && code < 0x7F) {
+            width += plain;
+            at++;
+        } else if (code == '\n' || (code == '\r' && at + 1 < length && here[1] == '\n')) {
+            *next = at + 1 + (code == '\r');
+            return at - start;
+        } else {
+            code = tti_next_within(&here, text + length);
+            width += advance_of(code, 0);
+            at = (int)(here - text);
+            if (code == ' ') {
+                after_space = at;
+                continue;
+            }
+        }
+        if (width > room && room > 0 && before > start) {
+            *next = after_space >= 0 ? after_space : before;
+            return *next - start;
+        }
+    }
+    *next = -1;
+    return length - start;
 }
 
 static void secret_dot(tti_picture *picture, int x, int y, int colour)
@@ -61,7 +98,7 @@ static void letters(tti_picture *picture, tti_rect rect, int x, const tti_edited
         const char *next = at;
         int width = 0;
         if (line->secret) {
-            tti_next_character(&next);
+            tti_next_within(&next, end);
             secret_dot(picture, x, rect.y + (rect.height - TTI_SECRET_DOT) / 2, colour);
             width = TTI_SECRET_STEP;
         } else if (*at == '\t') {
@@ -69,7 +106,7 @@ static void letters(tti_picture *picture, tti_rect rect, int x, const tti_edited
             width = advance_of('\t', 0);
         } else {
             while (next < end && *next != '\t' && x + width < rect.x + rect.width)
-                width += advance_of(tti_next_character(&next), 0);
+                width += advance_of(tti_next_within(&next, end), 0);
             if (x + width > rect.x)
                 tti_text_part(picture, font, x, y, at, (int)(next - at), colour);
         }

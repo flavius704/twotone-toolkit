@@ -39,6 +39,9 @@ const unsigned char *tti_font_letter(const tti_font *font, int32_t code);
 /* Reads one character and moves *text behind it. Returns 0 at the end of the
  * text, and -1 for a byte that is not valid UTF-8. */
 int32_t tti_next_character(const char **text);
+/* The same for a part of a text. What is behind its end is not looked at, and a zero within it is
+ * not valid. If end is NULL, a zero ends the text. */
+int32_t tti_next_within(const char **text, const char *end);
 
 /* Also counts characters that will be shown as a box. */
 int tti_text_length(const char *text);

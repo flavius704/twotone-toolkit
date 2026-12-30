@@ -7,6 +7,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 from desktop import at_rest, clock, MANAGER, start, User, wait_until, window
@@ -96,9 +97,12 @@ def paste_into(selected, data, wait=True):
     return process
 
 
+# How the other program takes what is on the clipboard.
+TAKE = ("wl-paste", "--no-newline") if MANAGER == "sway" else ("-o", "-t", "UTF8_STRING")
+
+
 def copied(selected=False):
-    how = ("wl-paste", "--no-newline") if MANAGER == "sway" else ("-o", "-t", "UTF8_STRING")
-    return subprocess.run(other_program(selected, *how), env=FOREIGN, capture_output=True,
+    return subprocess.run(other_program(selected, *TAKE), env=FOREIGN, capture_output=True,
                           timeout=10).stdout.decode()
 
 
@@ -192,20 +196,35 @@ def alive(limit, what):
 
 
 def much(user):
-    """100 MB on the clipboard. The area takes its first 1,000,000 bytes."""
-    source = paste_into(False, b"0123456789 abcdefghi\n" * 5000000)
+    """100 MB on the clipboard. The area takes them all, and gives them to others."""
+    whole = b"0123456789 abcdefghi\n" * 5000000
+    source = paste_into(False, whole)
     user.do("key Tab", "key v ctrl")
     end = clock() + 25
     while (found := alive(1.5, "a large text"))["area"][0] == 0:
         if clock() > end:
             sys.exit("the large text never came")
         time.sleep(0.02)
-    if not 990000 <= found["area"][0] <= 1000000:
+    if found["area"][0] != len(whole):
         sys.exit(f"of the large text came {found['area'][0]} bytes")
     user.do("key End ctrl", "key x")
     alive(1.5, "typing in a large text")
     user.do("key a ctrl", "key c ctrl")
-    wait_until(lambda: len(copied()) == program.ask()["area"][0], "a large text of ours", 15)
+    alive(1.5, "copying a large text")
+    taken = subprocess.Popen(other_program(False, *TAKE), env=FOREIGN, stdout=subprocess.PIPE)
+    read = []
+    thread = threading.Thread(target=lambda: read.append(taken.stdout.read()))
+    thread.start()
+    while thread.is_alive():
+        alive(1.5, "giving a large text away")
+        if clock() > end + 25:
+            sys.exit("the large text never went")
+        time.sleep(0.02)
+    through_sway = MANAGER == "sway" and "WAYLAND_DISPLAY" not in os.environ
+    # Sway 1.11 loses the rest of a text of some MB on its way from X to Wayland, whichever
+    # program it comes from: xclip's, too.
+    if read[0] != whole + b"x" and not through_sway:
+        sys.exit(f"of our large text went {len(read[0])} bytes")
     source.kill()
     user.do("key Tab shift")
     program.empty()

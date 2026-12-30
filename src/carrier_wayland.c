@@ -829,8 +829,8 @@ enum { TEXT_TYPES = 3 };
  * anything, so nothing here waits. */
 enum { SENDS_MOST = 8, PATIENCE = 10000 /* milliseconds */ };
 typedef struct {
-    char *bytes; /* NULL: not in use */
-    int length, done;
+    tti_pieces text; /* empty: not in use */
+    int64_t done;
     int fd;
     int64_t until; /* then we give up */
 } wayland_send_job;
@@ -1016,17 +1016,18 @@ static ssize_t write_quietly(int fd, const char *bytes, size_t length)
 static void end_send(wayland_send_job *job)
 {
     close(job->fd);
-    free(job->bytes);
+    tti_pieces_free(&job->text);
     memset(job, 0, sizeof *job);
 }
 
 static void continue_send(wayland_send_job *job)
 {
-    while (job->done < job->length) {
-        ssize_t written = write_quietly(job->fd, job->bytes + job->done,
-                                        (size_t)(job->length - job->done));
+    while (job->done < job->text.length) {
+        int64_t length;
+        const char *bytes = tti_pieces_at(&job->text, job->done, &length);
+        ssize_t written = write_quietly(job->fd, bytes, (size_t)length);
         if (written > 0) {
-            job->done += (int)written;
+            job->done += written;
             job->until = milliseconds() + PATIENCE;
         } else if (written < 0 && errno == EINTR) {
             continue;
@@ -1050,21 +1051,17 @@ static int make_pipe_end_ours(int fd)
 
 static void start_send(int which, int fd)
 {
-    int length = 0;
-    const char *text = tti_clipboard_text(which, &length);
+    const tti_pieces *text = tti_clipboard_text(which);
     wayland_send_job *job = NULL;
 
     for (int i = 0; i < SENDS_MOST; i++)
-        if (sends[i].bytes == NULL)
+        if (sends[i].text.length == 0)
             job = &sends[i];
     if (text == NULL || job == NULL || !make_pipe_end_ours(fd) ||
-        (job->bytes = malloc((size_t)length + 1)) == NULL) {
+        tti_pieces_part(text, 0, text->length, &job->text) != 0) {
         close(fd);
         return;
     }
-    /* A copy: the user may copy something else before this one has arrived. */
-    memcpy(job->bytes, text, (size_t)length);
-    job->length = length;
     job->done = 0;
     job->fd = fd;
     job->until = milliseconds() + PATIENCE;
@@ -1107,7 +1104,7 @@ static void continue_answer(void)
 static int has_transfers(void)
 {
     for (int i = 0; i < SENDS_MOST; i++)
-        if (sends[i].bytes != NULL)
+        if (sends[i].text.length != 0)
             return 1;
     return answer.is_open;
 }
@@ -1115,7 +1112,7 @@ static int has_transfers(void)
 static void continue_transfers(void)
 {
     for (int i = 0; i < SENDS_MOST; i++)
-        if (sends[i].bytes != NULL)
+        if (sends[i].text.length != 0)
             continue_send(&sends[i]);
     continue_answer();
 }
@@ -1276,7 +1273,7 @@ static void close_clipboard(void)
 {
     close_answer();
     for (int i = 0; i < SENDS_MOST; i++)
-        if (sends[i].bytes != NULL)
+        if (sends[i].text.length != 0)
             end_send(&sends[i]);
     for (int i = 0; i < TTI_CLIPBOARDS; i++) {
         forget_offer(&described[i]);

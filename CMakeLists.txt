@@ -43,8 +43,12 @@ set(sources
     src/image.c
     src/colours.c
     src/icon.c
+    src/pieces.c
     src/editor.c
+    src/breaks.c
+    src/reading.c
     src/field.c
+    src/area.c
     src/clipboard.c
     src/ask.c
     src/chooser.c

@@ -39,7 +39,9 @@ void tti_paint_tab(tti_picture *picture, tti_rect rect, const char *text, int st
 
 /* A scroll bar: which part of the content is seen. */
 typedef struct {
-    int offset, seen, all;
+    int64_t offset;
+    int seen;
+    int64_t all;
 } tti_scrolled;
 enum { TTI_NOWHERE, TTI_ARROW_UP, TTI_ARROW_DOWN, TTI_ABOVE, TTI_BELOW, TTI_HANDLE };
 /* pressed is one of the arrows, or TTI_NOWHERE. */
@@ -86,6 +88,11 @@ void tti_paint_edited(tti_picture *picture, tti_rect rect, int x, const tti_edit
 int tti_edited_width(const char *text, int length, int secret);
 /* The place between two letters that is nearest to x. */
 int tti_edited_place(const char *text, int length, int secret, int x);
+/* One row of an area, which begins at start: how many bytes it has without its line break,
+ * and where the next one begins, or -1 if these bytes end first. A space may stick out:
+ * nobody sees it. A word that is too long for a row is broken. Before a window has a size,
+ * there is no room, and only line breaks count. */
+int tti_edited_row(const char *text, int length, int start, int room, int *next);
 
 /* What the title of a panel takes, with the edges beside it. */
 int tti_title_width(const char *title);

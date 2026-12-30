@@ -67,7 +67,8 @@ typedef struct {
     struct tti_image *image; /* of a place for a picture, or NULL */
     struct tti_field *field; /* of everything with a text cursor, or NULL */
     int has_bar;               /* of a scrolled area or an open list, and these: */
-    int offset, seen, content; /* in logical units, from the top */
+    int64_t offset, content;   /* in logical units, from the top */
+    int seen;
     int open_width;            /* of an open list: its window can be narrower than the field */
 
     const tti_font *font;

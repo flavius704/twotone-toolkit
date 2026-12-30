@@ -1,4 +1,5 @@
 #include "field.h"
+#include "area.h"
 #include "clipboard.h"
 #include "input.h"
 #include "item.h"
@@ -17,15 +18,6 @@ int tti_field_is(int item) { return tti_items[item].field != NULL; }
 
 /* A text area or a log. All others have one line. */
 static int has_lines(const tti_item *item) { return !item->field->editor.one_line; }
-static int line_height(const tti_item *item)
-{
-    return item->kind == TTI_LOG ? TTI_LOG_LINE : TTI_AREA_LINE;
-}
-static int padding_of(const tti_item *item)
-{
-    return item->kind == TTI_LOG ? TTI_LOG_PADDING : TTI_FIELD_PADDING;
-}
-
 
 tti_field *tti_field_new(int kind)
 {
@@ -34,12 +26,12 @@ tti_field *tti_field_new(int kind)
     if (field == NULL)
         return NULL;
     field->editor.one_line = kind != TTI_AREA && kind != TTI_LOG;
-    field->editor.most = field->editor.one_line ? TTI_FIELD_MOST : TTI_AREA_MOST;
+    field->editor.most = field->editor.one_line ? TTI_FIELD_MOST
+                         : kind == TTI_LOG      ? TTI_LOG_MOST
+                                                : INT64_MAX;
     field->read_only = kind == TTI_LOG;
     field->wish_x = -1;
-    field->line_room = 16;
-    field->line_count = 1;
-    if (!field->editor.one_line && (field->lines = calloc(16, sizeof *field->lines)) == NULL) {
+    if (!field->editor.one_line && tti_breaks_set(&field->breaks, &field->editor) != 0) {
         free(field);
         return NULL;
     }
@@ -51,139 +43,9 @@ void tti_field_free(tti_field *field)
     if (field == NULL)
         return;
     tti_editor_free(&field->editor);
-    free(field->lines);
+    tti_breaks_free(&field->breaks);
+    tti_reading_stop(field->reading);
     free(field);
-}
-
-/* ---- Lines of an area ---- */
-
-/* Where the next line starts, or -1 after the last one. A space may stick out: nobody
- * sees it. A word that is too long for a line is broken. Before the window has a size,
- * there is no room, and nothing is broken yet. */
-static int line_after(const tti_editor *editor, int start, int room)
-{
-    const char *text = tti_editor_text(editor);
-    const char *at = text + start;
-    int after_space = -1;
-    int width = 0;
-
-    while (*at != '\0') {
-        const char *here = at;
-        int32_t code = tti_next_character(&at);
-        if (code == '\n')
-            return (int)(at - text);
-        width += tti_edited_width(here, (int)(at - here), 0);
-        if (code == ' ')
-            after_space = (int)(at - text);
-        else if (room > 0 && width > room && here > text + start)
-            return after_space >= 0 ? after_space : (int)(here - text);
-    }
-    return -1;
-}
-
-/* Without memory, all is shown in one line: ugly, but nothing is lost. */
-static int add_line(int **lines, int *count, int *room, int start)
-{
-    if (*count == *room) {
-        int *larger = realloc(*lines, (size_t)*room * 2 * sizeof *larger);
-        if (larger == NULL)
-            return 0;
-        *lines = larger;
-        *room *= 2;
-    }
-    (*lines)[(*count)++] = start;
-    return 1;
-}
-
-static void break_all(tti_field *field)
-{
-    int next = 0;
-
-    field->line_count = 0;
-    do {
-        if (!add_line(&field->lines, &field->line_count, &field->line_room, next)) {
-            field->line_count = 1;
-            break;
-        }
-        next = line_after(&field->editor, next, field->width);
-    } while (next >= 0);
-}
-
-/* The line in which this place is. */
-static int line_of(const tti_field *field, int at)
-{
-    int first = 0;
-    int last = field->line_count - 1;
-
-    while (first < last) {
-        int middle = (first + last + 1) / 2;
-        if (field->lines[middle] <= at)
-            first = middle;
-        else
-            last = middle - 1;
-    }
-    return first;
-}
-
-/* A text can have many thousands of lines. After a change, they are only broken again
- * from the line before it until a line starts where one started before. */
-static void break_changed(tti_field *field)
-{
-    const tti_editor *editor = &field->editor;
-    int moved = editor->changed_by;
-    int first = line_of(field, editor->changed_at);
-    int kept;       /* the first of the old lines that stays */
-    int room = 16;
-    int count = 0;
-    int *fresh = malloc((size_t)room * sizeof *fresh);
-    int next;
-
-    first = first > 0 ? first - 1 : 0;
-    kept = first + 1;
-    next = field->lines[first];
-    while (fresh != NULL && (next = line_after(editor, next, field->width)) >= 0) {
-        while (kept < field->line_count && field->lines[kept] + moved < next)
-            kept++;
-        if (next >= editor->changed_to && kept < field->line_count &&
-            field->lines[kept] + moved == next)
-            break;
-        if (!add_line(&fresh, &count, &room, next)) {
-            free(fresh);
-            fresh = NULL;
-        }
-    }
-    if (next < 0)
-        kept = field->line_count;
-    if (fresh == NULL || first + 1 + count + field->line_count - kept > field->line_room) {
-        free(fresh);
-        break_all(field); /* makes room, too */
-        return;
-    }
-    memmove(field->lines + first + 1 + count, field->lines + kept,
-            (size_t)(field->line_count - kept) * sizeof *fresh);
-    memcpy(field->lines + first + 1, fresh, (size_t)count * sizeof *fresh);
-    field->line_count += count - (kept - first - 1);
-    for (int i = first + 1 + count; i < field->line_count; i++)
-        field->lines[i] += moved;
-    free(fresh);
-}
-
-static void measure_area(tti_item *item)
-{
-    int64_t height = (int64_t)item->field->line_count * line_height(item) + 2 * TTI_AREA_ABOVE;
-
-    item->content = height > INT_MAX ? INT_MAX : (int)height;
-    item->seen = tti_layout_body(item).height;
-}
-
-/* The bytes of a line, without its line feed. */
-static int line_length(const tti_field *field, int line)
-{
-    int end = line + 1 < field->line_count ? field->lines[line + 1] : field->editor.length;
-
-    if (end > field->lines[line] && field->editor.bytes[end - 1] == '\n')
-        end--;
-    return end - field->lines[line];
 }
 
 /* ---- Where the text is ---- */
@@ -221,9 +83,9 @@ static int is_wrong(const tti_item *item)
 /* Dots instead of letters? */
 static int hides(const tti_field *field) { return field->editor.secret && !field->revealed; }
 
-static int width_until(const tti_field *field, int at)
+static int width_until(const tti_field *field, int64_t at)
 {
-    return tti_edited_width(tti_editor_text(&field->editor), at, hides(field));
+    return tti_edited_width(tti_editor_text(&field->editor), (int)at, hides(field));
 }
 
 /* What stands at the end of its frame. */
@@ -238,7 +100,7 @@ static int marks_of(const tti_item *item)
 static int start_of(const tti_item *item, int *cut)
 {
     tti_rect room = tti_field_room(frame_of(item), 0, marks_of(item));
-    int width = width_until(item->field, item->field->editor.length);
+    int width = width_until(item->field, item->field->editor.text.length);
 
     *cut = 0;
     if (width <= room.width)
@@ -258,7 +120,7 @@ static void show_in_line(int index)
     tti_item *item = &tti_items[index];
     tti_field *field = item->field;
     int room = tti_field_room(frame_of(item), 0, marks_of(item)).width;
-    int hidden = width_until(field, field->editor.length) - room;
+    int hidden = width_until(field, field->editor.text.length) - room;
     int cursor = width_until(field, field->editor.cursor);
 
     if (!tti_input_has_focus(index)) {
@@ -276,118 +138,33 @@ static void show_in_line(int index)
         field->shift = 0;
 }
 
-static int can_see_cursor(const tti_item *item)
-{
-    int top = TTI_AREA_ABOVE +
-              line_of(item->field, item->field->editor.cursor) * line_height(item) - item->offset;
-
-    return top >= 0 && top + line_height(item) <= item->seen;
-}
-
 static void show_cursor(int index)
 {
-    tti_item *item = &tti_items[index];
-    int top;
-    int height;
-
     tti_input_changed(index);
-    if (!has_lines(item)) {
+    if (has_lines(&tti_items[index]))
+        tti_area_show_cursor(index);
+    else
         show_in_line(index);
-        return;
-    }
-    if (!tti_input_has_focus(index)) {
-        if (item->kind == TTI_AREA)
-            tti_input_scroll_to(index, 0);
-        return;
-    }
-    height = line_height(item);
-    top = TTI_AREA_ABOVE + line_of(item->field, item->field->editor.cursor) * height;
-    if (top - TTI_AREA_ABOVE < item->offset)
-        tti_input_scroll_to(index, top - TTI_AREA_ABOVE);
-    else if (top + height + TTI_AREA_ABOVE > item->offset + item->seen)
-        tti_input_scroll_to(index, top + height + TTI_AREA_ABOVE - item->seen);
-}
-
-/* Then it moves on with each new line. As long as it has no size, too. */
-static int is_log_at_end(const tti_item *item)
-{
-    return item->kind == TTI_LOG &&
-           (item->seen <= 0 || item->offset >= item->content - item->seen);
-}
-
-/* Where the first line is, from the top of the area. The lines of a log that is not full
- * stand at its lower end. */
-static int first_line(const tti_item *item)
-{
-    int empty = item->kind == TTI_LOG ? item->seen - item->content : 0;
-
-    return TTI_AREA_ABOVE - item->offset + (empty > 0 ? empty : 0);
 }
 
 void tti_field_fit(int index)
 {
-    tti_item *item = &tti_items[index];
-    tti_field *field = item->field;
-    int width = tti_layout_body(item).width - 2 * padding_of(item) - TTI_CARET;
-    int is_at_end = is_log_at_end(item);
-    int is_cursor_seen;
-    int first; /* of the lines that are seen, and the letter where it begins */
-    int letter;
-
-    if (!has_lines(item)) {
+    if (has_lines(&tti_items[index]))
+        tti_area_fit(index);
+    else
         show_in_line(index);
-        return;
-    }
-    first = item->offset / line_height(item);
-    letter = first > 0 && first < field->line_count ? field->lines[first] : 0;
-    is_cursor_seen = item->kind == TTI_AREA && tti_input_has_focus(index) && can_see_cursor(item);
-    if (width != field->width) {
-        field->width = width;
-        break_all(field);
-        /* The user goes on reading at the same place. */
-        if (letter > 0)
-            item->offset += (line_of(field, letter) - first) * line_height(item);
-    }
-    measure_area(item);
-    /* It may be too far now. */
-    tti_input_scroll_to(index, is_at_end ? item->content - item->seen : item->offset);
-    if (is_cursor_seen)
-        show_cursor(index);
 }
 
-/* The place in a line of an area that is nearest to x, from the start of the text. */
-static int place_in_line(const tti_field *field, int line, int x)
+static int64_t place_at(int index, int x, int y)
 {
-    const char *text = tti_editor_text(&field->editor) + field->lines[line];
-    int length = line_length(field, line);
-    int place = tti_edited_place(text, length, 0, x);
-
-    /* The end of a broken line is the start of the next one. */
-    if (place == length && line + 1 < field->line_count &&
-        field->lines[line] + length == field->lines[line + 1] && length > 0)
-        return tti_editor_before(&field->editor, field->lines[line] + length);
-    return field->lines[line] + place;
-}
-
-static int place_at(const tti_item *item, int x, int y)
-{
+    const tti_item *item = &tti_items[index];
     const tti_field *field = item->field;
+    int cut;
 
-    if (has_lines(item)) {
-        tti_rect area = tti_layout_body(item);
-        int from_first = y - area.y - first_line(item);
-        int line = from_first / line_height(item);
-        if (from_first < 0)
-            return 0;
-        if (line >= field->line_count)
-            return field->editor.length;
-        return place_in_line(field, line, x - area.x - padding_of(item));
-    } else {
-        int cut;
-        int start = start_of(item, &cut);
-        return tti_edited_place(tti_editor_text(&field->editor), field->editor.length,
-                                hides(field), x - start);
-    }
+    if (has_lines(item))
+        return tti_area_place_at(index, x, y);
+    return tti_edited_place(tti_editor_text(&field->editor), (int)field->editor.text.length,
+                            hides(field), x - start_of(item, &cut));
 }
 
 /* ---- Drawing ---- */
@@ -398,66 +175,23 @@ static void draw_line(tti_picture *picture, const tti_item *item, int state)
     const tti_editor *editor = &field->editor;
     tti_rect frame = frame_of(item);
     tti_rect room;
-    tti_edited line = {tti_editor_text(editor), editor->length, 0, 0, -1, hides(field)};
     int cut;
     int start = start_of(item, &cut);
+    tti_edited line = {tti_editor_text(editor), (int)editor->text.length, 0, 0, -1, hides(field)};
 
     tti_paint_field(picture, frame, cut, state);
     room = tti_field_room(frame, cut, state);
-    if (editor->length == 0 && item->text[0] != '\0') {
+    if (line.length == 0 && item->text[0] != '\0') {
         tti_paint_text(picture, room, &tti_font_normal, item->text, TTI_AT_LEFT, TTI_INK);
         start = room.x;
     }
     if (state & TTI_FOCUSED) {
-        line.from = tti_editor_from(editor);
-        line.to = tti_editor_to(editor);
-        line.cursor = editor->cursor;
+        line.from = (int)tti_editor_from(editor);
+        line.to = (int)tti_editor_to(editor);
+        line.cursor = (int)editor->cursor;
     }
     room.width += TTI_CARET; /* for the cursor after the last letter */
     tti_paint_edited(picture, room, start, &line);
-}
-
-static int part(int at, int start, int length)
-{
-    return at < start ? 0 : at > start + length ? length : at - start;
-}
-
-static void draw_area(tti_picture *picture, const tti_item *item, int state)
-{
-    const tti_field *field = item->field;
-    const tti_editor *editor = &field->editor;
-    tti_rect area = tti_layout_body(item);
-    tti_rect before = picture->clip;
-    int height = line_height(item);
-    int first = (item->offset - TTI_AREA_ABOVE) / height;
-    int frame = tti_layout_frame(item);
-    int cursor_line = line_of(field, editor->cursor);
-
-    if (item->kind == TTI_LOG)
-        state &= ~TTI_READ_ONLY; /* it always is: that needs no sign */
-    if (frame > 0)
-        tti_paint_box(picture, item->rect, state);
-    tti_input_draw_bar(picture, (int)(item - tti_items));
-    picture->clip = tti_rect_common(before, tti_picture_pixels(picture, area));
-    for (int i = first > 0 ? first : 0; i < field->line_count; i++) {
-        tti_rect room = {area.x + padding_of(item), area.y + first_line(item) + i * height,
-                         area.width - 2 * padding_of(item), height};
-        int start = field->lines[i];
-        int length = line_length(field, i);
-        tti_edited line = {tti_editor_text(editor) + start, length, 0, 0, -1, 0};
-        if (room.y >= area.y + area.height)
-            break;
-        if (state & TTI_FOCUSED) {
-            line.from = part(tti_editor_from(editor), start, length);
-            line.to = part(tti_editor_to(editor), start, length);
-            if (i == cursor_line)
-                line.cursor = part(editor->cursor, start, length);
-        }
-        tti_paint_edited(picture, room, room.x, &line);
-    }
-    picture->clip = before;
-    if (frame == 0 && (state & TTI_FOCUSED)) /* outside there is no room for it */
-        tti_paint_inner_ring(picture, area);
 }
 
 void tti_field_draw(tti_picture *picture, int index, int state)
@@ -469,7 +203,7 @@ void tti_field_draw(tti_picture *picture, int index, int state)
     if (item->field->read_only)
         state |= TTI_READ_ONLY;
     if (has_lines(item)) {
-        draw_area(picture, item, state);
+        tti_area_draw(picture, item, state);
         return;
     }
     draw_line(picture, item, state);
@@ -487,13 +221,8 @@ void tti_field_draw(tti_picture *picture, int index, int state)
 /* After every change of the text. */
 static void text_changed(int index)
 {
-    tti_item *item = &tti_items[index];
-
-    if (has_lines(item)) {
-        break_changed(item->field);
-        measure_area(item);
-        tti_input_scroll_to(index, item->offset);
-    }
+    if (has_lines(&tti_items[index]))
+        tti_area_changed(index);
     show_cursor(index);
 }
 
@@ -506,26 +235,41 @@ static void user_changed(int index)
         tti_input_tell_change(index);
 }
 
+/* May the user change it now? Not before all of a file is there. */
+static int is_fixed(int index)
+{
+    return tti_items[index].field->read_only || tti_items[index].field->reading != NULL;
+}
+
 static int set_text(int index, const char *text)
 {
     tti_field *field = tti_items[index].field;
-    char *copy = tti_text_copy(text);
+    size_t length = strlen(text);
+    char *copy;
     int error;
 
-    if (copy == NULL)
-        return TT_ERROR_MEMORY;
-    error = tti_editor_set(&field->editor, copy,
-                           tti_editor_clean(&field->editor, copy, (int)strlen(copy)));
-    tti_editor_wipe(copy, (int)strlen(text));
-    free(copy);
-    if (error == 0) {
-        if (has_lines(&tti_items[index])) {
-            tti_editor_move(&field->editor, 0, 0);
-            break_all(field);
-            measure_area(&tti_items[index]);
-        }
-        show_cursor(index);
+    if (tti_items[index].kind == TTI_AREA) { /* it keeps every byte */
+        error = tti_editor_set(&field->editor, text, (int64_t)length);
+    } else {
+        copy = tti_text_copy(text);
+        if (copy == NULL)
+            return TT_ERROR_MEMORY;
+        error = tti_editor_set(&field->editor, copy,
+                               tti_editor_clean(&field->editor, copy, (int)length));
+        tti_editor_wipe(copy, (int)length);
+        free(copy);
     }
+    if (error != 0)
+        return error;
+    if (has_lines(&tti_items[index])) {
+        tti_editor_move(&field->editor, 0, 0);
+        error = tti_area_set(index);
+        if (error != 0) { /* there is always room for an empty one */
+            tti_editor_set(&field->editor, "", 0);
+            tti_area_set(index);
+        }
+    }
+    show_cursor(index);
     return error;
 }
 
@@ -539,9 +283,14 @@ static void reveal(int index, int on)
 
 int tti_field_set(int index, const char *text)
 {
+    tti_field *field = tti_items[index].field;
+
     reveal(index, 0); /* another password may follow, and other people see the screen */
+    /* What a file still brings is not wanted any more. */
+    tti_reading_stop(field->reading);
+    field->reading = NULL;
     /* What is there already keeps its cursor. */
-    if (strcmp(text, tti_editor_text(&tti_items[index].field->editor)) == 0)
+    if (tti_pieces_equal(&field->editor.text, text, (int64_t)strlen(text)))
         return 0;
     return set_text(index, text);
 }
@@ -574,34 +323,40 @@ static int count_feeds(const char *bytes, int length)
 
 /* The oldest lines go until there is room for so many new lines and bytes. The user goes
  * on reading the same ones, if they are still there. */
-static void drop_old_lines(tti_item *item, int lines, int bytes)
+static int drop_old_lines(int index, int lines, int bytes)
 {
+    tti_item *item = &tti_items[index];
     tti_field *field = item->field;
-    tti_editor *editor = &field->editor;
-    int before = field->line_count;
-    int at = 0;
+    const tti_pieces *text = &field->editor.text;
+    int64_t before = field->breaks.rows;
+    int64_t at = 0;
+    int kept = field->kept;
+    int error;
 
-    while (field->kept > 0 && (field->kept + lines > field->lines_most ||
-                               editor->length - at + bytes > editor->most)) {
-        const char *feed = editor->bytes == NULL ? NULL
-                                                 : memchr(editor->bytes + at, '\n',
-                                                          (size_t)(editor->length - at));
-        at = feed == NULL ? editor->length : (int)(feed - editor->bytes) + 1;
-        field->kept--;
+    while (kept > 0 && (kept + lines > field->lines_most ||
+                        text->length - at + bytes > field->editor.most)) {
+        int64_t feed = tti_pieces_find(text, at, '\n');
+        at = feed < 0 ? text->length : feed + 1;
+        kept--;
     }
     if (at == 0)
-        return;
-    tti_editor_drop(editor, at);
-    break_changed(field);
-    item->offset -= (before - field->line_count) * TTI_LOG_LINE;
+        return 0;
+    error = tti_editor_drop(&field->editor, at);
+    if (error != 0)
+        return error;
+    field->kept = kept;
+    tti_area_changed(index);
+    item->offset -= (before - field->breaks.rows) * TTI_LOG_LINE;
     item->offset = item->offset < 0 ? 0 : item->offset;
+    return 0;
 }
 
 int tti_field_log(int index, const char *text)
 {
     tti_item *item = &tti_items[index];
     tti_field *field = item->field;
-    int is_at_end = is_log_at_end(item);
+    int is_at_end = tti_area_is_log_at_end(item);
+    tti_pieces fresh = {0};
     size_t size = strlen(text);
     char *copy = malloc(size + 2);
     int length;
@@ -618,16 +373,25 @@ int tti_field_log(int index, const char *text)
     lines = count_feeds(copy, length);
     for (; lines > field->lines_most; lines--) /* too many already in this text */
         from += 1 + (int)strcspn(copy + from + 1, "\n");
-    drop_old_lines(item, lines, length - from);
+    error = tti_area_reserve(index, length);
+    if (error == 0)
+        error = drop_old_lines(index, lines, length - from);
     is_first = field->kept == 0; /* it needs no line feed before it */
     from += is_first;
-    error = tti_editor_append(&field->editor, copy + from, length - from);
+    /* Lines are written one behind the other, as long as there is room in the block. */
+    fresh.spare = field->editor.text.spare;
+    if (error == 0)
+        error = tti_pieces_append(&fresh, copy + from, length - from);
+    field->editor.text.spare = fresh.spare;
+    fresh.spare = NULL;
+    if (error == 0)
+        error = tti_editor_append(&field->editor, &fresh);
+    tti_pieces_free(&fresh);
     free(copy);
     if (error != 0)
         return error;
     field->kept += lines;
-    break_changed(field);
-    measure_area(item);
+    tti_area_changed(index);
     tti_input_scroll_to(index, is_at_end ? item->content - item->seen : item->offset);
     tti_input_changed(index);
     return 0;
@@ -640,14 +404,39 @@ void tti_field_clear_log(int index)
     tti_items[index].offset = 0;
 }
 
-void tti_field_paste(int index, char *bytes, int length)
+/* Not more than it can hold is even copied. */
+static int paste_in_line(tti_field *field, const tti_pieces *text)
+{
+    int64_t size = text->length > field->editor.most ? field->editor.most : text->length;
+    char *copy = malloc((size_t)size + 1);
+    int length;
+    int before = field->editor.changes;
+
+    if (copy == NULL)
+        return 0;
+    length = (int)tti_pieces_copy(text, 0, copy, size);
+    length = tti_editor_clean(&field->editor, copy, length);
+    if (length > 0)
+        tti_editor_paste(&field->editor, copy, length);
+    tti_editor_wipe(copy, (int)size); /* it may be a password */
+    free(copy);
+    return field->editor.changes != before;
+}
+
+void tti_field_paste(int index, tti_pieces *text)
 {
     tti_field *field = tti_items[index].field;
+    int is_changed;
 
-    if (field->read_only || tti_items[index].disabled)
+    if (is_fixed(index) || tti_items[index].disabled)
         return;
-    length = tti_editor_clean(&field->editor, bytes, length);
-    if (length > 0 && tti_editor_paste(&field->editor, bytes, length) == 0)
+    if (has_lines(&tti_items[index]))
+        is_changed = text->length > 0 && tti_editor_adapt(&field->editor, text) == 0 &&
+                     tti_area_reserve(index, text->length) == 0 &&
+                     tti_editor_insert(&field->editor, text) == 0;
+    else
+        is_changed = paste_in_line(field, text);
+    if (is_changed)
         user_changed(index);
 }
 
@@ -781,7 +570,7 @@ void tti_field_enter(int index)
 
     if (!has_lines(&tti_items[index])) {
         tti_editor_move(editor, 0, 0);
-        tti_editor_move(editor, editor->length, 1);
+        tti_editor_move(editor, editor->text.length, 1);
     }
     if (tti_items[index].kind != TTI_LOG) /* it stays where the user reads */
         show_cursor(index);
@@ -840,14 +629,14 @@ void tti_field_press_button(int index, int button)
 static void offer_selected(int index)
 {
     const tti_editor *editor = &tti_items[index].field->editor;
-    int from = tti_editor_from(editor);
-    int to = tti_editor_to(editor);
+    int64_t from = tti_editor_from(editor);
+    int64_t to = tti_editor_to(editor);
 
     if (from < to && !editor->secret)
-        tti_clipboard_offer(TTI_SELECTED, editor->bytes + from, to - from);
+        tti_clipboard_offer(TTI_SELECTED, &editor->text, from, to);
 }
 
-static void move(int index, int to, int select)
+static void move(int index, int64_t to, int select)
 {
     tti_items[index].field->wish_x = -1;
     tti_editor_move(&tti_items[index].field->editor, to, select);
@@ -857,7 +646,7 @@ static void move(int index, int to, int select)
 void tti_field_press(int index, int x, int y, int clicks)
 {
     tti_editor *editor = &tti_items[index].field->editor;
-    int place = place_at(&tti_items[index], x, y);
+    int64_t place = place_at(index, x, y);
 
     tti_clipboard_forget_question();
     move(index, place, 0);
@@ -865,14 +654,14 @@ void tti_field_press(int index, int x, int y, int clicks)
         tti_editor_select_word(editor, place);
     } else if (clicks == 3 || clicks == 2) {
         tti_editor_move(editor, 0, 0);
-        tti_editor_move(editor, editor->length, 1);
+        tti_editor_move(editor, editor->text.length, 1);
     }
     tti_input_changed(index);
 }
 
 void tti_field_drag(int index, int x, int y)
 {
-    int place = place_at(&tti_items[index], x, y);
+    int64_t place = place_at(index, x, y);
 
     if (place != tti_items[index].field->editor.cursor)
         move(index, place, 1);
@@ -882,43 +671,22 @@ void tti_field_release(int index) { offer_selected(index); }
 
 void tti_field_middle(int index, int x, int y)
 {
-    if (tti_items[index].field->read_only)
+    if (is_fixed(index))
         return;
-    move(index, place_at(&tti_items[index], x, y), 0);
+    move(index, place_at(index, x, y), 0);
     tti_clipboard_ask(TTI_SELECTED, index);
 }
 
 /* ---- Keyboard ---- */
 
-/* Up and down in an area, some lines at once. */
-static int lines_away(int index, int lines)
-{
-    tti_field *field = tti_items[index].field;
-    int line = line_of(field, field->editor.cursor);
-    int start = field->lines[line];
-    int target = line + lines;
-
-    if (field->wish_x < 0)
-        field->wish_x = tti_edited_width(tti_editor_text(&field->editor) + start,
-                                         field->editor.cursor - start, 0);
-    if (target < 0)
-        return 0;
-    if (target >= field->line_count)
-        return field->editor.length;
-    return place_in_line(field, target, field->wish_x);
-}
-
 /* Where a key moves the cursor, or -1 if it does not. */
-static int target_of(int index, int key, int with_ctrl)
+static int64_t target_of(int index, int key, int with_ctrl)
 {
     const tti_item *item = &tti_items[index];
-    const tti_field *field = item->field;
-    const tti_editor *editor = &field->editor;
-    int is_area = has_lines(item);
+    const tti_editor *editor = &item->field->editor;
+    int by_row = has_lines(item) && !with_ctrl;
     int by_word = with_ctrl && !editor->secret; /* and tells nobody where words end */
-    int page = item->seen / line_height(item) - 1;
-    int line = is_area ? line_of(field, editor->cursor) : 0;
-    int start = is_area && !with_ctrl ? field->lines[line] : 0;
+    int page;
 
     switch (key) {
     case TT_KEY_LEFT:
@@ -927,18 +695,18 @@ static int target_of(int index, int key, int with_ctrl)
     case TT_KEY_RIGHT:
         return by_word ? tti_editor_word_after(editor, editor->cursor)
                        : tti_editor_after(editor, editor->cursor);
-    case TT_KEY_HOME: return start;
-    case TT_KEY_END:
-        return is_area && !with_ctrl ? place_in_line(field, line, INT_MAX) : editor->length;
+    case TT_KEY_HOME: return by_row ? tti_area_row_start(index) : 0;
+    case TT_KEY_END: return by_row ? tti_area_row_end(index) : editor->text.length;
     default: break;
     }
-    if (!is_area || with_ctrl)
+    if (!by_row)
         return -1;
+    page = tti_area_page(item) > 2 ? tti_area_page(item) - 1 : 1;
     switch (key) {
-    case TT_KEY_UP: return lines_away(index, -1);
-    case TT_KEY_DOWN: return lines_away(index, 1);
-    case TT_KEY_PAGE_UP: return lines_away(index, page > 1 ? -page : -1);
-    case TT_KEY_PAGE_DOWN: return lines_away(index, page > 1 ? page : 1);
+    case TT_KEY_UP: return tti_area_rows_away(index, -1);
+    case TT_KEY_DOWN: return tti_area_rows_away(index, 1);
+    case TT_KEY_PAGE_UP: return tti_area_rows_away(index, -page);
+    case TT_KEY_PAGE_DOWN: return tti_area_rows_away(index, page);
     default: return -1;
     }
 }
@@ -947,7 +715,7 @@ static int moving_key(int index, int key, int modifiers)
 {
     tti_editor *editor = &tti_items[index].field->editor;
     int select = (modifiers & TT_SHIFT) != 0;
-    int target = target_of(index, key, (modifiers & TT_CTRL) != 0);
+    int64_t target = target_of(index, key, (modifiers & TT_CTRL) != 0);
     int wish_x = tti_items[index].field->wish_x;
 
     if (target < 0)
@@ -972,14 +740,35 @@ static int moving_key(int index, int key, int modifiers)
     return 1;
 }
 
+/* For the rows of a change that adds so many bytes. */
+static int has_room_for(int index, int64_t added)
+{
+    return !has_lines(&tti_items[index]) || tti_area_reserve(index, added) == 0;
+}
+
+static void take_back(int index, int again)
+{
+    tti_editor *editor = &tti_items[index].field->editor;
+    const tti_changes *list = again ? &editor->undone : &editor->done;
+
+    if (list->count == 0 ||
+        !has_room_for(index, list->changes[list->count - 1].removed.length))
+        return;
+    if (again)
+        tti_editor_redo(editor);
+    else
+        tti_editor_undo(editor);
+}
+
 static void removing_key(int index, int key, int with_ctrl)
 {
     tti_editor *editor = &tti_items[index].field->editor;
-    int length = editor->length;
+    int before = editor->changes;
     int direction = key == TT_KEY_BACKSPACE ? TT_KEY_LEFT : TT_KEY_RIGHT;
 
-    if (tti_editor_remove(editor, target_of(index, direction, with_ctrl)) == 0 &&
-        editor->length != length)
+    if (has_room_for(index, 0))
+        tti_editor_remove(editor, target_of(index, direction, with_ctrl));
+    if (editor->changes != before)
         user_changed(index);
 }
 
@@ -988,14 +777,14 @@ static int command_key(int index, int key, int with_shift)
 {
     tti_field *field = tti_items[index].field;
     tti_editor *editor = &field->editor;
-    int from = tti_editor_from(editor);
-    int to = tti_editor_to(editor);
+    int64_t from = tti_editor_from(editor);
+    int64_t to = tti_editor_to(editor);
     int before = editor->changes;
 
     switch (key) {
     case 'a':
         tti_editor_move(editor, 0, 0);
-        tti_editor_move(editor, editor->length, 1);
+        tti_editor_move(editor, editor->text.length, 1);
         offer_selected(index);
         tti_input_changed(index);
         return 1;
@@ -1003,12 +792,12 @@ static int command_key(int index, int key, int with_shift)
     case 'x':
         if (from == to || editor->secret)
             return 1;
-        tti_clipboard_offer(TTI_CLIPBOARD, editor->bytes + from, to - from);
-        if (key == 'x' && !field->read_only)
+        tti_clipboard_offer(TTI_CLIPBOARD, &editor->text, from, to);
+        if (key == 'x' && !is_fixed(index) && has_room_for(index, 0))
             tti_editor_remove(editor, from);
         break;
     case 'v':
-        if (!field->read_only)
+        if (!is_fixed(index))
             tti_clipboard_ask(TTI_CLIPBOARD, index);
         return 1;
     case 'e': /* the eye */
@@ -1018,12 +807,9 @@ static int command_key(int index, int key, int with_shift)
         return 1;
     case 'y':
     case 'z':
-        if (field->read_only)
+        if (is_fixed(index))
             return 1;
-        if (key == 'y' || with_shift)
-            tti_editor_redo(editor);
-        else
-            tti_editor_undo(editor);
+        take_back(index, key == 'y' || with_shift);
         break;
     default: return 0;
     }
@@ -1043,7 +829,10 @@ static void type(int index, const char *text)
 
     if (copy == NULL)
         return;
-    tti_editor_type(editor, copy, tti_editor_clean(editor, copy, length));
+    if (has_room_for(index, length))
+        tti_editor_type(editor, copy, strcmp(text, "\r\n") == 0
+                                          ? length
+                                          : tti_editor_clean(editor, copy, length));
     tti_editor_wipe(copy, length);
     free(copy);
     if (editor->changes != before)
@@ -1090,16 +879,16 @@ int tti_field_key(int index, int key, int modifiers, const char *text)
         return command_key(index, key, (modifiers & TT_SHIFT) != 0);
     }
     if ((key == TT_KEY_BACKSPACE || key == TT_KEY_DELETE) && item->kind != TTI_LOG) {
-        if (!item->field->read_only)
+        if (!is_fixed(index))
             removing_key(index, key, with_ctrl);
         return 1;
     }
     if (key == TT_KEY_ENTER && item->kind == TTI_AREA && !with_ctrl)
-        text = "\n";
+        text = tti_editor_break(&item->field->editor);
     else if (with_ctrl || (unsigned char)text[0] < ' ' || text[0] == 0x7F)
         return 0;
     /* The keys of buttons still work there. In a log it may be one that stops something. */
-    if (item->field->read_only)
+    if (is_fixed(index))
         return item->kind != TTI_LOG && key != ' ' && key != TT_KEY_ENTER;
     type(index, text);
     return 1;

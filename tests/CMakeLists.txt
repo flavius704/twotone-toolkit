@@ -94,6 +94,7 @@ twotone_program(test_items)
 twotone_program(test_structure)
 twotone_program(test_choices)
 twotone_program(test_text)
+twotone_program(test_area)
 twotone_program(test_together)
 twotone_program(test_data)
 twotone_program(test_asking)
@@ -101,8 +102,10 @@ twotone_program(test_widths)
 twotone_program(test_questions)
 twotone_program(test_mounts)
 twotone_program(random_program)
-foreach(name test_cut test_items test_structure test_choices test_text test_together test_data
-             test_asking test_widths test_questions test_mounts random_program)
+twotone_program(large_program) # for tools/measure-large.sh
+foreach(name test_cut test_items test_structure test_choices test_text test_area test_together
+             test_data test_asking test_widths test_questions test_mounts random_program
+             large_program)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
 if(TWOTONE_HAS_STRCOLL_L)
@@ -161,8 +164,8 @@ if(TWOTONE_TEST_MOUNTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 foreach(server ${servers})
     foreach(name test_wait test_loop test_lost test_again test_closed test_cut test_items
-                 test_structure test_choices test_text test_together test_data test_asking
-                 test_widths test_questions)
+                 test_structure test_choices test_text test_area test_together test_data
+                 test_asking test_widths test_questions)
         server_test(${name} ${server} $<TARGET_FILE:${name}>)
     endforeach()
     set_property(TEST test_cut_${server} APPEND PROPERTY ENVIRONMENT

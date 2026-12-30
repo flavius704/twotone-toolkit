@@ -1,4 +1,5 @@
 #include "input.h"
+#include "area.h"
 #include "clipboard.h"
 #include "event.h"
 #include "field.h"
@@ -293,7 +294,7 @@ static tti_rect focus_rect(int item)
     return open >= 0 ? tti_layout_tab(open) : tti_items[item].rect;
 }
 
-void tti_input_scroll_to(int item, int offset)
+void tti_input_scroll_to(int item, int64_t offset)
 {
     tti_item *it = &tti_items[item];
 
@@ -306,6 +307,8 @@ void tti_input_scroll_to(int item, int offset)
     it->offset = offset;
     if (tti_rows_are(item))
         it->entries->wanted = -1; /* the user looks elsewhere now */
+    if (it->kind == TTI_AREA || it->kind == TTI_LOG)
+        tti_area_scrolled(item);
     if (it->kind == TTI_SCROLL)
         tti_window_arrange(it->window); /* everything in it moves */
     else
@@ -669,6 +672,11 @@ static tti_scrolled scrolled(const tti_item *item)
                           item->content > item->seen ? item->content : item->seen};
 }
 
+tti_rect tti_input_bar_handle(int item)
+{
+    return tti_scroll_handle(tti_layout_scroll_bar(&tti_items[item]), scrolled(&tti_items[item]));
+}
+
 void tti_input_draw_bar(tti_picture *picture, int item)
 {
     const tti_item *it = &tti_items[item];
@@ -717,12 +725,12 @@ void tti_input_drag_bar(int item, int y)
 {
     const tti_item *it = &tti_items[item];
     tti_rect bar = tti_layout_scroll_bar(it);
-    int hidden = it->content - it->seen;
+    int64_t hidden = it->content - it->seen;
     int top = tti_scroll_handle(bar, (tti_scrolled){0, it->seen, it->content}).y;
     int bottom = tti_scroll_handle(bar, (tti_scrolled){hidden, it->seen, it->content}).y;
 
     if (held.item == item && held.part == TTI_HANDLE && it->has_bar && bottom > top)
-        tti_input_scroll_to(item, (int)((int64_t)(y - held.from - top) * hidden / (bottom - top)));
+        tti_input_scroll_to(item, (y - held.from - top) * hidden / (bottom - top));
 }
 
 static tti_measure measure_of(const tti_item *item)

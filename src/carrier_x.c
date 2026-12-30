@@ -178,6 +178,16 @@ static int close_input_method(int window, XEvent *event)
     return 1;
 }
 
+/* A text that is too long for one request goes to the other program in parts. It takes each
+ * one away when it has read it, and that is the sign for the next. */
+enum { SENDS_MOST = 8, PART = 128 * 1024, AT_ONCE = 1024 * 1024 };
+static struct {
+    Window to; /* None: not in use */
+    Atom property;
+    tti_pieces text;
+    int64_t done;
+} sends[SENDS_MOST];
+
 static void x_disconnect(void)
 {
     /* It would wait for an answer of the server. */
@@ -186,6 +196,10 @@ static void x_disconnect(void)
     /* A loss that nobody has noticed yet is noticed here, and not when the lock is back. */
     if (!lost)
         XSync(display, False);
+    for (int i = 0; i < SENDS_MOST; i++) {
+        tti_pieces_free(&sends[i].text);
+        memset(&sends[i], 0, sizeof sends[i]);
+    }
     give_lock_back();
     XFreeGC(display, pen);
     XCloseDisplay(display);
@@ -949,17 +963,80 @@ static void handle_part(const XPropertyEvent *event)
     stop_asking();
 }
 
+static int oldest_send;
+
+static void end_send(int send)
+{
+    int others = 0;
+
+    for (int i = 0; i < SENDS_MOST; i++)
+        others += i != send && sends[i].to == sends[send].to;
+    if (others == 0 && !lost)
+        XSelectInput(display, sends[send].to, NoEventMask);
+    tti_pieces_free(&sends[send].text);
+    memset(&sends[send], 0, sizeof sends[send]);
+}
+
+static int find_send(Window window, Atom property)
+{
+    for (int i = 0; i < SENDS_MOST; i++)
+        if (sends[i].to == window && sends[i].property == property)
+            return i;
+    return -1;
+}
+
+/* 0 if it is on its way, or an error. Programs that never take their text away must not
+ * stop others, so the oldest one goes when there is no room. */
+static int start_send(Window window, Atom property, const tti_pieces *text)
+{
+    int send = find_send(window, property);
+    long length = text->length > INT32_MAX ? INT32_MAX : (long)text->length;
+
+    if (send < 0)
+        send = find_send(None, None);
+    if (send < 0) {
+        send = oldest_send;
+        oldest_send = (oldest_send + 1) % SENDS_MOST;
+    }
+    if (sends[send].to != None)
+        end_send(send);
+    if (tti_pieces_part(text, 0, text->length, &sends[send].text) != 0)
+        return TT_ERROR_MEMORY;
+    sends[send].to = window;
+    sends[send].property = property;
+    XSelectInput(display, window, PropertyChangeMask | StructureNotifyMask);
+    XChangeProperty(display, window, property, atoms[INCR], 32, PropModeReplace,
+                    (unsigned char *)&length, 1);
+    return 0;
+}
+
+/* The other program has taken the last part. An empty one is the end. */
+static void go_on_sending(const XPropertyEvent *event)
+{
+    static char part[PART];
+    int send = event->state == PropertyDelete ? find_send(event->window, event->atom) : -1;
+    int64_t length;
+
+    if (send < 0)
+        return;
+    length = tti_pieces_copy(&sends[send].text, sends[send].done, part, sizeof part);
+    XChangeProperty(display, event->window, event->atom, atoms[UTF8_STRING], 8, PropModeReplace,
+                    (unsigned char *)part, (int)length);
+    sends[send].done += length;
+    if (length == 0)
+        end_send(send);
+}
+
 /* Another program wants what we have. */
 static void answer_request(const XSelectionRequestEvent *request)
 {
-    /* Room for the request itself. A text of this size never gets near it with any
-     * server of this century. */
-    long most = (XExtendedMaxRequestSize(display) > 0 ? XExtendedMaxRequestSize(display)
-                                                      : XMaxRequestSize(display)) * 4 - 100;
     int which = request->selection == atoms[CLIPBOARD] ? TTI_CLIPBOARD : TTI_SELECTED;
     Atom property = request->property != None ? request->property : request->target;
-    int length = 0;
-    const char *text = tti_clipboard_text(which, &length);
+    const tti_pieces *text = tti_clipboard_text(which);
+    /* Room for the request itself. */
+    long most = (XExtendedMaxRequestSize(display) > 0 ? XExtendedMaxRequestSize(display)
+                                                      : XMaxRequestSize(display)) * 4 - 100;
+    char *all = NULL;
     XEvent answer = {0};
 
     answer.xselection.type = SelectionNotify;
@@ -978,9 +1055,15 @@ static void answer_request(const XSelectionRequestEvent *request)
         long since = (long)owned_since[which];
         XChangeProperty(display, request->requestor, property, XA_INTEGER, 32, PropModeReplace,
                         (unsigned char *)&since, 1);
-    } else if (request->target == atoms[UTF8_STRING] && length <= most) {
+    } else if (request->target == atoms[UTF8_STRING] && text->length <= most &&
+               text->length <= AT_ONCE && (all = malloc((size_t)text->length)) != NULL) {
+        int length = (int)tti_pieces_copy(text, 0, all, text->length);
         XChangeProperty(display, request->requestor, property, atoms[UTF8_STRING], 8,
-                        PropModeReplace, (const unsigned char *)text, length);
+                        PropModeReplace, (unsigned char *)all, length);
+        free(all);
+    } else if (request->target == atoms[UTF8_STRING] &&
+               start_send(request->requestor, property, text) == 0) {
+        /* The rest follows. */
     } else {
         answer.xselection.property = None;
     }
@@ -1008,9 +1091,17 @@ static int handle_clipboard(const XEvent *event)
             handle_answer(&event->xselection);
         return 1;
     }
+    if (event->type == DestroyNotify) { /* somebody else's: the text is not wanted any more */
+        for (int i = 0; i < SENDS_MOST; i++)
+            if (sends[i].to != None && sends[i].to == event->xdestroywindow.window)
+                end_send(i);
+        return 0;
+    }
     if (event->type == PropertyNotify) {
         if (asker != None && event->xproperty.window == asker)
             handle_part(&event->xproperty);
+        else
+            go_on_sending(&event->xproperty);
         return 1;
     }
     return 0;

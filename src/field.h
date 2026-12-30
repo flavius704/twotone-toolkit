@@ -2,12 +2,13 @@
 #ifndef TTI_FIELD_H
 #define TTI_FIELD_H
 
+#include "breaks.h"
 #include "editor.h"
 #include "picture.h"
+#include "reading.h"
 
-/* Bytes. A text area holds a machine program of some size, but not everything that
- * another program may leave on the clipboard. */
-enum { TTI_FIELD_MOST = 10000, TTI_AREA_MOST = 1000000, TTI_PLACES_MOST = 9 };
+/* Bytes. A text area has no limit but the memory. */
+enum { TTI_FIELD_MOST = 10000, TTI_LOG_MOST = 1000000, TTI_PLACES_MOST = 9 };
 
 typedef struct tti_field {
     tti_editor editor;
@@ -17,9 +18,8 @@ typedef struct tti_field {
     int places;     /* of a number: digits after the comma */
     int is_changed; /* a number that is being typed, and does not count yet */
     int shift;      /* of one line: how far it is scrolled, logical units */
-    int *lines;     /* of an area: where each line starts */
-    int line_count, line_room;
-    int width;      /* that the lines were broken for */
+    tti_breaks breaks;    /* of an area or a log: its rows */
+    tti_reading *reading; /* of an area: a file that is still being read, or NULL */
     int lines_most; /* of a log: more are not kept */
     int kept;       /* of a log: how many it has */
     int wish_x;     /* Up and Down stay in the same column; -1: none yet */
@@ -58,8 +58,8 @@ void tti_field_drag(int item, int x, int y);
 void tti_field_release(int item);
 /* The middle button: puts in what was selected last. */
 void tti_field_middle(int item, int x, int y);
-/* What comes from the clipboard. The bytes are changed. */
-void tti_field_paste(int item, char *bytes, int length);
+/* What comes from the clipboard. The text may be changed. */
+void tti_field_paste(int item, tti_pieces *text);
 
 /* TTI_BELOW and TTI_ABOVE for the buttons beside a number, TTI_ABOVE for the eye of a
  * password, or TTI_NOWHERE. */

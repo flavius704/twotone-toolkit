@@ -29,6 +29,8 @@ void tti_unwatch(int fd);
 /* For a thread of ours: something to ring with, which it closes itself, or -1. */
 int tti_bell(void);
 void tti_ring(int bell);
+/* Starts a thread of ours, which ends by itself. 0, or an error. */
+int tti_thread(void *(*work)(void *), void *given);
 /* Waits for this descriptor alone. Only for a time that nobody notices. */
 int tti_can_read_soon(int fd, int timeout_ms);
 

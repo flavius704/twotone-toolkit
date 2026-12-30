@@ -14,6 +14,8 @@ Faults and limits that we know of, as of December 2026.
 - **Letters.** The built-in font has Latin, Greek and Cyrillic letters. Others are shown as boxes,
   except on buttons, which can use a font of the system. Text is always drawn from left to right,
   and letters are not joined.
+- **A line of more than 32 KB in a text area** can have a row that ends early, about every 64 KB.
+  That is only on the screen: the text itself stays as it is.
 - **A menu that is higher than the screen** does not scroll. With 800 pixels, that is about 19
   entries.
 - **A number that is out of range** stays, with a sign, until the user goes elsewhere. Then the old
@@ -47,6 +49,10 @@ These are not our faults, but a program that uses TT/AT can meet them.
 - **IceWM: a key right after a click.** IceWM holds a click back for a moment to look at it, but not
   the keys. A key within about a millisecond after a click can arrive before it. That matters only
   to programs that play the user, such as our tests.
+- **Sway 1.11, a large text from a program that uses X.** When a program on Wayland takes a copied
+  text of more than some MB from it, only the beginning arrives, or nothing. The same happens to
+  other programs, for instance xclip. From Wayland to X, all of it arrives, and between two programs
+  on an X server, too.
 - **X: an open menu holds the mouse,** so that a click beside it closes it. If the program
   hangs at that moment, no other program gets clicks until it is ended. The keyboard is
   never taken.
