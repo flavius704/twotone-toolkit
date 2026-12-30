@@ -34,14 +34,15 @@ These are not our faults, but a program that uses TT/AT can meet them.
   [hurdkit/glibc, pull request 22](https://github.com/hurdkit/glibc/pull/22), so it depends on
   the glibc of the system. Our test `test_closed` expects the fault there until then.
 - **The Hurd: signals wipe vector registers.** Since September 2025, `sigreturn()` in glibc clears
-  a piece of the stack that it is about to use, and the end of the saved registers lies there. After every signal that a program
-  handles on its normal stack, all SSE registers are 0 without AVX, and with AVX the upper halves
-  of most of them. Our library sets no signal handler, but in a program that has one, anything can
-  come out wrong, our drawing too. Xvfb, the X server without a screen, has a timer that sends it
-  signals all the time: it crashes there within minutes, or a few pixels are black. So some of our
-  tests with a window manager fail there by chance. With `Xvfb -dumbSched`, without a timer, all
-  of them passed. (glibc 2.44, 64 bits; with AVX only on an emulated processor.) The cause is found, and a repair
-  is being tested, see the report on
+  a piece of the stack that it is about to use, and the end of the saved registers lies there.
+  After every signal that a program handles on its normal stack, all SSE registers are 0 without
+  AVX, and with AVX the upper halves of most of them. Our library sets no signal handler, but in a
+  program that has one, anything can come out wrong, our drawing too. Xvfb, the X server without a
+  screen, has a timer that sends it signals all the time: it crashes there within minutes, or a few
+  pixels are black. So some of our tests with a window manager fail there by chance. With
+  `Xvfb -dumbSched`, without a timer, all of them passed. (glibc 2.44, 64 bits; with AVX only on an
+  emulated processor.) The cause is found. With a glibc that has the proposed repair, all of our
+  tests passed with the normal Xvfb. Until it is in a release, use `-dumbSched`. See the report on
   [bug-hurd, 30 December 2026](https://lists.gnu.org/archive/html/bug-hurd/2026-12/msg00472.html).
 - **The Hurd: a limit of addresses breaks the heap.** If the heap shrinks while `RLIMIT_AS` is lower
   than what the program uses, a part of it is missing later, and the next `malloc()` that needs

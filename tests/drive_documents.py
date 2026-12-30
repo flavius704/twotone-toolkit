@@ -141,7 +141,39 @@ def check_together():
     program.process.wait()
 
 
+def check_own_title():
+    """Where the desktop draws no title bars, ours moves and closes a tool window, too."""
+    program = Program(documents, **own, DOCUMENTS_TOOL="1", TT_OWN_TITLE="1")
+    says(program, "ready")
+    wait_shown("Find")
+    at_rest()
+    main = window("Documents")[1:5]
+    x, y = window("Find")[1:3]
+    assert Screen().black(x, y), "the line around it"
+    keep("own-title")
+    steps = iter(range(10 ** 6))
+    user.do(f"move {x + 60} {y + 10}", "down")
+
+    def follows(): # the hand trembles until the server has begun to move it
+        user.do(f"move {x + 90 + next(steps) % 2} {y + 50}")
+        return window("Find")[1:3] not in ((x, y), None)
+
+    wait_until(follows, "the tool window to move")
+    user.do("up")
+    assert window("Documents")[1:5] == main, "only the tool window moves"
+    at_rest()
+    x, y = window("Find")[1:3]
+    user.click(x + 15, y + 15)
+    says(program, "closed")
+    wait_until(lambda: not window("Find"), "the end of the tool window")
+    assert window("Documents")
+    program.process.kill()
+    program.process.wait()
+
+
 check_together()
+if not IS_X:
+    check_own_title()
 first = Program(documents, **own)
 says(first, "ready")
 wait_shown("Documents")
