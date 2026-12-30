@@ -3,6 +3,7 @@
 
 #ifdef TWOTONE_TRUETYPE
 
+#include "field.h"
 #include "item.h"
 
 #include <dlfcn.h>
@@ -247,14 +248,35 @@ static int number_of(const FcPattern *font, const char *what, int otherwise)
  * the first file. */
 static int is_better(const FcPattern *font, const FcPattern *best)
 {
-    int version = number_of(font, FC_FONTVERSION, 0) - number_of(best, FC_FONTVERSION, 0);
+    int version = number_of(font, FC_FONTVERSION, 0);
+    int best_version = number_of(best, FC_FONTVERSION, 0);
     FcChar8 *file, *best_file;
+    int order;
 
-    if (version != 0)
-        return version > 0;
-    return use.PatternGetString(font, FC_FILE, 0, &file) == FcResultMatch &&
-           use.PatternGetString(best, FC_FILE, 0, &best_file) == FcResultMatch &&
-           strcmp((const char *)file, (const char *)best_file) < 0;
+    if (version != best_version)
+        return version > best_version;
+    if (use.PatternGetString(font, FC_FILE, 0, &file) != FcResultMatch ||
+        use.PatternGetString(best, FC_FILE, 0, &best_file) != FcResultMatch)
+        return 0;
+    order = strcmp((const char *)file, (const char *)best_file);
+    return order < 0 || (order == 0 && number_of(font, FC_INDEX, 0) < number_of(best, FC_INDEX, 0));
+}
+
+static int compare_names(const FcPattern *a, const FcPattern *b)
+{
+    int order = strcmp(family_of(a), family_of(b));
+
+    return order != 0 ? order : strcmp(style_of(a), style_of(b));
+}
+
+/* By their names, and of the same ones the better first. */
+static int compare_fonts(const void *a, const void *b)
+{
+    const FcPattern *first = *(FcPattern *const *)a;
+    const FcPattern *second = *(FcPattern *const *)b;
+    int order = compare_names(first, second);
+
+    return order != 0 ? order : is_better(second, first) - is_better(first, second);
 }
 
 /* Exactly this one, or an error. */
@@ -269,7 +291,7 @@ static int find_exactly(const char *name, char **file, int *index)
 
     *file = NULL;
     if (style == NULL)
-        return TT_ERROR_VALUE;
+        return TT_ERROR_SYSTEM; /* no font has such a name */
     copy = tti_text_copy(family);
     if (copy == NULL)
         return TT_ERROR_MEMORY;
@@ -396,15 +418,19 @@ char *tti_system_fonts_text(const char *name, size_t *length)
 {
     writer to = {0};
     FcFontSet *fonts = use.Init() ? list_fonts(NULL) : NULL;
+    const FcPattern *last = NULL;
 
     if (fonts == NULL)
         return NULL;
+    if (fonts->nfont > 0)
+        qsort(fonts->fonts, (size_t)fonts->nfont, sizeof(FcPattern *), compare_fonts);
     write_current(&to, name);
     for (int i = 0; i < fonts->nfont; i++) {
         const FcPattern *font = fonts->fonts[i];
         char numbers[4 * 12];
-        if (!is_for_texts(font))
+        if (!is_for_texts(font) || (last != NULL && compare_names(last, font) == 0))
             continue;
+        last = font;
         /* FC_DUAL: Chinese and Japanese letters are twice as wide, the others all the same. */
         snprintf(numbers, sizeof numbers, "%d %d %d %d",
                  number_of(font, FC_SPACING, FC_PROPORTIONAL) >= FC_DUAL,
@@ -444,9 +470,12 @@ static void forget_font(tti_font *font)
 
 static int is_used(const tti_font *font)
 {
-    for (int i = 0; i < tti_item_count; i++)
-        if (tti_items[i].kind != 0 && tti_items[i].font == font)
+    for (int i = 0; i < tti_item_count; i++) {
+        const tti_item *item = &tti_items[i];
+        if (item->kind != 0 && (item->font == font ||
+                                (item->field != NULL && item->field->breaks.font == font)))
             return 1;
+    }
     return 0;
 }
 

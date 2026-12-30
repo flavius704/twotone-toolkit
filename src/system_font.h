@@ -28,8 +28,8 @@ void tti_system_fonts_forget(void);
 int tti_can_list_fonts(void);
 /* All fonts for texts, for the font chooser. It can take long, so it is called in a thread, but
  * only after tti_can_list_fonts() has said yes. The first text is the exact name of the font
- * that fits the given name, or "". Then come three texts for each font: four numbers (1 if all
- * its letters have the same width, slant, width and weight, as fontconfig counts them), the
+ * that fits the given name, or "". Then come three texts for each font, once: four numbers (1 if
+ * all its letters have the same width, slant, width and weight, as fontconfig counts them), the
  * family and the style. NULL if there is not enough memory. */
 char *tti_system_fonts_text(const char *name, size_t *length);
 

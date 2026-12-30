@@ -3,6 +3,7 @@
 #include "event.h"
 #include "folder.h"
 #include "font.h"
+#include "input.h"
 #include "item.h"
 #include "system_font.h"
 
@@ -32,7 +33,12 @@ struct tti_font_chooser {
 
     char *name; /* what is chosen, for tt_set_font() */
     int size;   /* or 0 if what stands there is no size */
+    /* What the user, or the program, wants. Not every font has it. Whoever looks at others on
+     * the way gets it back with the next one that has it. */
+    const face *wanted; /* its style; NULL: a normal one */
+    int wanted_size;
     int is_usable;
+    int is_style_wrong; /* no style has the name that stands there */
     int is_style_typed; /* just now */
 };
 
@@ -60,25 +66,6 @@ static int compare_faces(const void *a, const void *b)
     if (order == 0)
         order = first->weight - second->weight;
     return order != 0 ? order : strcmp(first->style, second->style);
-}
-
-static int is_same_face(const face *a, const face *b)
-{
-    return strcmp(a->family, b->family) == 0 && strcmp(a->style, b->style) == 0;
-}
-
-/* Without those that are there twice. */
-static void sort_faces(tti_font_chooser *chooser)
-{
-    int kept = 0;
-
-    if (chooser->count == 0)
-        return;
-    qsort(chooser->faces, (size_t)chooser->count, sizeof *chooser->faces, compare_faces);
-    for (int i = 1; i < chooser->count; i++)
-        if (!is_same_face(&chooser->faces[kept], &chooser->faces[i]))
-            chooser->faces[++kept] = chooser->faces[i];
-    chooser->count = kept + 1;
 }
 
 /* The next text, or NULL. */
@@ -115,7 +102,7 @@ static int understand(tti_font_chooser *chooser)
             break;
         chooser->count++;
     }
-    sort_faces(chooser);
+    qsort(chooser->faces, (size_t)chooser->count, sizeof *chooser->faces, compare_faces);
     return 1;
 }
 
@@ -157,25 +144,28 @@ static int next_family(const tti_font_chooser *chooser, int number)
     return number;
 }
 
-static int is_exactly(const tti_font_chooser *chooser, int number)
+static int is_exactly(const char *name, const face *one)
 {
-    const face *one = &chooser->faces[number];
     size_t start = strlen(TTI_EXACT);
     size_t length = strlen(one->family);
 
-    return strncmp(chooser->name, TTI_EXACT, start) == 0 &&
-           strncmp(chooser->name + start, one->family, length) == 0 &&
-           chooser->name[start + length] == ':' &&
-           strcmp(chooser->name + start + length + 1, one->style) == 0;
+    return strncmp(name, TTI_EXACT, start) == 0 &&
+           strncmp(name + start, one->family, length) == 0 && name[start + length] == ':' &&
+           strcmp(name + start + length + 1, one->style) == 0;
 }
 
-/* The number of the chosen face, or -1: the built-in one, or one that is not in the list. */
-static int chosen_face(const tti_font_chooser *chooser)
+/* The number of the face with this name, or -1: the built-in one, or none in the list. */
+static int face_with_name(const tti_font_chooser *chooser, const char *name)
 {
     for (int i = 0; i < chooser->count; i++)
-        if (is_exactly(chooser, i))
+        if (is_exactly(name, &chooser->faces[i]))
             return i;
     return -1;
+}
+
+static int chosen_face(const tti_font_chooser *chooser)
+{
+    return face_with_name(chooser, chooser->name);
 }
 
 /* ---- What is shown ---- */
@@ -212,11 +202,10 @@ static void show_sample(tti_font_chooser *chooser)
                      : tt_set_font(chooser->sample, chooser->name, chooser->size);
     int first = 0;
 
-    /* A search that found nothing leaves nothing to take. */
-    if (tt_tag(chooser->families, 0, &first) == 0 && first < 0 && chooser->list < 0)
-        chooser->is_usable = 0;
-    else
-        chooser->is_usable = result == 0 && chooser->size != 0;
+    /* A search that has found nothing leaves nothing to take. */
+    tt_tag(chooser->families, 0, &first);
+    chooser->is_usable =
+        result == 0 && chooser->size != 0 && !chooser->is_style_wrong && first >= 0;
     tt_set_text(chooser->remark, result == 0 ? "Sample"
                                  : result == 1
                                      ? "This font cannot be used: its file is damaged, or gone."
@@ -251,6 +240,7 @@ static void show_style(tti_font_chooser *chooser, const char *style)
         return; /* what the user writes there is not for us to change */
     tt_set_text(chooser->style, style);
     tt_set_valid(chooser->style, 1);
+    chooser->is_style_wrong = 0;
 }
 
 static void fill_styles(tti_font_chooser *chooser)
@@ -302,14 +292,16 @@ static void show_size(tti_font_chooser *chooser)
 /* The new name belongs to the chooser. If there is no memory for it, nothing changes. */
 static void choose_name(tti_font_chooser *chooser, char *name)
 {
+    int size = chooser->size;
+
     if (name == NULL)
         return;
     free(chooser->name);
     chooser->name = name;
-    if (is_built_in(chooser) || chooser->size == 0) {
-        chooser->size = tti_built_in_size(chooser->size);
+    chooser->size =
+        is_built_in(chooser) ? tti_built_in_size(chooser->wanted_size) : chooser->wanted_size;
+    if (chooser->size != size)
         show_size(chooser);
-    }
     show_chosen(chooser);
 }
 
@@ -322,7 +314,14 @@ static void choose_face(tti_font_chooser *chooser, int number)
     choose_name(chooser, tti_text_copy(name));
 }
 
-/* How much a style looks like the one before, or like a normal one: less is better. */
+/* The user takes this style. */
+static void choose_style(tti_font_chooser *chooser, int number)
+{
+    chooser->wanted = &chooser->faces[number];
+    choose_face(chooser, number);
+}
+
+/* How much a style looks like the wanted one, or like a normal one: less is better. */
 static int difference(const face *one, const face *wanted)
 {
     if (wanted != NULL && strcmp(one->style, wanted->style) == 0)
@@ -335,8 +334,6 @@ static int difference(const face *one, const face *wanted)
 /* A row in the list of fonts. The style stays, as far as this one has it. */
 static void choose_family(tti_font_chooser *chooser, int tag)
 {
-    int before = chosen_face(chooser);
-    const face *wanted = before < 0 ? NULL : &chooser->faces[before];
     int best = -1;
 
     if (tag == 0) {
@@ -345,8 +342,8 @@ static void choose_family(tti_font_chooser *chooser, int tag)
     }
     for (int i = tag - 1; i < next_family(chooser, tag - 1); i++)
         if (is_shown(chooser, i) &&
-            (best < 0 || difference(&chooser->faces[i], wanted) <
-                             difference(&chooser->faces[best], wanted)))
+            (best < 0 || difference(&chooser->faces[i], chooser->wanted) <
+                             difference(&chooser->faces[best], chooser->wanted)))
             best = i;
     if (best >= 0)
         choose_face(chooser, best);
@@ -392,9 +389,9 @@ static void fill_families(tti_font_chooser *chooser)
     tt_set_value(chooser->families, chosen_row);
 }
 
-/* Looks for the font that is chosen, and if it is not among those that the user looks for, the
- * first one of these is. So Enter takes what can be seen. */
-static void search_changed(tti_font_chooser *chooser)
+/* The user wants to see others. If the chosen one is not among them, the first of them is. So
+ * Enter takes what can be seen. */
+static void show_others(tti_font_chooser *chooser)
 {
     int row = -1;
     int tag = -1;
@@ -422,21 +419,24 @@ static void stop_reading(tti_font_chooser *chooser)
 /* All is there. What the program uses can be a name such as "sans"; now we know what that is. */
 static void take_fonts(tti_font_chooser *chooser)
 {
-    char *current;
+    int current = -1;
 
-    if (chooser->used > 0 && chooser->found[chooser->used - 1] == '\0' && understand(chooser) &&
-        chooser->found[0] != '\0' && !is_built_in(chooser) &&
-        (current = tti_text_copy(chooser->found)) != NULL) {
-        char *before = chooser->name;
-        chooser->name = current;
-        if (chosen_face(chooser) < 0) {
-            chooser->name = before; /* none for texts */
-            before = current;
+    if (chooser->used > 0 && chooser->found[chooser->used - 1] == '\0' && understand(chooser))
+        current = face_with_name(chooser, chooser->found);
+    if (current >= 0) {
+        char *name = tti_text_copy(chooser->found);
+        chooser->wanted = &chooser->faces[current];
+        if (is_built_in(chooser) || name == NULL) { /* the user can have taken that one by now */
+            free(name);
+        } else {
+            free(chooser->name);
+            chooser->name = name;
         }
-        free(before);
     }
     fill_families(chooser);
     show_chosen(chooser);
+    if (tt_text(chooser->search, NULL, 0) > 0)
+        show_others(chooser);
 }
 
 static void read_fonts(tti_font_chooser *chooser)
@@ -499,6 +499,8 @@ static void size_typed(tti_font_chooser *chooser)
         size = 0;
     tt_set_valid(chooser->typed, size != 0);
     chooser->size = size;
+    if (size != 0)
+        chooser->wanted_size = size;
     for (int i = 0; i < tt_count(chooser->sizes); i++) {
         int tag = 0;
         tt_tag(chooser->sizes, i, &tag);
@@ -525,12 +527,14 @@ static void style_typed(tti_font_chooser *chooser)
         if (is_first || (found < 0 && has_part(style, part)))
             tt_tag(chooser->styles, row, &found);
     }
-    tt_set_valid(chooser->style, found >= 0);
-    if (found <= 0)
-        return;
-    chooser->is_style_typed = 1;
-    choose_face(chooser, found - 1);
-    chooser->is_style_typed = 0;
+    chooser->is_style_wrong = found < 0 && part[0] != '\0';
+    tt_set_valid(chooser->style, !chooser->is_style_wrong);
+    if (found > 0) {
+        chooser->is_style_typed = 1;
+        choose_style(chooser, found - 1);
+        chooser->is_style_typed = 0;
+    }
+    show_sample(chooser);
 }
 
 static void changed(tti_font_chooser *chooser, int item)
@@ -538,10 +542,11 @@ static void changed(tti_font_chooser *chooser, int item)
     int tag = chosen_tag(item);
 
     if (item == chooser->search) {
-        search_changed(chooser);
+        show_others(chooser);
     } else if (item == chooser->same_width) {
-        fill_families(chooser);
-        show_chosen(chooser);
+        show_others(chooser);
+        fill_styles(chooser);
+        show_sample(chooser);
     } else if (item == chooser->style) {
         style_typed(chooser);
     } else if (item == chooser->typed) {
@@ -549,9 +554,9 @@ static void changed(tti_font_chooser *chooser, int item)
     } else if (item == chooser->families && tag >= 0) {
         choose_family(chooser, tag);
     } else if (item == chooser->styles && tag > 0) {
-        choose_face(chooser, tag - 1);
+        choose_style(chooser, tag - 1);
     } else if (item == chooser->sizes && tag > 0) {
-        chooser->size = tag;
+        chooser->size = chooser->wanted_size = tag;
         show_size(chooser);
         show_sample(chooser);
     }
@@ -559,7 +564,8 @@ static void changed(tti_font_chooser *chooser, int item)
 
 static void choose_usual(tti_font_chooser *chooser)
 {
-    chooser->size = tti_font_normal.height;
+    chooser->wanted = NULL;
+    chooser->size = chooser->wanted_size = tti_font_normal.height;
     show_size(chooser);
     choose_name(chooser, tti_text_copy(""));
     if (chooser->search != 0)
@@ -588,7 +594,11 @@ int tti_font_chooser_event(tti_font_chooser *chooser, const tt_event *event)
 
 int tti_font_chooser_key(tti_font_chooser *chooser, const tt_event *event)
 {
-    if (chooser->search == 0 || event->key != 'f' || event->modifiers != TT_CTRL)
+    int key = event->key;
+    int modifiers = event->modifiers;
+
+    tti_key_simplify(&key, &modifiers); /* with Caps Lock it is 'F' */
+    if (chooser->search == 0 || key != 'f' || modifiers != TT_CTRL)
         return 0;
     tt_set_focus(chooser->search);
     return 1;
@@ -604,15 +614,25 @@ const char *tti_font_chooser_name(const tti_font_chooser *chooser) { return choo
 
 /* ---- Making it ---- */
 
-/* Three columns: a heading, a field, and a list. */
+/* 0, or the first error among these handles. */
+static int error_in(const int *handles, size_t count)
+{
+    for (size_t i = 0; i < count; i++)
+        if (handles[i] < 0)
+            return handles[i];
+    return 0;
+}
+
+/* Three columns: a heading, a field, and a list. On a small screen the lists are small. */
 static int make_lists(tti_font_chooser *chooser)
 {
-    enum { HEIGHT = 256 }; /* seven rows */
+    enum { WIDTH = 790, HEIGHT = 618, LEAST_HEIGHT = 76 };
     int grid = tt_grid(chooser->dialog, 3);
+    int font = tt_label(grid, "Font");
+    int style = tt_label(grid, "Style");
+    int size = tt_label(grid, "Size, pixels");
+    int error;
 
-    tt_label(grid, "Font");
-    tt_label(grid, "Style");
-    tt_label(grid, "Size, pixels");
     chooser->search = tt_field(grid, "");
     chooser->style = tt_field(grid, "");
     chooser->typed = tt_field(grid, "");
@@ -621,13 +641,18 @@ static int make_lists(tti_font_chooser *chooser)
     chooser->sizes = tt_list(grid);
     chooser->same_width =
         tt_check(chooser->dialog, "Only fonts where all letters have the same width");
-    if (chooser->sizes < 0 || chooser->same_width < 0)
-        return TT_ERROR_MEMORY;
-    tt_set_hint(chooser->search, "Search (Ctrl+F)");
+    error = error_in((int[]){grid, font, style, size, chooser->search, chooser->style,
+                             chooser->typed, chooser->families, chooser->styles, chooser->sizes,
+                             chooser->same_width}, 11);
+    if (error == 0)
+        error = tt_set_hint(chooser->search, "Search (Ctrl+F)");
+    if (error < 0)
+        return error;
+    tt_set_size(chooser->dialog, WIDTH, HEIGHT);
     tt_weight(grid, 1, 1);
-    tt_set_size(chooser->families, 358, HEIGHT);
-    tt_set_size(chooser->styles, 170, HEIGHT);
-    tt_set_size(chooser->sizes, 130, HEIGHT);
+    tt_set_size(chooser->families, 250, LEAST_HEIGHT);
+    tt_set_size(chooser->styles, 160, LEAST_HEIGHT);
+    tt_set_size(chooser->sizes, 120, LEAST_HEIGHT);
     tt_weight(chooser->families, 1, 1);
     tt_weight(chooser->styles, 0, 1);
     return tt_weight(chooser->sizes, 0, 1);
@@ -638,13 +663,15 @@ static int make_few(tti_font_chooser *chooser)
 {
     enum { HEIGHT = 76 };
     int grid = tt_grid(chooser->dialog, 2);
+    int font = tt_label(grid, "Font");
+    int size = tt_label(grid, "Size, pixels");
+    int error;
 
-    tt_label(grid, "Font");
-    tt_label(grid, "Size, pixels");
     chooser->families = tt_list(grid);
     chooser->sizes = tt_list(grid);
-    if (chooser->sizes < 0)
-        return TT_ERROR_MEMORY;
+    error = error_in((int[]){grid, font, size, chooser->families, chooser->sizes}, 5);
+    if (error < 0)
+        return error;
     tt_set_size(chooser->families, 296, HEIGHT);
     tt_set_size(chooser->sizes, 120, HEIGHT);
     return tt_weight(chooser->families, 1, 0);
@@ -652,21 +679,24 @@ static int make_few(tti_font_chooser *chooser)
 
 static int make_lower(tti_font_chooser *chooser)
 {
-    enum { HEIGHT = 108 };
-    int box, line;
+    /* Three lines of 16 pixels, or of 32. For larger ones it does not grow: the user scrolls. */
+    enum { LEAST_HEIGHT = 104, HEIGHT = 140 };
+    int box, line, middle, error;
 
     chooser->remark = tt_label(chooser->dialog, "Sample");
     box = tt_scroll(chooser->dialog, ""); /* the letters can be larger than the window */
     chooser->sample = tt_label(box, sample_text);
     line = tt_grid(chooser->dialog, 4);
     chooser->usual = tt_button(line, "Usual font");
-    if (tt_weight(tt_label(line, ""), 1, 0) < 0)
-        return TT_ERROR_MEMORY;
+    middle = tt_label(line, "");
     chooser->cancel = tt_button(line, "Cancel");
     chooser->confirm = tt_button(line, "OK");
-    if (chooser->confirm < 0)
-        return TT_ERROR_MEMORY;
-    tt_set_size(box, 0, HEIGHT);
+    error = error_in((int[]){chooser->remark, box, chooser->sample, line, chooser->usual, middle,
+                             chooser->cancel, chooser->confirm}, 8);
+    if (error < 0)
+        return error;
+    tt_weight(middle, 1, 0);
+    tt_set_size(box, 0, chooser->search != 0 ? LEAST_HEIGHT : HEIGHT);
     return tt_set_key(chooser->confirm, TT_KEY_ENTER, 0);
 }
 
@@ -688,6 +718,7 @@ static int make(tti_font_chooser *chooser, int window, const char *title, int fl
         chooser->name[0] = '\0';
     if (is_built_in(chooser))
         chooser->size = tti_built_in_size(chooser->size);
+    chooser->wanted_size = chooser->size;
     if (has_system_fonts) {
         tt_set_value(chooser->same_width, flags & TT_FONT_SAME_WIDTH);
         show_size(chooser);
