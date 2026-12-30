@@ -5,6 +5,7 @@
 #include "carrier.h"
 #include "clipboard.h"
 #include "editor.h"
+#include "event.h"
 #include "icon.h"
 #include "twotone.h"
 
@@ -186,6 +187,7 @@ static struct {
     Atom property;
     tti_pieces text;
     int64_t done;
+    int64_t moved; /* when it last went on, milliseconds */
 } sends[SENDS_MOST];
 
 static void x_disconnect(void)
@@ -963,8 +965,6 @@ static void handle_part(const XPropertyEvent *event)
     stop_asking();
 }
 
-static int oldest_send;
-
 static void end_send(int send)
 {
     int others = 0;
@@ -977,6 +977,16 @@ static void end_send(int send)
     memset(&sends[send], 0, sizeof sends[send]);
 }
 
+/* Who takes nothing away for so long does not come back. */
+static void end_old_sends(void)
+{
+    enum { PATIENCE = 10000 };
+
+    for (int i = 0; i < SENDS_MOST; i++)
+        if (sends[i].to != None && tti_clock_ms() - sends[i].moved > PATIENCE)
+            end_send(i);
+}
+
 static int find_send(Window window, Atom property)
 {
     for (int i = 0; i < SENDS_MOST; i++)
@@ -986,7 +996,7 @@ static int find_send(Window window, Atom property)
 }
 
 /* 0 if it is on its way, or an error. Programs that never take their text away must not
- * stop others, so the oldest one goes when there is no room. */
+ * stop others, so the one goes that has not moved for the longest time when there is no room. */
 static int start_send(Window window, Atom property, const tti_pieces *text)
 {
     int send = find_send(window, property);
@@ -995,8 +1005,9 @@ static int start_send(Window window, Atom property, const tti_pieces *text)
     if (send < 0)
         send = find_send(None, None);
     if (send < 0) {
-        send = oldest_send;
-        oldest_send = (oldest_send + 1) % SENDS_MOST;
+        send = 0;
+        for (int i = 1; i < SENDS_MOST; i++)
+            send = sends[i].moved < sends[send].moved ? i : send;
     }
     if (sends[send].to != None)
         end_send(send);
@@ -1004,6 +1015,7 @@ static int start_send(Window window, Atom property, const tti_pieces *text)
         return TT_ERROR_MEMORY;
     sends[send].to = window;
     sends[send].property = property;
+    sends[send].moved = tti_clock_ms();
     XSelectInput(display, window, PropertyChangeMask | StructureNotifyMask);
     XChangeProperty(display, window, property, atoms[INCR], 32, PropModeReplace,
                     (unsigned char *)&length, 1);
@@ -1023,6 +1035,7 @@ static void go_on_sending(const XPropertyEvent *event)
     XChangeProperty(display, event->window, event->atom, atoms[UTF8_STRING], 8, PropModeReplace,
                     (unsigned char *)part, (int)length);
     sends[send].done += length;
+    sends[send].moved = tti_clock_ms();
     if (length == 0)
         end_send(send);
 }
@@ -1388,6 +1401,8 @@ static int x_receive(void)
         if (!lost)
             handle(&event);
     }
+    if (!lost)
+        end_old_sends();
     if (input_method_gone && !lost)
         replace_input_method();
     return lost ? TT_ERROR_SERVER_LOST : 0;

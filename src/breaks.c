@@ -6,7 +6,7 @@
 #include <string.h>
 
 enum {
-    LEAST = 32 * 1024, /* only the last part is shorter */
+    LEAST = 32 * 1024, /* only the last part is shorter, and the first one of a full log */
     NEAR = 1024,       /* so far from the end of a part, a space is looked for */
     /* A line that does not end in the second half of such a part is longer than LEAST. */
     USUAL = 2 * LEAST + 2 * NEAR,
@@ -233,16 +233,18 @@ static void complete(const tti_breaks *breaks, const char *bytes, tti_row *row)
 /* The same for a single row, without having all bytes of its part in one place. */
 static void complete_alone(const tti_breaks *breaks, const tti_editor *editor, tti_row *row)
 {
-    enum { ENOUGH = 1024, LETTER = 8 };
+    enum { ENOUGH = 1024 };
+    int64_t start = row->part_at + row->start;
     int left = breaks->parts[row->part].length - row->start;
-    int length = left < ENOUGH ? left : ENOUGH;
+    /* Not within a letter: its parts would be wider than it is. */
+    int length = left < ENOUGH ? left : (int)(tti_editor_whole(editor, start + ENOUGH) - start);
 
     for (;;) {
-        const char *bytes = tti_pieces_view(&editor->text, row->part_at + row->start, length);
+        const char *bytes = tti_pieces_view(&editor->text, start, length);
         row->length = tti_edited_row(bytes, length, 0, breaks->width, &row->next);
-        if (length == left || (row->next >= 0 && row->next < length - LETTER))
+        if (length == left || row->next >= 0)
             break;
-        length = left; /* it is longer than most, or its last letter may be cut */
+        length = left; /* it is longer than most */
     }
     row->next += row->next < 0 ? 0 : row->start;
     end_in_part(breaks, row);
@@ -381,4 +383,65 @@ int tti_row_next(const tti_breaks *breaks, const tti_editor *editor, tti_row *ro
     row->number++;
     complete_alone(breaks, editor, row);
     return 1;
+}
+
+/* ---- From the start ---- */
+
+/* How many rows of the first part begin before end. In the text, the part still begins at at:
+ * what is before it is taken away later. */
+static int rows_before(const tti_breaks *breaks, const tti_editor *editor, int64_t at, int64_t end)
+{
+    const tti_part *part = &breaks->parts[0];
+    tti_row row = {0, at, 0, 0, 0, 0};
+    int rows = 0;
+
+    if (!part->is_known) /* then it stays a guess */
+        return (int)(part->rows * end / part->length);
+    for (; row.next >= 0 && row.next < end; rows++) {
+        row.start = row.next;
+        complete_alone(breaks, editor, &row);
+    }
+    return rows;
+}
+
+/* The remembered row is mostly at the other end of the text, and stays. */
+static void drop_from_near(tti_breaks *breaks, int parts, int64_t length, int bytes, int rows)
+{
+    breaks->near.part -= parts;
+    breaks->near.part_at -= length;
+    if (breaks->near.part == 0) {
+        breaks->near.part_at = 0;
+        breaks->near.start -= bytes;
+        breaks->near.row -= rows;
+    }
+    if (breaks->near.part < 0 || breaks->near.start <= 0)
+        forget_near(breaks);
+}
+
+int64_t tti_breaks_drop(tti_breaks *breaks, const tti_editor *editor, int64_t length)
+{
+    int64_t left = length;
+    int64_t rows = 0;
+    int parts = 0;
+    int gone = 0; /* rows of the part that stays */
+    tti_part *part;
+
+    while (parts + 1 < breaks->count && left >= breaks->parts[parts].length) {
+        breaks->unknown -= !breaks->parts[parts].is_known;
+        left -= breaks->parts[parts].length;
+        rows += breaks->parts[parts++].rows;
+    }
+    breaks->count -= parts;
+    memmove(breaks->parts, breaks->parts + parts, (size_t)breaks->count * sizeof(tti_part));
+    breaks->next = breaks->next > parts ? breaks->next - parts : 0;
+    part = &breaks->parts[0];
+    if (left > 0) {
+        gone = rows_before(breaks, editor, length - left, left);
+        gone = gone < part->rows ? gone : part->rows - 1; /* also an empty text has a row */
+        part->length -= (int)left;
+        part->rows -= gone;
+    }
+    drop_from_near(breaks, parts, length, (int)left, gone);
+    breaks->rows -= rows + gone;
+    return rows + gone;
 }

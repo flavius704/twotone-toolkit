@@ -157,7 +157,7 @@ Without enough memory for the keys it takes as long as before, with the same res
 `tools/measure-large.sh BUILD x|wayland` on the owner's PC, which also had other work. The window
 has 900 x 700 pixels. Milliseconds from the action until everything is drawn and sent; with two
 numbers, the usual and the longest of 30 to 60 times. "One line" is a text without a single line
-break. Other kinds of text, and 1 MB, are never slower.
+break. Nothing but empty lines takes about as long as ordinary ones.
 
 | X | 1 MB, lines | 10 MB, lines | 100 MB, lines | 100 MB, one line |
 |---|---|---|---|---|
@@ -192,5 +192,6 @@ After the width has changed, the rows of 100 MB are counted again in the backgro
 second. The window can be used meanwhile, only the size of the box in the scroll bar is a guess.
 
 1 GB works in the same way: all of it is there after 1.5 s, a letter takes 6 to 9 ms, usually, and
-the memory is 1,002 MB. The own memory of the Calculator, which has no text area, is as before:
-348 KB.
+the memory is 1,002 MB. Counting its rows takes 8 s.
+
+The own memory of the Calculator, which has no text area, is as before: 348 KB.

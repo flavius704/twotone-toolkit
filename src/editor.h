@@ -45,8 +45,8 @@ void tti_editor_free(tti_editor *editor);
 /* Nobody shall find these bytes in the memory any more. */
 void tti_editor_wipe(char *bytes, int length);
 
-/* Makes foreign bytes acceptable for one line, or for a log. Broken UTF-8 becomes '?'. Returns the new length,
- * which is never more than before. The bytes may contain zeros. */
+/* Makes foreign bytes acceptable for one line, or for a log. Broken UTF-8 becomes '?'.
+ * Returns the new length, which is never more than before. The bytes may contain zeros. */
 int tti_editor_clean(const tti_editor *editor, char *bytes, int length);
 /* For a text area, only its line breaks become like those that are there. */
 int tti_editor_adapt(const tti_editor *editor, tti_pieces *text);

@@ -254,12 +254,14 @@ int64_t tti_pieces_copy(const tti_pieces *text, int64_t from, char *buffer, int6
     return at - from;
 }
 
-int64_t tti_pieces_find(const tti_pieces *text, int64_t from, char byte)
+int64_t tti_pieces_find(const tti_pieces *text, int64_t from, int64_t to, char byte)
 {
-    while (from < text->length) {
+    while (from < to) {
         int64_t length;
         const char *bytes = tti_pieces_at(text, from, &length);
-        const char *found = memchr(bytes, byte, (size_t)length);
+        const char *found;
+        length = length < to - from ? length : to - from;
+        found = memchr(bytes, byte, (size_t)length);
         if (found != NULL)
             return from + (found - bytes);
         from += length;

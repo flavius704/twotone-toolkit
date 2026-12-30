@@ -1,6 +1,7 @@
 #include "field.h"
 #include "area.h"
 #include "clipboard.h"
+#include "event.h"
 #include "input.h"
 #include "item.h"
 #include "layout.h"
@@ -281,14 +282,27 @@ static void reveal(int index, int on)
     show_cursor(index);
 }
 
+/* What a file still brings is not wanted any more, and neither is the news that all of it is
+ * there: the program might save what is in the area then. */
+static void stop_reading(int index)
+{
+    tti_reading_stop(tti_items[index].field->reading);
+    tti_items[index].field->reading = NULL;
+    tti_event_forget(TT_EVENT_LOADED, tti_item_handle(index));
+}
+
+int tti_field_empty(int index)
+{
+    stop_reading(index);
+    return set_text(index, "");
+}
+
 int tti_field_set(int index, const char *text)
 {
     tti_field *field = tti_items[index].field;
 
     reveal(index, 0); /* another password may follow, and other people see the screen */
-    /* What a file still brings is not wanted any more. */
-    tti_reading_stop(field->reading);
-    field->reading = NULL;
+    stop_reading(index);
     /* What is there already keeps its cursor. */
     if (tti_pieces_equal(&field->editor.text, text, (int64_t)strlen(text)))
         return 0;
@@ -325,30 +339,24 @@ static int count_feeds(const char *bytes, int length)
  * on reading the same ones, if they are still there. */
 static int drop_old_lines(int index, int lines, int bytes)
 {
-    tti_item *item = &tti_items[index];
-    tti_field *field = item->field;
+    tti_field *field = tti_items[index].field;
     const tti_pieces *text = &field->editor.text;
-    int64_t before = field->breaks.rows;
     int64_t at = 0;
     int kept = field->kept;
     int error;
 
     while (kept > 0 && (kept + lines > field->lines_most ||
                         text->length - at + bytes > field->editor.most)) {
-        int64_t feed = tti_pieces_find(text, at, '\n');
+        int64_t feed = tti_pieces_find(text, at, text->length, '\n');
         at = feed < 0 ? text->length : feed + 1;
         kept--;
     }
     if (at == 0)
         return 0;
-    error = tti_editor_drop(&field->editor, at);
-    if (error != 0)
-        return error;
-    field->kept = kept;
-    tti_area_changed(index);
-    item->offset -= (before - field->breaks.rows) * TTI_LOG_LINE;
-    item->offset = item->offset < 0 ? 0 : item->offset;
-    return 0;
+    error = tti_area_drop(index, at);
+    if (error == 0)
+        field->kept = kept;
+    return error;
 }
 
 int tti_field_log(int index, const char *text)

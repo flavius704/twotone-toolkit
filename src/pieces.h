@@ -50,8 +50,8 @@ int tti_pieces_replace(tti_pieces *text, int64_t from, int64_t to, const tti_pie
 const char *tti_pieces_at(const tti_pieces *text, int64_t at, int64_t *length);
 /* Copies at most so many, and says how many. */
 int64_t tti_pieces_copy(const tti_pieces *text, int64_t from, char *buffer, int64_t size);
-/* The first such byte from there on, or -1. */
-int64_t tti_pieces_find(const tti_pieces *text, int64_t from, char byte);
+/* The first such byte in this part, or -1. */
+int64_t tti_pieces_find(const tti_pieces *text, int64_t from, int64_t to, char byte);
 int tti_pieces_equal(const tti_pieces *text, const char *bytes, int64_t length);
 
 /* A part of the text in one row. No zero follows. It is good until the next call. */

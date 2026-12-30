@@ -10,14 +10,14 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 /* Parts that are counted before the window is drawn, so that a text of usual size is always
  * right at once; and how long one step of the rest may take. */
 enum { AT_ONCE = 4, STEP_MS = 2 };
 
-/* Is there perhaps something to do for tti_areas_work()? */
-static int has_work;
+/* Is there perhaps something that tti_areas_work() can do now, and is a file being read? Its
+ * thread rings when there is more of it. */
+static int has_work, is_reading;
 
 static int row_height(const tti_item *item)
 {
@@ -159,6 +159,21 @@ int tti_area_set(int index)
 int tti_area_reserve(int index, int64_t added)
 {
     return tti_breaks_reserve(&tti_items[index].field->breaks, added);
+}
+
+int tti_area_drop(int index, int64_t length)
+{
+    tti_item *item = &tti_items[index];
+    tti_field *field = item->field;
+    int error = tti_pieces_reserve(&field->editor.text, 2);
+
+    if (error != 0)
+        return error;
+    item->offset -= tti_breaks_drop(&field->breaks, &field->editor, length) * row_height(item);
+    item->offset = item->offset < 0 ? 0 : item->offset;
+    tti_editor_drop(&field->editor, length); /* there is room */
+    measure(item);
+    return 0;
 }
 
 void tti_area_changed(int index)
@@ -394,13 +409,13 @@ int tti_area_read(int index, int fd)
 
     if (reading == NULL)
         return TT_ERROR_SYSTEM;
-    error = tti_field_set(index, "");
+    error = tti_field_empty(index);
     if (error != 0) {
         tti_reading_stop(reading);
         return error;
     }
     field->reading = reading;
-    has_work = 1;
+    is_reading = 1;
     tti_input_changed(index);
     return 0;
 }
@@ -410,17 +425,17 @@ static int add_block(int index, tti_block *block)
     tti_field *field = tti_items[index].field;
     tti_pieces fresh = {0};
     int error = tti_pieces_add(&fresh, block, block->bytes, block->used);
-    int was_at_end;
+    int64_t cursor = field->editor.cursor;
+    int64_t mark = field->editor.mark;
 
     if (error == 0)
         error = tti_area_reserve(index, block->used);
-    /* The cursor stays, also where the text ends so far. */
-    was_at_end = field->editor.cursor == field->editor.text.length;
     if (error == 0)
         error = tti_editor_append(&field->editor, &fresh);
     if (error == 0) {
-        if (was_at_end)
-            tti_editor_move(&field->editor, field->editor.changed_at, 0);
+        /* Both stay, also where the text ended so far. That may be within a letter now. */
+        tti_editor_move(&field->editor, mark, 0);
+        tti_editor_move(&field->editor, cursor, 1);
         tti_area_changed(index);
         tti_input_changed(index);
     }
@@ -437,21 +452,13 @@ static void end_reading(int index, int error)
     item->field->reading = NULL;
     /* Half a file looks like a whole one, and somebody could save it. */
     if (error != 0)
-        tti_field_set(index, "");
+        tti_field_empty(index);
     tti_input_changed(index);
     event.type = TT_EVENT_LOADED;
     event.window = tti_item_handle(tti_windows[item->window].item);
     event.item = tti_item_handle(index);
     event.value = error;
     tti_event_add(&event);
-}
-
-static int64_t now_us(void)
-{
-    struct timespec now;
-
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
 /* 1 if there is more already. The thread can be faster than this is. */
@@ -473,7 +480,7 @@ static int go_on_reading(int index, int64_t end)
             end_reading(index, state);
             return 0;
         }
-    } while (now_us() < end);
+    } while (tti_clock_ms() < end);
     return 1;
 }
 
@@ -486,7 +493,7 @@ static int count_until(int index, int64_t end)
     tti_rect before = tti_input_bar_handle(index);
     tti_rect after;
 
-    while (item->field->breaks.unknown > 0 && now_us() < end)
+    while (item->field->breaks.unknown > 0 && tti_clock_ms() < end)
         know(item, item->field->breaks.next);
     after = tti_input_bar_handle(index);
     if (memcmp(&before, &after, sizeof before) != 0)
@@ -494,17 +501,15 @@ static int count_until(int index, int64_t end)
     return item->field->breaks.unknown > 0;
 }
 
-int tti_areas_are_busy(void) { return has_work; }
-
 int tti_areas_work(void)
 {
     int64_t end;
     int is_more = 0;
 
-    if (!has_work)
+    if (!has_work && !is_reading)
         return 0;
-    end = now_us() + STEP_MS * 1000;
-    has_work = 0;
+    end = tti_clock_ms() + STEP_MS;
+    has_work = is_reading = 0;
     for (int i = 0; i < tti_item_count; i++) {
         tti_field *field = tti_items[i].kind == TTI_AREA || tti_items[i].kind == TTI_LOG
                                ? tti_items[i].field
@@ -513,7 +518,7 @@ int tti_areas_work(void)
             continue;
         if (field->reading != NULL)
             is_more |= go_on_reading(i, end);
-        has_work |= field->reading != NULL;
+        is_reading |= field->reading != NULL;
         /* Without a size, nothing can be counted for good. */
         if (field->breaks.width > 0 && field->breaks.unknown > 0)
             is_more |= count_until(i, end);

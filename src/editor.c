@@ -264,14 +264,14 @@ int tti_editor_clean(const tti_editor *editor, char *bytes, int length)
 /* ---- Line breaks ---- */
 
 /* A text keeps the kind of line break that it has. The first one decides. */
-static void look_at_breaks(tti_editor *editor, int64_t from)
+static void look_at_breaks(tti_editor *editor, int64_t from, int64_t to)
 {
     int64_t at;
     char before = '\0';
 
     if (editor->knows_break || editor->one_line)
         return;
-    at = tti_pieces_find(&editor->text, from, '\n');
+    at = tti_pieces_find(&editor->text, from, to, '\n');
     if (at < 0)
         return;
     if (at > 0)
@@ -285,16 +285,30 @@ const char *tti_editor_break(const tti_editor *editor)
     return editor->with_return ? "\r\n" : "\n";
 }
 
-/* Is there a line break of the other kind? */
+static int has_return_break(const tti_pieces *text)
+{
+    char after;
+
+    for (int64_t at = tti_pieces_find(text, 0, text->length, '\r'); at >= 0;
+         at = tti_pieces_find(text, at + 1, text->length, '\r'))
+        if (tti_pieces_copy(text, at + 1, &after, 1) == 1 && after == '\n')
+            return 1;
+    return 0;
+}
+
+/* Is there a line break of the other kind? Nearly all texts have none with \r, and that is
+ * seen much faster than by looking at each byte. */
 static int has_other_break(const tti_editor *editor, const tti_pieces *text)
 {
     char before = '\0';
     int64_t length;
 
+    if (!editor->with_return)
+        return has_return_break(text);
     for (int64_t at = 0; at < text->length; at += length) {
         const char *bytes = tti_pieces_at(text, at, &length);
         for (int64_t i = 0; i < length; i++) {
-            if (bytes[i] == '\n' && (before == '\r') != editor->with_return)
+            if (bytes[i] == '\n' && before != '\r')
                 return 1;
             before = bytes[i];
         }
@@ -390,7 +404,7 @@ static int put(tti_editor *editor, int64_t at, int64_t length, const tti_pieces 
     editor->changed_to = at + fresh->length;
     editor->changed_by = fresh->length - length;
     if (fresh->length > 0)
-        look_at_breaks(editor, at);
+        look_at_breaks(editor, at, editor->changed_to);
     return 0;
 }
 
@@ -467,7 +481,7 @@ int tti_editor_set(tti_editor *editor, const char *bytes, int64_t length)
         return error;
     editor->cursor = editor->mark = editor->text.length;
     editor->is_typing = editor->knows_break = editor->with_return = 0;
-    look_at_breaks(editor, 0);
+    look_at_breaks(editor, 0, editor->text.length);
     forget_changes(&editor->done);
     forget_changes(&editor->undone);
     return 0;

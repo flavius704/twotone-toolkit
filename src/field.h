@@ -32,6 +32,8 @@ void tti_field_free(tti_field *field); /* NULL is allowed */
 int tti_field_is(int item); /* is this item one of these? */
 /* The program sets the text, or a number. 0, or an error. */
 int tti_field_set(int item, const char *text);
+/* The same with "", but also if it is empty already: nothing can be undone then. */
+int tti_field_empty(int item);
 int tti_field_set_number(int item, int value);
 /* A log: adds a line at the end. 0, or an error. */
 int tti_field_log(int item, const char *text);

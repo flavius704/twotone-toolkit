@@ -15,6 +15,10 @@ int tti_area_reserve(int item, int64_t added);
 int tti_area_read(int item, int fd);
 int tti_area_is_reading(int item);
 
+/* Takes away so many bytes at the start, which end with a line break. The user goes on reading
+ * the same rows, if they are still there. 0, or an error. */
+int tti_area_drop(int item, int64_t length);
+
 /* The item may have another width now. */
 void tti_area_fit(int item);
 /* It shows another part of the text now. */
@@ -33,7 +37,5 @@ int tti_area_page(const tti_item *item); /* rows that can be seen */
 
 /* Goes on with what takes long, for a few milliseconds. 1 if there is more to do. */
 int tti_areas_work(void);
-/* Is there something that is not finished, or a file that is still being read? */
-int tti_areas_are_busy(void);
 
 #endif

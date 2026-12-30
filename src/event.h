@@ -21,6 +21,11 @@ void tti_event_time(uint32_t server_time);
 int tti_event_age(uint32_t now, uint32_t server_time);
 /* Forgets the events of a window that is closed. */
 void tti_events_forget(int window_handle);
+/* This one, of this item, is not true any more. */
+void tti_event_forget(int type, int item_handle);
+
+/* Our clock. */
+int64_t tti_clock_ms(void);
 
 /* Descriptors of our own. An event comes for them as after tt_watch(), but the program is
  * never told to wait for them. So whoever writes to the other end has to ring, too. */

@@ -7,6 +7,7 @@
 #include "carrier.h"
 #include "clipboard.h"
 #include "editor.h"
+#include "event.h"
 #include "twotone.h"
 
 #include "primary-selection-client.h"
@@ -135,14 +136,6 @@ static void stop_repeating(void)
 static struct wl_callback *pulse;
 static int pulse_window;
 static void keep_pulse(void);
-
-static int64_t milliseconds(void)
-{
-    struct timespec now;
-
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
-}
 
 static int greater(int a, int b) { return a > b ? a : b; }
 static int lesser(int a, int b) { return a < b ? a : b; }
@@ -747,7 +740,7 @@ static void keyboard_key(void *data, struct wl_keyboard *which, uint32_t serial,
         repeat.key = key;
         repeat.modifiers = modifiers;
         memcpy(repeat.text, text, sizeof text);
-        repeat.next = milliseconds() + repeat.delay;
+        repeat.next = tti_clock_ms() + repeat.delay;
         keep_pulse();
     }
     tti_editor_wipe(text, sizeof text); /* it may be from a password */
@@ -755,7 +748,7 @@ static void keyboard_key(void *data, struct wl_keyboard *which, uint32_t serial,
 
 static void repeat_key(void)
 {
-    int64_t now = milliseconds();
+    int64_t now = tti_clock_ms();
 
     if (repeat.code < 0 || now < repeat.next)
         return;
@@ -1028,10 +1021,10 @@ static void continue_send(wayland_send_job *job)
         ssize_t written = write_quietly(job->fd, bytes, (size_t)length);
         if (written > 0) {
             job->done += written;
-            job->until = milliseconds() + PATIENCE;
+            job->until = tti_clock_ms() + PATIENCE;
         } else if (written < 0 && errno == EINTR) {
             continue;
-        } else if (written < 0 && errno == EAGAIN && milliseconds() < job->until) {
+        } else if (written < 0 && errno == EAGAIN && tti_clock_ms() < job->until) {
             return;
         } else {
             break;
@@ -1064,7 +1057,7 @@ static void start_send(int which, int fd)
     }
     job->done = 0;
     job->fd = fd;
-    job->until = milliseconds() + PATIENCE;
+    job->until = tti_clock_ms() + PATIENCE;
     continue_send(job);
     keep_pulse();
 }
@@ -1087,14 +1080,14 @@ static void continue_answer(void)
     for (int i = 0; answer.is_open && i < AT_ONCE; i++) {
         ssize_t count = read(answer.fd, answer_bytes, sizeof answer_bytes);
         if (count > 0) {
-            answer.until = milliseconds() + PATIENCE;
+            answer.until = tti_clock_ms() + PATIENCE;
             if (tti_clipboard_part(answer_bytes, (int)count))
                 continue;
             count = 0; /* no more is wanted */
         }
         if (count < 0 && errno == EINTR)
             continue;
-        if (count < 0 && errno == EAGAIN && milliseconds() < answer.until)
+        if (count < 0 && errno == EAGAIN && tti_clock_ms() < answer.until)
             return;
         close_answer();
         tti_clipboard_end(count == 0);
@@ -1247,7 +1240,7 @@ static int wayland_ask(int which, int window)
     close(ends[1]); /* libwayland has made a copy */
     answer.is_open = 1;
     answer.fd = ends[0];
-    answer.until = milliseconds() + PATIENCE;
+    answer.until = tti_clock_ms() + PATIENCE;
     keep_pulse();
     return 0;
 }

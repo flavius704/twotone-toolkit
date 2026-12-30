@@ -285,7 +285,8 @@ static void call_something(void)
 /* As a carrier would report it, for a window that is open. */
 static void invent_input(void)
 {
-    static const char *const typed[] = {"", "", "a", "7", "\n", "\xC4\x8D", "two words", "\xFF\x80"};
+    static const char *const typed[] = {"",         "",          "a",        "7", "\n",
+                                        "\xC4\x8D", "two words", "\xFF\x80"};
     static const int keys[] = {TT_KEY_TAB, TT_KEY_ENTER, TT_KEY_ESCAPE, TT_KEY_LEFT, TT_KEY_UP,
                                TT_KEY_DOWN, TT_KEY_RIGHT, ' ', TT_KEY_F1 + 9, TTI_KEY_ALT,
                                TT_KEY_PAGE_UP, TT_KEY_PAGE_DOWN, TT_KEY_HOME, TT_KEY_END};

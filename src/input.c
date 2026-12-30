@@ -325,7 +325,7 @@ static void reveal(int item)
 
     for (int i = tti_items[item].parent; i >= 0; i = tti_items[i].parent) {
         tti_rect room = tti_layout_inside(&tti_items[i]);
-        int before = tti_items[i].offset;
+        int64_t before = tti_items[i].offset;
         if (tti_items[i].kind != TTI_SCROLL)
             continue;
         if (rect.y < room.y || rect.height > room.height)
@@ -1149,7 +1149,7 @@ void tti_wheel(int window, int x, int y, int down, uint32_t time)
     tti_event_time(time);
     /* If the inner area is at its end, the one around it goes on. */
     for (item = item_at(window, x, y); item >= 0; item = tti_items[item].parent) {
-        int before = tti_items[item].offset;
+        int64_t before = tti_items[item].offset;
         if (tti_items[item].kind != TTI_SCROLL && tti_items[item].kind != TTI_AREA &&
             tti_items[item].kind != TTI_LOG && !tti_rows_are(item))
             continue;
@@ -1312,7 +1312,7 @@ static int slider_key(int item, int key)
 static void scroll_page(int scroll, int back)
 {
     for (int i = scroll; i >= 0; i = tti_items[i].parent) {
-        int before = tti_items[i].offset;
+        int64_t before = tti_items[i].offset;
         if (tti_items[i].kind != TTI_SCROLL)
             continue;
         tti_input_scroll_to(i, before + (back ? -tti_items[i].seen : tti_items[i].seen));
@@ -1362,7 +1362,7 @@ static int holder_key(int window, int key, int modifiers)
         return 1;
     }
     if (kind == TTI_SCROLL && (key == TT_KEY_UP || key == TT_KEY_DOWN)) {
-        int before = tti_items[w->focus].offset;
+        int64_t before = tti_items[w->focus].offset;
         tti_input_scroll_to(w->focus, before + (back ? -TTI_SCROLL_STEP : TTI_SCROLL_STEP));
         return tti_items[w->focus].offset != before; /* at its end, the focus moves on */
     }

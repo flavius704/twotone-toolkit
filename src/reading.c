@@ -10,7 +10,9 @@
 #include <unistd.h>
 
 /* The first block is small, so that the first lines are there at once. */
-enum { FIRST = 64 * 1024, LARGEST = 4 * 1024 * 1024 };
+enum { FIRST = 64 * 1024, LARGEST = 4 * 1024 * 1024, AT_ONCE = 256 * 1024 };
+/* What comes slowly is shown nevertheless: after so many milliseconds. */
+enum { PATIENCE = 200 };
 
 struct tti_reading {
     int fd, bell;         /* only the thread uses them */
@@ -52,12 +54,25 @@ static int hand_over(tti_reading *reading, tti_block *block)
     return is_wanted;
 }
 
-/* Until the block is full or the file ends. 1 if there is more, 0 at the end, or an error. */
+/* Is there something in it that should not wait for the rest? */
+static int is_late(const tti_reading *reading, const tti_block *block, int64_t end)
+{
+    struct pollfd file = {reading->fd, POLLIN, 0};
+    int64_t left = end - tti_clock_ms();
+
+    return block->used > 0 && (left <= 0 || poll(&file, 1, (int)left) == 0);
+}
+
+/* Until the block is full, the file ends, or it takes too long. 1 if there is more, 0 at the
+ * end, or an error. */
 static int fill(tti_reading *reading, tti_block *block)
 {
-    while (block->used < block->size) {
+    int64_t end = tti_clock_ms() + PATIENCE;
+
+    while (block->used < block->size && !is_late(reading, block, end)) {
+        int64_t room = block->size - block->used;
         ssize_t count = read(reading->fd, block->bytes + block->used,
-                             (size_t)(block->size - block->used));
+                             (size_t)(room < AT_ONCE ? room : AT_ONCE));
         if (count == 0)
             return 0;
         if (count > 0)
@@ -81,7 +96,7 @@ static int read_all(tti_reading *reading)
         if (block == NULL)
             return TT_ERROR_MEMORY;
         state = fill(reading, block);
-        if (block->used < block->size) { /* the last one */
+        if (block->used < block->size) { /* the last one, or a slow one */
             tti_block *smaller = realloc(block, sizeof *block + (size_t)block->used);
             block = smaller == NULL ? block : smaller;
             block->size = block->used;

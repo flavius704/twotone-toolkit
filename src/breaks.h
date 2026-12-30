@@ -51,6 +51,9 @@ int tti_breaks_reserve(tti_breaks *breaks, int64_t added);
 /* After the last change of the editor. There has to be room for it. Returns how many parts
  * are new now, and which is the first of them. */
 int tti_breaks_change(tti_breaks *breaks, const tti_editor *editor, int *first_new);
+/* Before the editor takes away so many bytes at the start, which end with a line break. All
+ * rows behind them stay as they are. Returns how many rows go. */
+int64_t tti_breaks_drop(tti_breaks *breaks, const tti_editor *editor, int64_t length);
 /* Now for this width. Nothing is known then. */
 void tti_breaks_fit(tti_breaks *breaks, int width);
 /* Guesses the rows of the parts that are not known, from those that are. */

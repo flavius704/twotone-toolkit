@@ -77,12 +77,12 @@ void tti_events_stop(void)
     watched_count = ours_count = 0;
 }
 
-static uint32_t milliseconds(void)
+int64_t tti_clock_ms(void)
 {
     struct timespec now;
 
     clock_gettime(CLOCK_MONOTONIC, &now);
-    return (uint32_t)now.tv_sec * 1000u + (uint32_t)(now.tv_nsec / 1000000);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
 /* X and Wayland give a number of milliseconds, but do not say when they started to
@@ -105,7 +105,7 @@ int tti_event_age(uint32_t now, uint32_t server_time)
 
 void tti_event_time(uint32_t server_time)
 {
-    uint32_t now = server_time == 0 ? 0 : milliseconds();
+    uint32_t now = server_time == 0 ? 0 : (uint32_t)tti_clock_ms();
     int age = tti_event_age(now, server_time);
 
     happened_known = age >= 0;
@@ -152,7 +152,7 @@ static int take_event(tt_event *event)
         return 0;
     *event = queue[0];
     if (event->age >= 0)
-        event->age = (int32_t)((milliseconds() - (uint32_t)event->age) & INT32_MAX);
+        event->age = (int32_t)(((uint32_t)tti_clock_ms() - (uint32_t)event->age) & INT32_MAX);
     queue_length--;
     memmove(queue, queue + 1, (size_t)queue_length * sizeof *queue);
     return 1;
@@ -164,6 +164,16 @@ void tti_events_forget(int window_handle)
 
     for (int i = 0; i < queue_length; i++)
         if (queue[i].window != window_handle)
+            queue[kept++] = queue[i];
+    queue_length = kept;
+}
+
+void tti_event_forget(int type, int item_handle)
+{
+    int kept = 0;
+
+    for (int i = 0; i < queue_length; i++)
+        if (queue[i].type != type || queue[i].item != item_handle)
             queue[kept++] = queue[i];
     queue_length = kept;
 }
@@ -261,9 +271,12 @@ static int sleep_until_readable(int timeout_ms)
 
 int tt_wait(tt_event *event, int timeout_ms)
 {
+    /* A file can bring something all the time, and a program that does not want to wait gets
+     * its turn nevertheless. With one step it would come back for ever: only the second one
+     * sees that nothing is left. */
+    enum { STEPS_LEAST = 2 };
     struct timespec start = {0, 0};
-    int has_worked = 0;
-    int is_busy = 0;
+    int steps = 0;
 
     if (tti_server == NULL)
         return TT_ERROR_NOT_STARTED;
@@ -274,6 +287,8 @@ int tt_wait(tt_event *event, int timeout_ms)
     tti_ask_tidy();
     for (;;) {
         int result;
+        int is_busy;
+        int has_time;
         int left;
 
         while (take_event(event)) {
@@ -294,21 +309,17 @@ int tt_wait(tt_event *event, int timeout_ms)
         /* Before sleeping, nothing may be left to do. */
         if (queue_length > 0 || queue_failed || tti_windows_waiting())
             continue;
-        /* A program that does not want to wait gets one step of it for each call. */
-        if (timeout_ms != 0 || !has_worked)
-            is_busy = tti_areas_work();
-        else
-            is_busy = tti_areas_are_busy();
-        has_worked = 1;
+        left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms;
+        has_time = left != 0 || steps++ < STEPS_LEAST;
+        is_busy = has_time ? tti_areas_work() : 1;
         if (queue_length > 0 || queue_failed || tti_windows_waiting())
             continue;
-        left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms;
-        if (is_busy && left == 0) { /* a program with its own loop has to come back */
-            tti_ring(wake_pipe[1]);
-            return 0;
-        }
         /* While there is more of it, this only looks whether something else has happened. */
         result = sleep_until_readable(is_busy ? 0 : left);
+        if (is_busy && left == 0 && (result == 0 || !has_time) && queue_length == 0) {
+            tti_ring(wake_pipe[1]); /* a program with its own loop has to come back */
+            return 0;
+        }
         if (result == 0 && is_busy)
             continue;
         if (result <= 0)
