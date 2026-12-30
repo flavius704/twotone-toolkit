@@ -160,6 +160,10 @@ target_link_libraries(twotone_objects PUBLIC ${libraries})
 
 add_library(twotone SHARED $<TARGET_OBJECTS:twotone_objects>)
 set_target_properties(twotone PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION 0)
+if(CMAKE_SYSTEM_NAME STREQUAL "OpenBSD")
+    # The linker there finds a shared library only by two numbers, and else takes the static one.
+    set_target_properties(twotone PROPERTIES VERSION 0.1 SOVERSION 0.1)
+endif()
 add_library(twotone_static STATIC $<TARGET_OBJECTS:twotone_objects>)
 set_target_properties(twotone_static PROPERTIES OUTPUT_NAME twotone)
 foreach(library twotone twotone_static)
