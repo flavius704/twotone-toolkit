@@ -48,6 +48,7 @@ typedef struct {
     struct xdg_toplevel *toplevel;
     struct xdg_popup *popup;
     int popup_ended; /* the server closed it */
+    int has_grab;    /* a menu that is no submenu */
     struct zxdg_toplevel_decoration_v1 *decoration;
     int kind, one_size;
     int first_width, first_height; /* it opens with this size, if we may decide */
@@ -1717,7 +1718,7 @@ static void wayland_close(int window)
     if (w->decoration != NULL)
         zxdg_toplevel_decoration_v1_destroy(w->decoration);
     if (w->popup != NULL) {
-        if (!menu_unsent && !w->popup_ended)
+        if (w->has_grab && !menu_unsent && !w->popup_ended)
             menu_replaced = 1;
         xdg_popup_destroy(w->popup);
     }
@@ -1765,7 +1766,7 @@ static void open_toplevel(int window, const tti_opening *opening)
     wayland_set_least(window, w->least_width, w->least_height);
 }
 
-/* A menu hangs below its title. If there is no room, the server moves it, and if it is wider
+/* A menu hangs below its title, a submenu beside its row. If there is no room, the server moves it, and if it is wider
  * than the screen, the server makes it narrower. */
 static void open_popup(int window, const tti_opening *opening)
 {
@@ -1779,17 +1780,24 @@ static void open_popup(int window, const tti_opening *opening)
     xdg_positioner_set_anchor_rect(positioner, left, top,
                                    greater(1, surface_units(w, opening->anchor.width)),
                                    greater(1, surface_units(w, opening->anchor.height)));
-    xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_BOTTOM_LEFT);
+    xdg_positioner_set_anchor(positioner, opening->is_beside ? XDG_POSITIONER_ANCHOR_TOP_RIGHT
+                                                             : XDG_POSITIONER_ANCHOR_BOTTOM_LEFT);
     xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
     xdg_positioner_set_constraint_adjustment(positioner,
                                              XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
                                                  XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_X |
-                                                 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y |
+                                                 (opening->is_beside
+                                                      ? XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X
+                                                      : XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y) |
                                                  XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y);
     w->popup = xdg_surface_get_popup(w->xdg_surface, windows[opening->owner].xdg_surface,
                                      positioner);
     xdg_popup_add_listener(w->popup, &popup_listener, w);
     xdg_positioner_destroy(positioner);
+    /* The first menu has the keyboard for its submenus, too, and they go with it. */
+    if (opening->is_beside)
+        return;
+    w->has_grab = 1;
     /* From now on the server closes the menu when the user clicks elsewhere. */
     if (seat != NULL)
         xdg_popup_grab(w->popup, seat, press_serial);

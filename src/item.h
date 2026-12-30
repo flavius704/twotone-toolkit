@@ -34,6 +34,7 @@ enum {
     TTI_PAGE,
     TTI_MENU_TITLE,
     TTI_CONTEXT, /* a menu that belongs to an item, and is seen only while it is open */
+    TTI_SUBMENU, /* a row of a menu, and itself a menu */
     TTI_MENU_ENTRY,
     TTI_MENU_LINE
 };
@@ -100,6 +101,7 @@ int tti_item_after_open(int item);
 int tti_item_is_menu(int kind);
 /* A menu or something in it. */
 int tti_item_is_of_menu(int kind);
+int tti_item_is_row_of_menu(int kind); /* entries, submenus and lines */
 /* Can the program put items into this kind? */
 int tti_item_holds_items(int kind);
 /* A page by its number, or -1. */

@@ -183,6 +183,7 @@ int tti_window_open(int window, tti_rect anchor)
     opening.least_height = w->least_height;
     opening.one_size = w->ours;
     opening.anchor = anchor;
+    opening.is_beside = w->kind == TTI_MENU && tti_items[w->item].kind == TTI_SUBMENU;
     w->number = opened = opened < INT_MAX ? opened + 1 : 1;
     w->open = 1; /* first, because the carrier already reports the size */
     error = tti_server->open(window, &opening);
@@ -355,6 +356,10 @@ static void draw_item(tti_picture *picture, const tti_item *item, int state)
     case TTI_SCROLL: draw_scroll(picture, item, state); break;
     case TTI_PAGES: draw_pages(picture, item, state); break;
     case TTI_MENU_TITLE: tti_paint_menu_title(picture, item->rect, item->text, state); break;
+    case TTI_SUBMENU:
+        tti_paint_submenu(picture, item->rect, item->text, tti_layout_menu_indent(item->parent),
+                          state);
+        break;
     case TTI_MENU_ENTRY:
         tti_shortcut_text(item, shortcut);
         tti_paint_menu_entry(picture, item->rect, item->text, shortcut,
@@ -405,7 +410,7 @@ static void draw_items(tti_window *w)
     for (int i = tti_item_after_open(w->item); i >= 0; i = tti_item_after_open(i)) {
         const tti_item *it = &tti_items[i];
         tti_rect seen = tti_rect_common(tti_rect_grown(it->rect, TTI_REACH), it->view);
-        if (it->kind == TTI_MENU_ENTRY || it->kind == TTI_MENU_LINE ||
+        if (tti_item_is_row_of_menu(it->kind) ||
             is_empty(tti_rect_common(seen, w->changed)))
             continue;
         /* In a window that is too small, some would paint beyond their own place, and
@@ -465,7 +470,7 @@ static int update(int window)
             return error;
         tti_menu_follow(window);
         if (w->kind == TTI_MENU && (w->least_width != width || w->least_height != height)) {
-            tti_menu_open_again(); /* and is drawn in the next round */
+            tti_menu_open_again(window); /* and is drawn in the next round */
             return 0;
         }
     }

@@ -284,6 +284,18 @@ int tt_menu_item(int menu, const char *text)
     return tti_handle_or_error(tti_add(TTI_MENU_ENTRY, find_menu(menu), text));
 }
 
+int tt_submenu(int handle, const char *text)
+{
+    int menu = find_menu(handle);
+    int levels = 1;
+
+    for (int i = menu; i >= 0 && tti_items[i].kind == TTI_SUBMENU; i = tti_items[i].parent)
+        levels++;
+    if (levels == TTI_MENU_LEVELS_MOST)
+        return TT_ERROR_FULL;
+    return tti_handle_or_error(tti_add(TTI_SUBMENU, menu, text));
+}
+
 int tt_context_menu(int handle)
 {
     int item = tti_find_own(handle);
@@ -387,7 +399,7 @@ int tt_set_text(int handle, const char *text)
     /* A longer text may need more room. A display always has the same. */
     if (it->kind == TTI_DISPLAY || it->kind == TTI_WINDOW)
         tti_input_changed(item);
-    else if (it->kind == TTI_MENU_ENTRY)
+    else if (tti_item_is_row_of_menu(it->kind))
         tti_menu_arrange(it->parent);
     else
         tti_window_arrange(it->window);
@@ -528,6 +540,7 @@ static int can_be_disabled(int kind)
     case TTI_TABLE:
     case TTI_BUTTON:
     case TTI_CHECK:
+    case TTI_SUBMENU:
     case TTI_MENU_ENTRY: return 1;
     default: return 0;
     }

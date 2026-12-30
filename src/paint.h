@@ -122,6 +122,9 @@ void tti_paint_box(tti_picture *picture, tti_rect rect, int state);
 enum { TTI_AT_LEFT, TTI_IN_MIDDLE, TTI_AT_RIGHT };
 void tti_paint_text(tti_picture *picture, tti_rect rect, const tti_font *font, const char *text,
                     int side, int colour);
+/* A row with an arrow to the side. */
+void tti_paint_submenu(tti_picture *picture, tti_rect rect, const char *text, int indent,
+                       int state);
 void tti_paint_arrow(tti_picture *picture, tti_rect box, int down, int colour);
 
 /* The bar with its line below. rect.height is the bar without the line. */

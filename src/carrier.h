@@ -26,6 +26,7 @@ typedef struct {
     int one_size; /* the user cannot change it */
     /* Only for a menu: the title it hangs from, in its owner. */
     tti_rect anchor;
+    int is_beside; /* a submenu: beside the anchor, and not below it */
 } tti_opening;
 
 typedef struct {

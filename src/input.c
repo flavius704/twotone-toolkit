@@ -76,15 +76,15 @@ void tti_input_changed(int item)
 {
     const tti_item *it = &tti_items[item];
 
-    if (it->kind == TTI_MENU_ENTRY || it->kind == TTI_MENU_LINE) {
-        if (tti_menu_holds(item))
-            tti_window_changed(tti_menu_window(), it->rect);
+    if (tti_item_is_row_of_menu(it->kind)) {
+        if (tti_menu_window_of(item) >= 0)
+            tti_window_changed(tti_menu_window_of(item), it->rect);
         return;
     } else if (it->kind == TTI_WINDOW) {
         tti_window_changed_all(it->window);
     } else {
-        if (tti_menu_holds(item)) /* its open list, with the scroll bar */
-            tti_window_changed_all(tti_menu_window());
+        if (it->kind == TTI_DROPDOWN && tti_menu_window_of(item) >= 0) /* and its scroll bar */
+            tti_window_changed_all(tti_menu_window_of(item));
         tti_window_changed(it->window, tti_rect_grown(it->rect, TTI_REACH));
     }
 }
@@ -447,7 +447,7 @@ void tti_input_disabled(int item)
         tti_input_let_go();
     if (tti_field_is(item))
         tti_field_give_up(item);
-    if (tti_menu_holds(item) && tti_items[item].kind != TTI_MENU_ENTRY)
+    if (tti_items[item].kind != TTI_MENU_ENTRY && tti_menu_window_of(item) >= 0)
         tti_menu_close();
 }
 
@@ -1167,7 +1167,7 @@ void tti_right(int window, int x, int y, uint32_t time)
 
     alt_alone = 0;
     if (!to_units(window, &x, &y) ||
-        (window == tti_menu_window() &&
+        (tti_menu_has_window(window) &&
          tti_rect_contains((tti_rect){0, 0, w->width, w->height}, x, y)))
         return;
     tti_event_time(time);
@@ -1277,6 +1277,8 @@ static int owner_of(int item)
 {
     int menu = tti_items[item].parent;
 
+    while (menu >= 0 && tti_items[menu].kind == TTI_SUBMENU)
+        menu = tti_items[menu].parent;
     return menu >= 0 && tti_items[menu].kind == TTI_CONTEXT ? tti_items[menu].belongs_to : item;
 }
 
@@ -1288,6 +1290,15 @@ static int has_key(const tti_item *item, int key, int modifiers)
     return 0;
 }
 
+/* An entry of a menu is disabled with the submenu that it is in. */
+static int is_disabled(int item)
+{
+    while (!tti_items[item].disabled && tti_items[item].parent >= 0 &&
+           tti_items[tti_items[item].parent].kind == TTI_SUBMENU)
+        item = tti_items[item].parent;
+    return tti_items[item].disabled;
+}
+
 /* The item in this window that has this key, and can be pressed: the first one, but a stop
  * button before all others. An entry of a menu may have the same key. */
 static int item_for_key(int window, int key, int modifiers)
@@ -1296,7 +1307,7 @@ static int item_for_key(int window, int key, int modifiers)
 
     for (int i = tti_item_after_open(tti_windows[window].item); i >= 0; i = tti_item_after_open(i))
         if ((found < 0 || tti_items[i].stop) && has_key(&tti_items[i], key, modifiers) &&
-            !tti_items[i].disabled && is_present(owner_of(i))) {
+            !is_disabled(i) && is_present(owner_of(i))) {
             found = i;
             if (tti_items[i].stop)
                 break;

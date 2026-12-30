@@ -176,6 +176,156 @@ static void check_context(void)
     CHECK(tt_selected(list, 0) == 0 && tt_selected(list, 1) == 1);
 }
 
+/* The pointer at this row, which can be in any of the open menus. */
+static void at_row(int what, int item)
+{
+    tti_rect at = middle_of(item);
+
+    tti_pointer(tti_menu_window_of(tti_item_find(item)), what, at.x, at.y, 0);
+}
+
+static int is_seen(int item) { return tti_menu_window_of(tti_item_find(item)) >= 0; }
+static int is_selected(int item) { return tti_menu_selected() == tti_item_find(item); }
+
+static void check_submenus(void)
+{
+    int file = tt_menu(window, "File");
+    int edit = tt_menu(window, "Edit");
+    int open = tt_menu_item(file, "Open");
+    int recent = tt_submenu(file, "Open Recent");
+    int save = tt_menu_item(file, "Save");
+    int one = tt_menu_item(recent, "one.txt");
+    int older = tt_submenu(recent, "Older");
+    int two = tt_menu_item(older, "two.txt");
+    int deep = tt_submenu(older, "Deep");
+    int three = tt_check(deep, "three.txt");
+    int empty = tt_submenu(file, "Empty");
+    int menu = tt_context_menu(window);
+    int under = tt_submenu(menu, "More");
+    int about = tt_menu_item(under, "About");
+    int first;
+    tti_rect at;
+
+    CHECK(one > 0 && two > 0 && three > 0 && about > 0 && empty > 0);
+    CHECK(tt_submenu(deep, "x") == TT_ERROR_FULL && tt_submenu(window, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_submenu(open, "x") == TT_ERROR_HANDLE && tt_button(recent, "x") == TT_ERROR_HANDLE);
+    CHECK(tt_set_key(recent, 'r', TT_CTRL) == TT_ERROR_HANDLE);
+    CHECK(tt_context_menu(recent) == TT_ERROR_HANDLE && tt_menu_item(edit, "Undo") > 0);
+    CHECK(tt_set_key(two, '2', TT_CTRL) == 0 && tt_set_key(about, '3', TT_CTRL) == 0);
+    settle();
+    /* Keys work without the menu, also from its depth. */
+    key(window, '2', TT_CTRL);
+    CHECK(pressed() == two);
+    key(window, '3', TT_CTRL);
+    CHECK(pressed() == about);
+
+    /* With the keyboard: to the right into it, to the left out of it. */
+    key(window, TT_KEY_F1 + 9, 0);
+    key(window, TT_KEY_DOWN, 0);
+    settle();
+    CHECK(is_selected(recent) && !is_seen(one));
+    key(window, TT_KEY_RIGHT, 0);
+    settle();
+    CHECK(is_selected(one) && is_seen(open) && (state(recent) & TTI_PRESSED));
+    CHECK(is_drawn_completely());
+    first = tti_menu_window_of(tti_item_find(one));
+    CHECK(tti_windows[first].placed_x > 100 && tti_windows[first].owner == tti_menu_window());
+    key(window, TT_KEY_DOWN, 0);
+    key(window, TT_KEY_ENTER, 0);
+    settle();
+    CHECK(is_selected(two));
+    key(window, TT_KEY_DOWN, 0);
+    key(window, ' ', 0);
+    settle();
+    CHECK(is_selected(three) && is_drawn_completely());
+    key(window, TT_KEY_LEFT, 0);
+    CHECK(!is_seen(three) && is_selected(deep));
+    key(window, TT_KEY_ESCAPE, 0);
+    CHECK(!is_seen(two) && is_selected(older));
+    key(window, TT_KEY_UP, 0);
+    key(window, TT_KEY_RIGHT, 0); /* there is no submenu here, so the next menu opens */
+    CHECK(tti_windows[tti_menu_window()].item == tti_item_find(edit));
+    tti_menu_close();
+
+    /* With the pointer. */
+    point(TTI_PRESS, file);
+    point(TTI_RELEASE, file);
+    settle();
+    at_row(TTI_MOVE, recent);
+    settle();
+    CHECK(is_seen(one) && tti_menu_selected() == tti_item_find(recent));
+    at_row(TTI_RELEASE, recent); /* chooses nothing and closes nothing */
+    CHECK(is_seen(one) && pressed() == 0);
+    at_row(TTI_MOVE, save); /* another row closes it */
+    CHECK(!is_seen(one) && is_seen(open) && is_selected(save));
+    at_row(TTI_MOVE, recent);
+    settle();
+    /* On the way to it, across the row below. */
+    at = middle_of(save);
+    tti_pointer(tti_menu_window(), TTI_MOVE, at.x + 30, at.y - 15, 0);
+    CHECK(is_seen(one) && is_selected(recent));
+    tti_pointer(tti_menu_window(), TTI_LEAVE, 0, 0, 0);
+    at_row(TTI_MOVE, one);
+    CHECK(is_selected(one) && (state(recent) & TTI_PRESSED));
+    at_row(TTI_MOVE, older);
+    settle();
+    at_row(TTI_MOVE, two);
+    settle();
+    CHECK(is_selected(two) && is_drawn_completely());
+    at_row(TTI_PRESS, two);
+    at_row(TTI_RELEASE, two);
+    CHECK(pressed() == two && tti_menu_window() < 0);
+
+    /* Pressed on the title, drawn into the submenu and let go there. All is reported to the
+     * window, as Wayland does it. */
+    point(TTI_PRESS, file);
+    settle();
+    at_row(TTI_MOVE, recent);
+    settle();
+    at = middle_of(one);
+    first = tti_menu_window_of(tti_item_find(one));
+    at.x += tti_windows[first].placed_x + tti_windows[tti_menu_window()].placed_x;
+    at.y += tti_windows[first].placed_y + tti_windows[tti_menu_window()].placed_y;
+    tti_pointer(tti_window_find(window), TTI_MOVE, at.x, at.y, 0);
+    CHECK(is_selected(one));
+    tti_pointer(tti_window_find(window), TTI_RELEASE, at.x, at.y, 0);
+    CHECK(pressed() == one && tti_menu_window() < 0);
+
+    /* It grows while it is open, gets disabled, and one that is empty does not open. */
+    key(window, TT_KEY_F1 + 9, 0);
+    key(window, TT_KEY_DOWN, 0);
+    key(window, TT_KEY_RIGHT, 0);
+    settle();
+    CHECK(tt_menu_item(recent, "A file with a longer name.txt") > 0);
+    settle();
+    CHECK(is_seen(one) && is_selected(one) && is_drawn_completely());
+    CHECK(tt_menu_item(file, "A longer text in the menu itself") > 0);
+    settle();
+    CHECK(is_seen(open) && is_drawn_completely());
+    CHECK(tt_set_enabled(recent, 0) == 0);
+    settle();
+    CHECK(!is_seen(one));
+    key(window, '2', TT_CTRL); /* like everything in it */
+    CHECK(pressed() == 0 && tt_set_enabled(recent, 1) == 0);
+    tti_menu_close();
+    key(window, TT_KEY_F1 + 9, 0);
+    for (int i = 0; i < 3; i++)
+        key(window, TT_KEY_DOWN, 0);
+    CHECK(is_selected(empty));
+    key(window, TT_KEY_ENTER, 0);
+    settle();
+    CHECK(is_selected(empty) && pressed() == 0);
+    tti_menu_close();
+
+    /* In a context menu, and a click beside all of them closes all. */
+    right(400, 300);
+    at_row(TTI_MOVE, under);
+    settle();
+    CHECK(is_seen(about) && is_drawn_completely());
+    tti_pointer(tti_window_find(window), TTI_PRESS, 20, 400, 0);
+    CHECK(tti_menu_window() < 0 && pressed() == 0);
+}
+
 static void check_careful_menu(void)
 {
     int list = tt_list(window);
@@ -439,6 +589,7 @@ int main(void)
     CHECK(tt_init(TT_API_1) == 0);
     with_window(check_ticks);
     with_window(check_context);
+    with_window(check_submenus);
     with_window(check_careful_menu);
     with_window(check_unreachable);
     with_window(check_help);

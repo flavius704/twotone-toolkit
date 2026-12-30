@@ -201,11 +201,19 @@ int tti_item_after_open(int item)
     return item;
 }
 
-int tti_item_is_menu(int kind) { return kind == TTI_MENU_TITLE || kind == TTI_CONTEXT; }
+int tti_item_is_menu(int kind)
+{
+    return kind == TTI_MENU_TITLE || kind == TTI_CONTEXT || kind == TTI_SUBMENU;
+}
+
+int tti_item_is_row_of_menu(int kind)
+{
+    return kind == TTI_MENU_ENTRY || kind == TTI_SUBMENU || kind == TTI_MENU_LINE;
+}
 
 int tti_item_is_of_menu(int kind)
 {
-    return tti_item_is_menu(kind) || kind == TTI_MENU_ENTRY || kind == TTI_MENU_LINE;
+    return tti_item_is_menu(kind) || tti_item_is_row_of_menu(kind);
 }
 
 int tti_item_holds_items(int kind)

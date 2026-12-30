@@ -1,4 +1,4 @@
-/* Menus, and the open list of a drop-down list. One of them can be open. */
+/* Menus with their submenus, and the open list of a drop-down list. One of them can be open. */
 #include "menu.h"
 #include "input.h"
 #include "item.h"
@@ -11,125 +11,161 @@
  * elsewhere than in a menu, or without having pressed it, chooses nothing. */
 enum { NOT_DOWN, DOWN_ON_TITLE, DOWN_IN_MENU };
 
-/* What is open. The title is the item it hangs from; -1 means none. */
-static struct {
-    int window, title, selected, down;
+/* What is open: the menu that was opened first, and then the submenus, each beside a row of the
+ * one before it. The title is the item it hangs from. */
+typedef struct {
+    int window, title, selected;
     tti_rect place; /* of the title when it was opened */
-} menu = {-1, -1, -1, NOT_DOWN, {0, 0, 0, 0}};
+} level;
+static level levels[TTI_MENU_LEVELS_MOST];
+static int depth; /* how many of them are open */
+static int button_down = NOT_DOWN;
+/* Where the pointer was last, in the window that all of it belongs to. */
+static int last_x, last_y;
 
 /* ---- The rows of what is open ----
  *
  * An entry of a menu is an item, and is named by its place in tti_items. A row of a
  * list is not, and is named by its number. */
 
-static int is_list(void) { return tti_items[menu.title].kind == TTI_DROPDOWN; }
+static int is_list(int title) { return tti_items[title].kind == TTI_DROPDOWN; }
+static int list_is_open(void) { return depth > 0 && is_list(levels[0].title); }
 
-static int first_row(void)
+static int first_row(int title)
 {
-    if (is_list())
-        return tti_items[menu.title].entries->count > 0 ? 0 : -1;
-    return tti_items[menu.title].first;
+    if (is_list(title))
+        return tti_items[title].entries->count > 0 ? 0 : -1;
+    return tti_items[title].first;
 }
 
-static int row_after(int row)
+static int row_after(int title, int row)
 {
-    if (is_list())
-        return row + 1 < tti_items[menu.title].entries->count ? row + 1 : -1;
+    if (is_list(title))
+        return row + 1 < tti_items[title].entries->count ? row + 1 : -1;
     return tti_items[row].next;
 }
 
-static int is_disabled(int row)
+static int is_disabled(int title, int row)
 {
-    if (!is_list() && tti_items[row].kind == TTI_MENU_LINE)
-        return 1;
-    return is_list() ? tti_items[menu.title].entries->table[row].disabled
-                     : tti_items[row].disabled;
+    if (is_list(title))
+        return tti_items[title].entries->table[row].disabled;
+    return tti_items[row].kind == TTI_MENU_LINE || tti_items[row].disabled;
 }
 
-static tti_rect rect_of(int row)
+static tti_rect rect_of(int title, int row)
 {
-    return is_list() ? tti_layout_row(&tti_items[menu.title], row) : tti_items[row].rect;
+    return is_list(title) ? tti_layout_row(&tti_items[title], row) : tti_items[row].rect;
 }
 
-static void row_changed(int row)
+static void row_changed(const level *at, int row)
 {
-    if (is_list())
-        tti_window_changed(menu.window, tti_rect_common(tti_layout_popup(&tti_items[menu.title]),
-                                                        rect_of(row)));
+    if (is_list(at->title))
+        tti_window_changed(at->window, tti_rect_common(tti_layout_popup(&tti_items[at->title]),
+                                                       rect_of(at->title, row)));
     else
         tti_input_changed(row);
 }
 
-int tti_menu_window(void) { return menu.window; }
+int tti_menu_window(void) { return depth > 0 ? levels[0].window : -1; }
 
-int tti_menu_selected(void) { return menu.window >= 0 && !is_list() ? menu.selected : -1; }
-
-int tti_menu_holds(int item)
+int tti_menu_window_of(int item)
 {
-    return menu.window >= 0 &&
-           (tti_items[item].kind == TTI_MENU_ENTRY ? tti_items[item].parent == menu.title
-                                                   : item == menu.title && is_list());
+    int title = is_list(item) ? item : tti_items[item].parent;
+
+    for (int i = 0; i < depth; i++)
+        if (levels[i].title == title)
+            return levels[i].window;
+    return -1;
+}
+
+/* The place of this window among those that are open, or -1. */
+static int level_of(int window)
+{
+    for (int i = 0; i < depth; i++)
+        if (levels[i].window == window)
+            return i;
+    return -1;
+}
+
+int tti_menu_has_window(int window) { return level_of(window) >= 0; }
+
+int tti_menu_selected(void)
+{
+    for (int i = depth - 1; i >= 0; i--)
+        if (levels[i].selected >= 0)
+            return is_list(levels[i].title) ? -1 : levels[i].selected;
+    return -1;
 }
 
 int tti_menu_state(int item)
 {
-    return menu.window >= 0 && (item == menu.title || (!is_list() && item == menu.selected));
+    for (int i = 0; i < depth; i++)
+        if (item == levels[i].title || (!is_list(levels[i].title) && item == levels[i].selected))
+            return 1;
+    return 0;
 }
 
 int tti_menu_row_state(int row)
 {
-    const tti_item *list = &tti_items[menu.title];
+    const level *at = &levels[0];
 
-    return (row == menu.selected ? TTI_PRESSED : 0) | (row == list->value ? TTI_CHOSEN : 0) |
-           (is_disabled(row) ? TTI_DISABLED : 0);
+    return (row == at->selected ? TTI_PRESSED : 0) |
+           (row == tti_items[at->title].value ? TTI_CHOSEN : 0) |
+           (is_disabled(at->title, row) ? TTI_DISABLED : 0);
 }
 
 void tti_menu_forget(int window)
 {
-    int title = menu.title;
+    int at = level_of(window);
 
-    if (menu.window != window)
+    if (at < 0)
         return;
-    menu.window = menu.title = menu.selected = -1;
-    menu.down = NOT_DOWN;
-    tti_input_changed(title);
+    depth = at; /* those that hang from it are closed already */
+    if (at == 0) {
+        button_down = NOT_DOWN;
+        tti_input_changed(levels[0].title);
+    }
 }
 
-void tti_menu_close(void)
+/* Only so many stay open. */
+static void close_to(int count)
 {
-    if (menu.window >= 0)
-        tti_window_close(menu.window); /* and that forgets it */
+    if (depth > count)
+        tti_window_close(levels[count].window); /* with all behind it; and that forgets them */
 }
 
-static void select_row(int row)
-{
-    int before = menu.selected;
+void tti_menu_close(void) { close_to(0); }
 
-    if (row >= 0 && is_disabled(row))
+static void select_row(level *at, int row)
+{
+    int before = at->selected;
+
+    if (row >= 0 && is_disabled(at->title, row))
         row = -1;
     if (row == before)
         return;
-    menu.selected = row;
+    close_to((int)(at - levels) + 1); /* it belonged to the other row */
+    at->selected = row;
     if (before >= 0)
-        row_changed(before);
+        row_changed(at, before);
     if (row >= 0)
-        row_changed(row);
+        row_changed(at, row);
 }
 
 /* Scrolls a long list until this row can be seen. */
-static void show_row(int row)
+static void show_row(const level *at, int row)
 {
-    const tti_item *list = &tti_items[menu.title];
+    const tti_item *list = &tti_items[at->title];
     tti_rect room = tti_layout_popup(list);
     tti_rect rect;
 
-    if (!is_list() || row < 0)
+    if (!is_list(at->title) || row < 0)
         return;
-    rect = rect_of(row);
+    rect = rect_of(at->title, row);
     if (rect.y < room.y)
-        tti_input_scroll_to(menu.title, list->offset - (room.y - rect.y));
+        tti_input_scroll_to(at->title, list->offset - (room.y - rect.y));
     else if (rect.y + rect.height > room.y + room.height)
-        tti_input_scroll_to(menu.title,
+        tti_input_scroll_to(at->title,
                             list->offset + rect.y + rect.height - room.y - room.height);
 }
 
@@ -164,60 +200,63 @@ static int neighbour(const neighbours *found, int back)
 }
 
 /* The next row that can be chosen. */
-static void move_selection(int back)
+static void move_selection(level *at, int back)
 {
     neighbours found = {-1, -1, -1, -1, 0};
     int row;
 
-    for (int i = first_row(); i >= 0; i = row_after(i))
-        look_at(&found, i, menu.selected, !is_disabled(i));
+    for (int i = first_row(at->title); i >= 0; i = row_after(at->title, i))
+        look_at(&found, i, at->selected, !is_disabled(at->title, i));
     row = neighbour(&found, back);
     if (row >= 0)
-        select_row(row);
-    show_row(row);
+        select_row(at, row);
+    show_row(at, row);
+}
+
+/* Opens the window for this title, which hangs from the anchor in the owner. */
+static int open_level(int title, int owner, tti_rect anchor)
+{
+    int window = tti_window_add(TTI_MENU, owner);
+
+    if (window < 0)
+        return 0;
+    tti_windows[window].item = title;
+    levels[depth++] = (level){window, title, -1, tti_items[title].rect};
+    tti_input_changed(title);
+    if (tti_window_open(window, anchor) == 0)
+        return 1;
+    /* Another program holds the pointer. Rather no menu than one that cannot be closed. */
+    tti_window_close(window);
+    return 0;
 }
 
 static void open_menu(int title, int down)
 {
     int owner = tti_items[title].window;
     tti_rect anchor = tti_items[title].rect;
-    int is_dropdown = tti_items[title].kind == TTI_DROPDOWN;
     int is_context = tti_items[title].kind == TTI_CONTEXT;
-    int window;
 
     tti_menu_close();
     tti_input_let_go(); /* from now on the menu gets the pointer */
     tti_input_hide_password(owner);
-    if (is_dropdown ? tti_items[title].entries->count == 0 : tti_items[title].first < 0)
+    if (first_row(title) < 0)
         return;
-    window = tti_window_add(TTI_MENU, owner);
-    if (window < 0)
-        return;
-    tti_windows[window].item = title;
-    menu.window = window;
-    menu.title = title;
-    menu.down = down;
-    menu.place = anchor;
-    tti_input_changed(title);
     /* A menu hangs below the line of the bar, a list shares its line with the field. */
-    anchor.height += is_context ? 0 : is_dropdown ? -TTI_BORDER : TTI_BORDER;
-    if (tti_window_open(window, anchor) != 0) {
-        /* Another program holds the pointer. Rather no menu than one that
-         * cannot be closed. */
-        tti_menu_close();
+    anchor.height += is_context ? 0 : is_list(title) ? -TTI_BORDER : TTI_BORDER;
+    if (!open_level(title, owner, anchor))
         return;
-    }
-    if (is_dropdown && tti_items[title].value >= 0) {
-        select_row(tti_items[title].value);
-        show_row(tti_items[title].value);
+    button_down = down;
+    if (is_list(title) && tti_items[title].value >= 0) {
+        select_row(&levels[0], tti_items[title].value);
+        show_row(&levels[0], tti_items[title].value);
     }
 }
 
 void tti_menu_open(int title, int by_pointer)
 {
     open_menu(title, by_pointer ? DOWN_ON_TITLE : NOT_DOWN);
-    if (!by_pointer && menu.window >= 0 && menu.selected < 0)
-        move_selection(0);
+    if (!by_pointer && depth > 0 && levels[0].selected < 0)
+        move_selection(&levels[0], 0);
 }
 
 void tti_menu_open_at(int context, tti_rect place, int by_pointer)
@@ -225,53 +264,86 @@ void tti_menu_open_at(int context, tti_rect place, int by_pointer)
     tti_menu_close();
     tti_items[context].rect = place;
     open_menu(context, NOT_DOWN);
-    if (!by_pointer && menu.window >= 0)
-        move_selection(0);
+    if (!by_pointer && depth > 0)
+        move_selection(&levels[0], 0);
+}
+
+/* The selected row of this menu has a submenu: opens it, if it is not open. 1 if it is. */
+static int open_submenu(level *at)
+{
+    int row = at->selected;
+    int place = (int)(at - levels);
+    tti_rect anchor;
+
+    if (is_list(at->title) || row < 0 || tti_items[row].kind != TTI_SUBMENU ||
+        tti_items[row].first < 0)
+        return 0;
+    if (place + 1 < depth)
+        return 1;
+    anchor = tti_items[row].rect;
+    anchor.y -= TTI_BORDER; /* then its first row is beside this one */
+    return open_level(row, at->window, anchor);
 }
 
 void tti_menu_arrange(int title)
 {
-    if (menu.window >= 0 && menu.title == title)
-        tti_window_arrange(menu.window);
+    for (int i = 0; i < depth; i++)
+        if (levels[i].title == title)
+            tti_window_arrange(levels[i].window);
+}
+
+/* Closes this one and opens it again, where its title is now. */
+static void open_again(int place)
+{
+    int selected = levels[place].selected;
+    int offset = (int)tti_items[levels[place].title].offset;
+    int down = button_down;
+
+    if (place > 0) {
+        close_to(place);
+        if (!open_submenu(&levels[place - 1]))
+            return;
+    } else {
+        open_menu(levels[0].title, down);
+        if (depth == 0)
+            return;
+    }
+    select_row(&levels[place], selected);
+    if (list_is_open())
+        tti_input_scroll_to(levels[0].title, offset);
 }
 
 /* Servers do not like it when an open menu changes its size. */
-void tti_menu_open_again(void)
+void tti_menu_open_again(int window)
 {
-    int selected = menu.selected;
-    int offset = tti_items[menu.title].offset;
-
-    open_menu(menu.title, menu.down);
-    if (menu.window < 0)
-        return;
-    select_row(selected);
-    if (is_list())
-        tti_input_scroll_to(menu.title, offset);
+    if (level_of(window) >= 0)
+        open_again(level_of(window));
 }
 
 void tti_menu_follow(int window)
 {
-    tti_rect now;
-
-    if (menu.window < 0 || tti_items[menu.title].window != window)
-        return;
-    now = tti_items[menu.title].rect;
-    if (now.x != menu.place.x || now.y != menu.place.y || now.width != menu.place.width ||
-        now.height != menu.place.height)
-        tti_menu_open_again();
+    for (int i = 0; i < depth; i++) {
+        tti_rect now = tti_items[levels[i].title].rect;
+        tti_rect before = levels[i].place;
+        if (tti_windows[levels[i].window].owner == window &&
+            (now.x != before.x || now.y != before.y || now.width != before.width ||
+             now.height != before.height)) {
+            open_again(i);
+            return;
+        }
+    }
 }
 
 /* The menu beside the open one. */
 static void open_menu_beside(int back)
 {
     neighbours found = {-1, -1, -1, -1, 0};
-    int parent = tti_items[menu.title].parent;
+    int title = levels[0].title;
 
-    if (tti_items[menu.title].kind == TTI_CONTEXT)
+    if (tti_items[title].kind != TTI_MENU_TITLE)
         return;
-    for (int i = tti_items[parent].first; i >= 0; i = tti_items[i].next)
-        look_at(&found, i, menu.title,
-                tti_items[i].kind == TTI_MENU_TITLE && tti_items[i].first >= 0);
+    for (int i = tti_items[tti_items[title].parent].first; i >= 0; i = tti_items[i].next)
+        look_at(&found, i, title, tti_items[i].kind == TTI_MENU_TITLE && tti_items[i].first >= 0);
     if (neighbour(&found, back) >= 0)
         tti_menu_open(neighbour(&found, back), 0);
 }
@@ -295,15 +367,16 @@ int tti_menu_open_for(int window, int letter)
     return 0;
 }
 
-static void choose(int row, int modifiers)
+static void choose(const level *at, int row, int modifiers)
 {
-    int title = menu.title;
+    int title = at->title;
 
-    /* It may have become disabled after it was selected. */
-    if (row < 0 || is_disabled(row))
+    /* It may have become disabled after it was selected. A submenu is open already. */
+    if (row < 0 || is_disabled(title, row) ||
+        (!is_list(title) && tti_items[row].kind == TTI_SUBMENU))
         return;
     tti_menu_close();
-    if (tti_items[title].kind == TTI_DROPDOWN)
+    if (is_list(title))
         tti_input_user_value(title, row);
     else if (tti_items[row].ticks)
         tti_input_user_value(row, !tti_items[row].value);
@@ -311,12 +384,13 @@ static void choose(int row, int modifiers)
         tti_input_press(row, 0, 0, modifiers);
 }
 
-static int row_at(int x, int y)
+static int row_at(const level *at, int x, int y)
 {
-    if (is_list() && !tti_rect_contains(tti_layout_popup(&tti_items[menu.title]), x, y))
+    if (is_list(at->title) &&
+        !tti_rect_contains(tti_layout_popup(&tti_items[at->title]), x, y))
         return -1;
-    for (int i = first_row(); i >= 0; i = row_after(i))
-        if (tti_rect_contains(rect_of(i), x, y))
+    for (int i = first_row(at->title); i >= 0; i = row_after(at->title, i))
+        if (tti_rect_contains(rect_of(at->title, i), x, y))
             return i;
     return -1;
 }
@@ -324,52 +398,113 @@ static int row_at(int x, int y)
 /* The scroll bar of a long list. 1 if the event was for it. */
 static int bar_pointer(int what, int x, int y)
 {
-    int is_held = tti_input_scroll_part(menu.title) != TTI_NOWHERE;
+    int title = levels[0].title;
 
-    if (!is_list())
+    if (!is_list(title))
         return 0;
-    if (what == TTI_PRESS &&
-        tti_rect_contains(tti_layout_scroll_bar(&tti_items[menu.title]), x, y))
-        tti_input_press_bar(menu.title, x, y);
-    else if (!is_held)
+    if (what == TTI_PRESS && tti_rect_contains(tti_layout_scroll_bar(&tti_items[title]), x, y))
+        tti_input_press_bar(title, x, y);
+    else if (tti_input_scroll_part(title) == TTI_NOWHERE)
         return 0;
     else if (what == TTI_MOVE)
-        tti_input_drag_bar(menu.title, x, y);
+        tti_input_drag_bar(title, x, y);
     else
         tti_input_let_go();
     return 1;
 }
 
-/* The pointer in an open menu, or anywhere outside while X gives us all of its
- * events. */
-static void menu_pointer(int what, int x, int y)
+/* Where this window of a menu is, in the window that all of it belongs to. */
+static tti_rect place_of(const level *at)
 {
-    const tti_window *w = &tti_windows[menu.window];
-    int row = row_at(x, y);
-    int down = menu.down;
+    tti_rect rect = {0, 0, tti_windows[at->window].width, tti_windows[at->window].height};
 
-    if (bar_pointer(what, x, y))
-        return;
+    for (const level *each = at; each >= levels; each--) {
+        rect.x += tti_windows[each->window].placed_x;
+        rect.y += tti_windows[each->window].placed_y;
+    }
+    return rect;
+}
+
+/* On its way to an open submenu, the pointer crosses the rows above or below. They must not
+ * close it, as long as it goes more to that side than up or down. */
+static int is_on_way(const level *at, int right, int down)
+{
+    int is_open = (int)(at - levels) + 1 < depth;
+    int is_left = is_open && tti_windows[at[1].window].placed_x < 0;
+
+    right = is_left ? -right : right;
+    return is_open && right > 0 && 2 * right >= (down < 0 ? -down : down);
+}
+
+/* The pointer over this menu. The place is in its window. */
+static void point_at(level *at, int what, int x, int y, int right, int down)
+{
+    int row = row_at(at, x, y);
+    int before = button_down;
 
     switch (what) {
     case TTI_PRESS:
-        if (!tti_rect_contains((tti_rect){0, 0, w->width, w->height}, x, y))
-            tti_menu_close();
-        else
-            select_row(row);
-        menu.down = DOWN_IN_MENU;
+        button_down = DOWN_IN_MENU;
+        select_row(at, row);
+        open_submenu(at);
         break;
     case TTI_RELEASE:
-        menu.down = NOT_DOWN;
+        button_down = NOT_DOWN;
         /* Where the screen is too small, the menu covers its own title. The
          * click that opened it must not choose what appears there. */
-        if (down == DOWN_IN_MENU ||
-            (down == DOWN_ON_TITLE &&
-             !tti_rect_contains(tti_items[menu.title].rect, x + w->placed_x, y + w->placed_y)))
-            choose(row, 0);
+        if (before == DOWN_IN_MENU ||
+            (before == DOWN_ON_TITLE &&
+             !tti_rect_contains(tti_items[levels[0].title].rect, last_x, last_y)))
+            choose(at, row, 0);
         break;
-    case TTI_LEAVE: select_row(-1); break;
-    default: select_row(row); break;
+    default:
+        if (row != at->selected && is_on_way(at, right, down))
+            break;
+        /* Beside the rows, and on a line, an open submenu stays. */
+        if ((row >= 0 && !is_disabled(at->title, row)) || (int)(at - levels) + 1 == depth)
+            select_row(at, row);
+        open_submenu(at);
+        break;
+    }
+}
+
+/* The pointer in the window that all of it belongs to. The windows of the menus lie above it, the
+ * last one on top. 1 if it is over one of them. */
+static int point(int what, int x, int y)
+{
+    int right = x - last_x;
+    int down = y - last_y;
+
+    last_x = x;
+    last_y = y;
+    for (level *at = &levels[depth - 1]; at >= levels; at--) {
+        tti_rect place = place_of(at);
+        if (tti_rect_contains(place, x, y)) {
+            point_at(at, what, x - place.x, y - place.y, right, down);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The pointer in an open menu, or anywhere outside while X gives us all of its
+ * events. */
+static void menu_pointer(level *at, int what, int x, int y)
+{
+    tti_rect place = place_of(at);
+
+    if (bar_pointer(what, x, y))
+        return;
+    if (what == TTI_LEAVE) {
+        if ((int)(at - levels) + 1 == depth) /* or else the submenu would go, too */
+            select_row(at, -1);
+    } else if (!point(what, x + place.x, y + place.y)) {
+        if (what == TTI_PRESS)
+            tti_menu_close();
+        else if (what == TTI_RELEASE)
+            button_down = NOT_DOWN;
+        else
+            select_row(&levels[depth - 1], -1);
     }
 }
 
@@ -386,70 +521,72 @@ int tti_menu_title_at(int window, int x, int y)
 /* The pointer in a window of ours while a menu is open. */
 static void pointer_beside_menu(int window, int what, int x, int y)
 {
-    const tti_window *open = &tti_windows[menu.window];
-    tti_rect place = {open->placed_x, open->placed_y, open->width, open->height};
+    int owner = tti_windows[levels[0].window].owner;
     int title;
 
     /* The handle of a scroll bar stays held outside, too. */
-    if (tti_input_scroll_part(menu.title) != TTI_NOWHERE && window == open->owner) {
+    if (tti_input_scroll_part(levels[0].title) != TTI_NOWHERE && window == owner) {
+        tti_rect place = place_of(&levels[0]);
         bar_pointer(what, x - place.x, y - place.y);
         return;
     }
-    if (window != open->owner) {
+    if (window != owner) {
         if (what == TTI_PRESS)
             tti_menu_close();
         return;
     }
     /* While the button is down since the menu title, Wayland keeps reporting to
      * the window, even when the pointer is over the menu. */
-    if (tti_rect_contains(place, x, y)) {
-        menu_pointer(what, x - place.x, y - place.y);
+    if (what != TTI_LEAVE && point(what, x, y))
         return;
-    }
-    title = tti_items[menu.title].kind == TTI_MENU_TITLE ? tti_menu_title_at(window, x, y) : -1;
+    title = tti_items[levels[0].title].kind == TTI_MENU_TITLE ? tti_menu_title_at(window, x, y)
+                                                              : -1;
     if (title >= 0 && tti_items[title].first < 0)
         title = -1; /* there is nothing to open */
     if (what == TTI_RELEASE)
-        menu.down = NOT_DOWN;
-    else if (what == TTI_PRESS && (title < 0 || title == menu.title))
+        button_down = NOT_DOWN;
+    else if (what == TTI_PRESS && (title < 0 || title == levels[0].title))
         tti_menu_close();
     else if (what == TTI_PRESS)
         open_menu(title, DOWN_ON_TITLE);
-    else if (what == TTI_MOVE && title >= 0 && title != menu.title)
-        open_menu(title, menu.down);
+    else if (what == TTI_MOVE && title >= 0 && title != levels[0].title)
+        open_menu(title, button_down);
     else if (what == TTI_MOVE)
-        select_row(-1);
+        select_row(&levels[depth - 1], -1);
 }
 
 void tti_menu_pointer(int window, int what, int x, int y)
 {
-    if (window == menu.window)
-        menu_pointer(what, x, y);
+    int at = level_of(window);
+
+    if (at >= 0)
+        menu_pointer(&levels[at], what, x, y);
     else
         pointer_beside_menu(window, what, x, y);
 }
 
 void tti_menu_wheel(int down)
 {
-    if (is_list())
-        tti_input_scroll_to(menu.title, tti_items[menu.title].offset + down);
+    if (list_is_open())
+        tti_input_scroll_to(levels[0].title, tti_items[levels[0].title].offset + down);
 }
 
 /* The next row that begins with this letter, round and round. */
 static void select_letter(int letter)
 {
-    int count = tti_items[menu.title].entries->count;
+    level *at = &levels[0];
+    int count = tti_items[at->title].entries->count;
     int modifiers = 0;
 
     tti_key_simplify(&letter, &modifiers);
     for (int i = 1; i <= count; i++) {
-        int row = (menu.selected + i) % count;
-        const char *text = tti_entries_text(tti_items[menu.title].entries, row, 0);
+        int row = (at->selected + i) % count;
+        const char *text = tti_entries_text(tti_items[at->title].entries, row, 0);
         int first = tti_next_character(&text);
         tti_key_simplify(&first, &modifiers);
-        if (first == letter && !is_disabled(row)) {
-            select_row(row);
-            show_row(row);
+        if (first == letter && !is_disabled(at->title, row)) {
+            select_row(at, row);
+            show_row(at, row);
             return;
         }
     }
@@ -458,23 +595,24 @@ static void select_letter(int letter)
 /* Keys that only a list has. */
 static void list_key(int key, int modifiers)
 {
-    int page = tti_items[menu.title].seen / TTI_ROW_HEIGHT;
+    level *at = &levels[0];
+    int page = tti_items[at->title].seen / TTI_ROW_HEIGHT;
 
     switch (key) {
     case TT_KEY_HOME:
     case TT_KEY_END:
-        select_row(-1);
-        move_selection(key == TT_KEY_END);
+        select_row(at, -1);
+        move_selection(at, key == TT_KEY_END);
         break;
     case TT_KEY_PAGE_UP:
     case TT_KEY_PAGE_DOWN:
         for (int i = 1; i < page; i++) {
-            int before = menu.selected;
-            move_selection(key == TT_KEY_PAGE_UP);
+            int before = at->selected;
+            move_selection(at, key == TT_KEY_PAGE_UP);
             /* Not round and round here. */
-            if (before >= 0 && (menu.selected < before) != (key == TT_KEY_PAGE_UP)) {
-                select_row(before);
-                show_row(before);
+            if (before >= 0 && (at->selected < before) != (key == TT_KEY_PAGE_UP)) {
+                select_row(at, before);
+                show_row(at, before);
                 break;
             }
         }
@@ -486,24 +624,42 @@ static void list_key(int key, int modifiers)
     }
 }
 
+/* To the side: into a submenu and out of it, or else to the next menu. */
+static void key_to_side(int back)
+{
+    level *at = &levels[depth - 1];
+
+    if (back && depth > 1)
+        close_to(depth - 1);
+    else if (!back && open_submenu(at))
+        move_selection(&levels[depth - 1], 0);
+    else
+        open_menu_beside(back);
+}
+
 void tti_menu_key(int key, int modifiers)
 {
+    level *at = &levels[depth - 1];
+
     switch (key) {
-    case TT_KEY_UP: move_selection(1); break;
-    case TT_KEY_DOWN: move_selection(0); break;
+    case TT_KEY_UP: move_selection(at, 1); break;
+    case TT_KEY_DOWN: move_selection(at, 0); break;
     case TT_KEY_LEFT:
     case TT_KEY_RIGHT:
-        if (!is_list())
-            open_menu_beside(key == TT_KEY_LEFT);
+        if (!list_is_open())
+            key_to_side(key == TT_KEY_LEFT);
         break;
     case TT_KEY_ENTER:
     case ' ':
-        choose(menu.selected, modifiers);
+        if (open_submenu(at))
+            move_selection(&levels[depth - 1], 0);
+        else
+            choose(at, at->selected, modifiers);
         break;
-    case TT_KEY_ESCAPE:
+    case TT_KEY_ESCAPE: close_to(depth - 1); break;
     case TT_KEY_F1 + 9: tti_menu_close(); break;
     default:
-        if (is_list())
+        if (list_is_open())
             list_key(key, modifiers);
         break;
     }

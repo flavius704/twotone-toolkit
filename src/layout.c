@@ -805,6 +805,10 @@ void tti_layout_menu(int menu, int given, int *width, int *height)
         tti_shortcut_text(&tti_items[i], shortcut);
         widest = greater(widest, text_width(&tti_font_bold, tti_items[i].text));
         widest_shortcut = greater(widest_shortcut, text_width(&tti_font_normal, shortcut));
+        if (tti_items[i].kind == TTI_SUBMENU)
+            widest = greater(widest, limited((int64_t)text_width(&tti_font_bold,
+                                                                 tti_items[i].text) +
+                                             TTI_MENU_ARROW_ROOM));
     }
     if (widest_shortcut > 0)
         widest = limited((int64_t)widest + TTI_MENU_SHORTCUT_GAP + widest_shortcut);

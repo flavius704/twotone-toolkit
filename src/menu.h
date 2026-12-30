@@ -1,13 +1,16 @@
-/* Menus, and the open list of a drop-down list. One of them can be open. */
+/* Menus with their submenus, and the open list of a drop-down list. One of them can be open. */
 #ifndef TTI_MENU_H
 #define TTI_MENU_H
 
 #include "picture.h"
 
-/* The window of what is open, or -1. */
+/* The window of what was opened first, or -1. The submenus hang from it. */
 int tti_menu_window(void);
-/* Is this a menu entry that can be seen, or a drop-down list that is open? */
-int tti_menu_holds(int item);
+/* The window in which this row of a menu, or the list of this drop-down list, can be seen now;
+ * or -1. */
+int tti_menu_window_of(int item);
+/* Is this one of the windows that are open? */
+int tti_menu_has_window(int window);
 /* Is this open, or selected in the open menu? */
 int tti_menu_state(int item);
 /* TTI_PRESSED and so on, for a row of the open list. */
@@ -36,7 +39,7 @@ void tti_menu_key(int key, int modifiers);
 /* The entries of this menu or list changed. If it is open, it has to be drawn again,
  * and perhaps needs another size. */
 void tti_menu_arrange(int title);
-void tti_menu_open_again(void);
+void tti_menu_open_again(int window);
 /* What it hangs from may have moved in this window. */
 void tti_menu_follow(int window);
 

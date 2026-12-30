@@ -517,6 +517,19 @@ void tti_paint_arrow(tti_picture *picture, tti_rect box, int down, int colour)
     arrow_lines(picture, box, down, colour, 0);
 }
 
+void tti_paint_submenu(tti_picture *picture, tti_rect rect, const char *text, int indent,
+                       int state)
+{
+    int is_inverted = (state & TTI_PRESSED) && !(state & TTI_DISABLED);
+    tti_rect box = {rect.x + rect.width - TTI_MENU_PADDING - TTI_MENU_ARROW_ROOM / 2, rect.y,
+                    TTI_MENU_ARROW_ROOM / 2, rect.height};
+    tti_rect standing = {box.y, box.x, box.height, box.width};
+
+    tti_paint_menu_entry(picture, rect, text, "", indent, state);
+    tti_fill(picture, box, is_inverted ? TTI_INK : TTI_PAPER); /* a long text ends before it */
+    arrow_lines(picture, standing, 1, is_inverted ? TTI_PAPER : TTI_INK, 1);
+}
+
 static void arrow(tti_picture *picture, tti_rect box, int down, int pressed, int sideways)
 {
     tti_fill(picture, turned(box, sideways), pressed ? TTI_INK : TTI_PAPER);

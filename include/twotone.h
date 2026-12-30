@@ -217,6 +217,9 @@ TT_PUBLIC int tt_picture(int parent);
  * separator, and tt_check() an item that can be ticked. */
 TT_PUBLIC int tt_menu(int window, const char *title);
 TT_PUBLIC int tt_menu_item(int menu, const char *text);
+/* A row that opens another menu beside it. Its handle is used like that of a menu. A menu can
+ * hold submenus three levels deep; TT_ERROR_FULL after that. */
+TT_PUBLIC int tt_submenu(int menu, const char *text);
 /* A menu for one item, or for a whole window. It opens where the user presses the right
  * button, or holds a finger for a moment and then lifts it, and with the Menu key or
  * Shift and F10. In a list or a table, the row there is chosen first; where there is none

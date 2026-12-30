@@ -438,7 +438,7 @@ static void describe(int window, const tti_opening *opening)
     }
 }
 
-/* A menu: below its title. A dialog: over the middle of its window. That is only a wish, but
+/* A menu: below its title. A submenu: beside its row. A dialog: over the middle of its window. That is only a wish, but
  * without it old window managers put it into a corner. Both on the screen. */
 static void place(int window, const tti_opening *opening, int width, int height, int *x, int *y)
 {
@@ -451,7 +451,12 @@ static void place(int window, const tti_opening *opening, int width, int height,
 
     XTranslateCoordinates(display, owner->id, RootWindow(display, screen), 0, 0, &owner_x,
                           &owner_y, &child);
-    if (opening->kind == TTI_MENU) {
+    if (opening->is_beside) {
+        *x = owner_x + (anchor.x + anchor.width) * scale;
+        *y = owner_y + anchor.y * scale;
+        if (*x + width > DisplayWidth(display, screen) && owner_x + anchor.x * scale >= width)
+            *x = owner_x + anchor.x * scale - width;
+    } else if (opening->kind == TTI_MENU) {
         *x = owner_x + anchor.x * scale;
         *y = owner_y + (anchor.y + anchor.height) * scale;
         if (*y + height > DisplayHeight(display, screen))
@@ -552,7 +557,8 @@ static int x_open(int window, const tti_opening *opening)
     if (opening->kind == TTI_MENU) {
         set_atom(w->id, NET_WM_WINDOW_TYPE, NET_WM_WINDOW_TYPE_DROPDOWN_MENU);
         XMapRaised(display, w->id);
-        if (!grab_pointer(w->id)) {
+        /* The first menu holds the pointer for its submenus, too. */
+        if (!opening->is_beside && !grab_pointer(w->id)) {
             x_close(window);
             return lost ? TT_ERROR_SERVER_LOST : TT_ERROR_SYSTEM;
         }
@@ -1258,8 +1264,10 @@ static void close_menus(int mode)
 {
     if (mode != NotifyNormal && mode != NotifyWhileGrabbed)
         return;
+    /* A submenu goes with its menu. */
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
-        if (windows[i].id != 0 && windows[i].kind == TTI_MENU && has_lost_focus(windows[i].owner))
+        if (windows[i].id != 0 && windows[i].kind == TTI_MENU &&
+            windows[windows[i].owner].kind != TTI_MENU && has_lost_focus(windows[i].owner))
             tti_window_dismissed(i);
 }
 

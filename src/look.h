@@ -52,6 +52,8 @@ enum {
     TTI_MENU_ENTRY_HEIGHT = 40,
     TTI_MENU_LETTERS_MOST = 80, /* so wide at most, in letters, with the shortcuts */
     TTI_MENU_SHORTCUT_GAP = 32,
+    TTI_MENU_ARROW_ROOM = 24, /* at the right end of a row with a submenu */
+    TTI_MENU_LEVELS_MOST = 4, /* a menu and three submenus, each in the one before */
     TTI_TICK_HEIGHT = 12,
     TTI_TICK_ROOM = 26, /* before the texts of a menu in which something can be ticked */
 
