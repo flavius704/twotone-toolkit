@@ -127,16 +127,31 @@ static int ask(const char *name, int size, int flags)
 
 static int find_original(const char *wanted, char *path, int size)
 {
-    char command[200];
+    char command[1100];
     FILE *found;
     size_t count;
 
     snprintf(command, sizeof command,
-             "fc-match -f '%%{file}' '%s:lang=lt:scalable=true:color=false' 2> /dev/null", wanted);
+             "fc-match -f '%%{file}' '%s:lang=en:scalable=true:color=false' 2> /dev/null", wanted);
     found = popen(command, "r");
     count = found == NULL ? 0 : fread(path, 1, (size_t)size - 1, found);
     path[count] = '\0';
     return found != NULL && pclose(found) == 0 && path[0] == '/';
+}
+
+/* A family with a bold style whose letters really all have the same width. "monospace" can be one
+ * where a few have not: some versions of Liberation Mono are like that. */
+static int find_same_width_family(char *family, int size)
+{
+    FILE *found = popen("fc-list -f '%{family[0]}\\n' ':spacing=100:weight=200:slant=0:lang=en:"
+                        "fontformat=TrueType:scalable=true' 2> /dev/null | "
+                        "grep -x '[A-Za-z0-9 ]*' | sort | head -n 1", "r");
+    int is_found = found != NULL && fgets(family, size, found) != NULL;
+
+    if (found != NULL)
+        pclose(found);
+    family[strcspn(family, "\n")] = '\0';
+    return is_found && family[0] != '\0';
 }
 
 static void own_path(char *path, int size, int number)
@@ -510,12 +525,17 @@ static int check_slow_list(void)
 
 int main(void)
 {
-    static const char *const wanted[] = {"monospace:style=Book,Regular", "monospace:bold",
-                                         "sans"};
+    char family[200] = "";
+    char wanted[3][300];
     int status = 0;
     pid_t child;
 
     setenv("TT_SCALE", "1", 1);
+    if (!find_same_width_family(family, sizeof family))
+        return 77;
+    snprintf(wanted[0], sizeof wanted[0], "%s:style=Book,Regular,Roman", family);
+    snprintf(wanted[1], sizeof wanted[1], "%s:bold", family);
+    snprintf(wanted[2], sizeof wanted[2], "sans");
     for (int i = 0; i < 3; i++)
         if (!find_original(wanted[i], original[i], sizeof original[i]))
             return 77;
