@@ -83,28 +83,35 @@ void tti_clipboard_ask(int which, int item)
     tti_clipboard_forget_question();
     if (offered[which].length > 0) {
         tti_pieces copy = {0};
-        if (tti_pieces_part(&offered[which], 0, offered[which].length, &copy) == 0)
+        int error = tti_pieces_part(&offered[which], 0, offered[which].length, &copy);
+        if (error == 0)
             answer(item, &copy, 1);
+        else
+            tti_field_paste_failed(item, error);
         return;
     }
     question.item = tti_item_handle(item);
-    question.most = tti_items[item].field->editor.most;
+    question.most = tti_field_paste_most(item);
     if (tti_server->ask(which, tti_items[item].window) != 0)
         tti_clipboard_forget_question();
 }
 
 int tti_clipboard_part(const char *bytes, int length)
 {
+    int error;
+
     if (question.item == 0)
         return 0;
-    /* What is more than the field can hold is not even read. */
-    if (length > question.most - question.text.length)
-        length = (int)(question.most - question.text.length);
-    if (tti_pieces_append(&question.text, bytes, length) != 0) {
+    error = length > question.most - question.text.length
+                ? TT_ERROR_FULL
+                : tti_pieces_append(&question.text, bytes, length);
+    if (error != 0) {
+        int item = tti_item_find(question.item);
         tti_clipboard_forget_question();
-        return 0;
+        if (item >= 0)
+            tti_field_paste_failed(item, error);
     }
-    return question.text.length < question.most;
+    return error == 0;
 }
 
 void tti_clipboard_end(int is_complete)

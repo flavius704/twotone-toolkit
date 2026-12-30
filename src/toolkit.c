@@ -887,38 +887,33 @@ static int add_ok(int dialog)
     return 0;
 }
 
-static int fill_about(int dialog, const char *product, const char *version, const char *notice)
+/* The first two texts are larger. They can be NULL. */
+static int fill_box(int dialog, const char *title, const char *product, const char *version,
+                    const char *notice)
 {
-    char title[TTI_TITLE_MOST + 8] = "About ";
     int item;
     int error;
 
-    memcpy(title + strlen(title), product, strlen(product) + 1);
     item = tti_item_add(TTI_WINDOW, dialog, -1, title, 1);
     if (item < 0)
         return item;
     tti_text_repair(tti_items[item].text);
     tti_windows[dialog].item = item;
-    error = add_label(dialog, &tti_font_large, product);
-    if (error == 0)
+    error = product == NULL ? 0 : add_label(dialog, &tti_font_large, product);
+    if (error == 0 && version != NULL)
         error = add_label(dialog, &tti_font_bold, version);
     if (error == 0)
         error = add_label(dialog, &tti_font_normal, notice);
     return error == 0 ? add_ok(dialog) : error;
 }
 
-int tt_about(int handle, const char *product, const char *version, const char *notice)
+/* A box that the program knows nothing of: the user closes it. */
+static int open_box(int window, const char *title, const char *product, const char *version,
+                    const char *notice)
 {
-    int window = tti_window_find(handle);
     int dialog;
     int error;
 
-    if (window < 0)
-        return window;
-    if (!tti_text_acceptable(product, TTI_TITLE_MOST - 8) ||
-        !tti_text_acceptable(version, TTI_TITLE_MOST) ||
-        !tti_text_acceptable(notice, TTI_TEXT_MOST) || !tti_windows[window].open)
-        return TT_ERROR_VALUE;
     /* One at a time. The program may ask again while the first is open. */
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
         if (tti_windows[i].ours && tti_windows[i].owner == window)
@@ -928,7 +923,7 @@ int tt_about(int handle, const char *product, const char *version, const char *n
     if (dialog < 0)
         return dialog;
     tti_windows[dialog].ours = 1;
-    error = fill_about(dialog, product, version, notice);
+    error = fill_box(dialog, title, product, version, notice);
     if (error == 0)
         error = tti_window_open(dialog, (tti_rect){0, 0, 0, 0});
     if (error != 0) {
@@ -936,4 +931,25 @@ int tt_about(int handle, const char *product, const char *version, const char *n
         return error;
     }
     return tti_item_handle(tti_windows[dialog].item);
+}
+
+int tt_about(int handle, const char *product, const char *version, const char *notice)
+{
+    char title[TTI_TITLE_MOST + 8] = "About ";
+    int window = tti_window_find(handle);
+
+    if (window < 0)
+        return window;
+    if (!tti_text_acceptable(product, TTI_TITLE_MOST - 8) ||
+        !tti_text_acceptable(version, TTI_TITLE_MOST) ||
+        !tti_text_acceptable(notice, TTI_TEXT_MOST) || !tti_windows[window].open)
+        return TT_ERROR_VALUE;
+    memcpy(title + strlen(title), product, strlen(product) + 1);
+    return open_box(window, title, product, version, notice);
+}
+
+void tti_say(int window, const char *text)
+{
+    if (tti_windows[window].open)
+        open_box(window, "Message", NULL, NULL, text);
 }

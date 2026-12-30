@@ -87,6 +87,10 @@ void tti_field_release(int item);
 void tti_field_middle(int item, int x, int y);
 /* What comes from the clipboard. The text may be changed. */
 void tti_field_paste(int item, tti_pieces *text);
+/* More than so many bytes need not be read for it: it would be refused. */
+int64_t tti_field_paste_most(int item);
+/* Tells the user. */
+void tti_field_paste_failed(int item, int error);
 
 /* TTI_BELOW and TTI_ABOVE for the buttons beside a number, TTI_ABOVE for the eye of a
  * password, or TTI_NOWHERE. */

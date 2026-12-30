@@ -44,7 +44,8 @@ with open(manual_path, encoding="utf-8") as file:
 faults = []
 
 public = names(r"TT_PUBLIC [\w ]*\**(tt_\w+)\(", header)
-described = names(r"\btt_\w+", manual) - {"tt_event"}
+types = names(r"\} (tt_\w+);", header)
+described = names(r"\btt_\w+", manual) - types
 constants = names(r"\bTT_[A-Z0-9_]+\b", header) - {"TT_PUBLIC"}
 mentioned = names(r"\bTT_[A-Z0-9_]+\b", manual) - {"TT_BACKEND", "TT_SCALE"}
 if len(public) < 80 or len(constants) < 50:
@@ -79,7 +80,7 @@ for block in re.finditer(r"^```(\w+)\n(.*?)^```$", manual, re.DOTALL | re.MULTIL
     if "int main(" in code:
         whole = f"#line {line}\n{code}"
         programs += 1
-        if folder:
+        if folder and programs == 1:
             with open(os.path.join(folder, "hello.c"), "w", encoding="utf-8") as file:
                 file.write(code)
     elif re.match(r"(int|void|const char \*) ?tt_\w+\(", code):
@@ -98,8 +99,8 @@ for missing in sorted(public - declared):
     faults.append(f"{missing} is not declared in the manual")
 for missing in sorted(public - names(r"\btt_\w+", explained)):
     faults.append(f"{missing} is declared in the manual, but not explained or used")
-if programs != 1:
-    faults.append(f"{programs} whole programs instead of 1")
+if programs != 2: # the first window, and one copy of a program
+    faults.append(f"{programs} whole programs instead of 2")
 
 # The first program is the same in the manual, in the README and in a file.
 root = os.path.join(os.path.dirname(manual_path), "..")

@@ -51,13 +51,13 @@ enum {
                               * window: the one that the question belongs to */
     TT_EVENT_LOADED = 11,    /* item: a text area that tt_read_text() has filled, value: 0,
                               * or an error; then the area is empty */
-    TT_EVENT_TAB_CLOSE = 13, /* item: a page. The user wants to close it, see tt_set_tabs() */
-    TT_EVENT_TAB_NEW = 14,   /* item: pages. The user wants a new one */
-    TT_EVENT_HANDED = 15,    /* item: for tt_handed(). value: how many files there are */
-    TT_EVENT_CURSOR = 12     /* item: a text area. Something that tt_text_state() tells has
+    TT_EVENT_CURSOR = 12,    /* item: a text area. Something that tt_text_state() tells has
                               * changed: the cursor, the selection, what is possible now,
                               * whether it is saved. Once for everything that happened, also
                               * for what the program did itself */
+    TT_EVENT_TAB_CLOSE = 13, /* item: a page. The user wants to close it, see tt_set_tabs() */
+    TT_EVENT_TAB_NEW = 14,   /* item: pages. The user wants a new one */
+    TT_EVENT_HANDED = 15     /* item: for tt_handed(). value: how many files there are */
 };
 
 /* Keys are Unicode characters. Keys that are not characters have numbers above
@@ -527,7 +527,7 @@ TT_PUBLIC int tt_set_colours(int item, int background, int text);
  * It is not an emergency stop: that is a switch on the machine, which cuts the
  * power and works without any software. Do not call a button that. */
 TT_PUBLIC int tt_set_stop(int item, int stop);
-/* For buttons only. The size is the height of a line. "" is the bundled font, in
+/* For buttons and text areas. The size is the height of a line. "" is the bundled font, in
  * size 16 or 32. Any other name is a font of the system, such as "sans" or
  * "Liberation Sans:bold", in size 8 to 200. If the system does not have it, the
  * nearest one is taken: `fc-match NAME:scalable=true:color=false` shows which. A

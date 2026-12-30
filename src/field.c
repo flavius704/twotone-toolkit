@@ -7,6 +7,7 @@
 #include "layout.h"
 #include "look.h"
 #include "paint.h"
+#include "toolkit.h"
 #include "twotone.h"
 
 #include <limits.h>
@@ -414,40 +415,73 @@ void tti_field_clear_log(int index)
     tti_items[index].offset = 0;
 }
 
-/* Not more than it can hold is even copied. */
-static int paste_in_line(tti_field *field, const tti_pieces *text)
+int64_t tti_field_paste_most(int index)
 {
-    int64_t size = text->length > field->editor.most ? field->editor.most : text->length;
-    char *copy = malloc((size_t)size + 1);
-    int length;
-    int before = field->editor.changes;
+    /* Some of it is left out in a field, such as line breaks. */
+    enum { TIMES = 4 };
+    int64_t most = tti_items[index].field->editor.most;
 
+    return most > INT64_MAX / TIMES ? most : TIMES * most;
+}
+
+/* 1 if it has changed the text, 0 if there was nothing to paste, or an error. */
+static int paste_in_line(int index, const tti_pieces *text)
+{
+    tti_editor *editor = &tti_items[index].field->editor;
+    int64_t room = editor->most - editor->text.length + tti_editor_to(editor) -
+                   tti_editor_from(editor);
+    int64_t size = text->length;
+    char *copy;
+    int length;
+    int before = editor->changes;
+
+    if (size > tti_field_paste_most(index))
+        return TT_ERROR_FULL;
+    copy = malloc((size_t)size + 1);
     if (copy == NULL)
-        return 0;
+        return TT_ERROR_MEMORY;
     length = (int)tti_pieces_copy(text, 0, copy, size);
-    length = tti_editor_clean(&field->editor, copy, length);
-    if (length > 0)
-        tti_editor_paste(&field->editor, copy, length);
+    length = tti_editor_clean(editor, copy, length);
+    if (length > 0 && length <= room)
+        tti_editor_paste(editor, copy, length);
     tti_editor_wipe(copy, (int)size); /* it may be a password */
     free(copy);
-    return field->editor.changes != before;
+    return length > room ? TT_ERROR_FULL : editor->changes != before;
+}
+
+static int paste_in_area(int index, tti_pieces *text)
+{
+    tti_editor *editor = &tti_items[index].field->editor;
+    int error = text->length == 0 ? 0 : tti_editor_adapt(editor, text);
+
+    if (error == 0)
+        error = tti_area_reserve(index, text->length);
+    if (error == 0 && text->length > 0)
+        error = tti_editor_insert(editor, text);
+    return error == 0 ? text->length > 0 : error;
+}
+
+/* A part of it would be worse than nothing: nobody might see that the rest is missing. */
+void tti_field_paste_failed(int index, int error)
+{
+    tti_say(tti_items[index].window,
+            error == TT_ERROR_FULL
+                ? "This text is too long to be pasted here. Nothing has been changed."
+                : "There is not enough memory to paste this text. Nothing has been changed.");
 }
 
 void tti_field_paste(int index, tti_pieces *text)
 {
-    tti_field *field = tti_items[index].field;
-    int is_changed;
+    int result;
 
     if (tti_field_is_fixed(index) || tti_items[index].disabled)
         return;
-    if (has_lines(&tti_items[index]))
-        is_changed = text->length > 0 && tti_editor_adapt(&field->editor, text) == 0 &&
-                     tti_area_reserve(index, text->length) == 0 &&
-                     tti_editor_insert(&field->editor, text) == 0;
-    else
-        is_changed = paste_in_line(field, text);
-    if (is_changed)
+    result = has_lines(&tti_items[index]) ? paste_in_area(index, text)
+                                          : paste_in_line(index, text);
+    if (result > 0)
         user_changed(index);
+    if (result < 0)
+        tti_field_paste_failed(index, result);
 }
 
 /* ---- Numbers ---- */

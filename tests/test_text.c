@@ -732,6 +732,75 @@ static void check_late_answer(void)
     }
 }
 
+/* The library's own message in front of the window, or -1. Closes it. */
+static int said_something(void)
+{
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        if (tti_windows[i].kind != 0 && tti_windows[i].ours) {
+            settle();
+            tti_key(i, TTI_KEY_DOWN, 1, TT_KEY_ESCAPE, 0, "", 0);
+            tti_key(i, TTI_KEY_UP, 1, TT_KEY_ESCAPE, 0, "", 0);
+            settle();
+            return 1;
+        }
+    return 0;
+}
+
+/* A text that has no room is not cut: nothing is pasted, and the user is told. */
+static void check_too_long(void)
+{
+    static char text[TTI_TEXT_MOST + 1];
+    char now[20];
+    int area;
+    int field = tt_field(window, "12345");
+    int length = TTI_TEXT_MOST - 5;
+
+    memset(text, 'n', TTI_TEXT_MOST);
+    area = tt_area(window, text);
+    CHECK(tt_set_focus(area) == 0);
+    settle();
+    key(window, 'a', TT_CTRL);
+    key(window, 'c', TT_CTRL);
+    /* From this program. */
+    CHECK(tt_set_focus(field) == 0);
+    key(window, TT_KEY_END, 0); /* nothing is selected now */
+    key(window, 'v', TT_CTRL);
+    CHECK(said_something());
+    CHECK(tt_text(field, now, sizeof now) == 5 && strcmp(now, "12345") == 0);
+    CHECK(tti_windows[tti_window_find(window)].focus == tti_item_find(field));
+    /* What is selected makes room. */
+    key(window, 'a', TT_CTRL);
+    key(window, 'v', TT_CTRL);
+    CHECK(!said_something() && tt_text(field, NULL, 0) == TTI_TEXT_MOST);
+    tti_clipboard_lost(TTI_CLIPBOARD);
+    /* From another program, in parts: one letter too many, and just enough. */
+    for (int more = 1; more >= 0; more--) {
+        CHECK(tt_set_text(field, "12345") == 0);
+        key(window, TT_KEY_END, 0);
+        key(window, 'v', TT_CTRL);
+        CHECK(tti_clipboard_part(text, length) == 1);
+        CHECK(more == 0 || tti_clipboard_part(text, more) == 1);
+        tti_clipboard_end(1);
+        CHECK(said_something() == more);
+        CHECK(tt_text(field, NULL, 0) == (more ? 5 : TTI_TEXT_MOST));
+    }
+    /* So much that the rest of it is not even read. */
+    CHECK(tt_set_text(field, "12345") == 0);
+    key(window, 'v', TT_CTRL);
+    for (int i = 0; i < 4; i++)
+        CHECK(tti_clipboard_part(text, TTI_TEXT_MOST) == 1);
+    CHECK(tti_clipboard_part(text, TTI_TEXT_MOST) == 0);
+    tti_clipboard_end(1);
+    CHECK(said_something() && tt_text(field, NULL, 0) == 5);
+    /* An area takes all of it. */
+    CHECK(tt_set_focus(area) == 0);
+    key(window, 'v', TT_CTRL);
+    for (int i = 0; i < 20; i++)
+        CHECK(tti_clipboard_part(text, TTI_TEXT_MOST) == 1);
+    tti_clipboard_end(1);
+    CHECK(!said_something() && tt_text(area, NULL, 0) == 20 * TTI_TEXT_MOST);
+}
+
 /* Scrolling selects nothing, so the middle button of other programs still puts in what
  * was selected last. */
 static void check_bar(void)
@@ -872,7 +941,7 @@ int main(void)
                                            check_late_answer, check_bar,
                                            check_number, check_area, check_repeats,
                                            check_repeats_in_menu, check_alt_and_mouse,
-                                           check_own_menu};
+                                           check_own_menu, check_too_long};
 
     setenv("TT_SCALE", "1", 1);
     check_reading();

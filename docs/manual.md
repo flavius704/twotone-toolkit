@@ -110,6 +110,9 @@ What happened stands in a `tt_event`. `event.type` says which of the other field
 | `TT_EVENT_KEY` | a key that nothing in the window uses | `window`, `key`, `modifiers` |
 | `TT_EVENT_ANSWER` | the user answered a question | `item`, `value`, `window` |
 | `TT_EVENT_LOADED` | `tt_read_text()` has read the file, or failed | `item`, `value`, `window` |
+| `TT_EVENT_CURSOR` | in a text area, something that `tt_text_state()` tells has changed | `item` |
+| `TT_EVENT_TAB_CLOSE`, `TT_EVENT_TAB_NEW` | the cross on a tab, or the + behind them, was pressed | `item` |
+| `TT_EVENT_HANDED` | the program was started again, and that start has given its files to this one | `item`, `value` |
 | `TT_EVENT_SORT` | the heading of a table was pressed. Unless you sort it yourself, there is nothing to do | `item` |
 | `TT_EVENT_SIZE` | the place for a picture has another size | `item` |
 | `TT_EVENT_WAKE` | `tt_wake()` was called | |
@@ -129,7 +132,9 @@ is `tt_wake()`.
 int tt_set_application(const char *id);
 int tt_window(const char *title, int colours);
 int tt_dialog(int window, const char *title);
+int tt_tool_window(int window, const char *title);
 int tt_show(int window);
+int tt_present(int window);
 int tt_close(int window);
 ```
 
@@ -195,6 +200,73 @@ that has to go on must be done here as well. In a larger program, keep one loop 
 
 For a message or a simple question you need no dialog of your own: see
 [chapter 10](#10-asking-the-user).
+
+**A tool window**, made with `tt_tool_window()`, stays in front of its window as well, but does
+not stop it: the user can go to and fro between both. That is right for searching, or for a
+palette. It belongs to the same loop, and `event.window` says where something happened. A dialog
+of the main window stops the tool window, too.
+
+`tt_present()` brings a window to the front. The desktop may refuse, so that nobody is disturbed
+while typing somewhere else.
+
+### One copy of a program
+
+```c
+int tt_hand_over(const char *program, const char *const *files, int count, int wait);
+int tt_handed(int item, int number, char *buffer, int size);
+int tt_handed_done(int item);
+```
+
+A program for documents should not start again for each file. With `tt_hand_over()`, a second
+start gives its files to the copy that runs already, and ends:
+
+```c
+#include <stdio.h>
+#include <twotone.h>
+
+static void open_file(int window, const char *path)
+{
+    tt_set_text(window, path); /* a real program does more here */
+}
+
+int main(int count, char **arguments)
+{
+    const char *const *files = (const char *const *)arguments + 1;
+    char path[4096];
+    tt_event event;
+    int window;
+
+    if (tt_init(TT_API_1) != 0)
+        return 1;
+    if (tt_hand_over("garden-planner", files, count - 1, 0) == 1) {
+        tt_quit(); /* another copy has them */
+        return 0;
+    }
+    window = tt_window("Garden planner", TT_COLOURS_2);
+    for (int i = 0; i < count - 1; i++)
+        open_file(window, files[i]);
+    tt_show(window);
+    while (tt_wait(&event, -1) > 0 && event.type != TT_EVENT_CLOSE)
+        if (event.type == TT_EVENT_HANDED) {
+            for (int i = 0; i < event.value; i++)
+                if (tt_handed(event.item, i, path, sizeof path) < (int)sizeof path)
+                    open_file(window, path);
+            tt_handed_done(event.item);
+            tt_present(window);
+        }
+    tt_quit();
+    return 0;
+}
+```
+
+There is one copy for each user and each display. The paths arrive complete, because the first
+copy may run in another folder. If nobody has given files to the second start, `event.value` is 0,
+and the user only wants to see the window. A copy that does not answer within a second counts as
+stuck: then `tt_hand_over()` returns 0, and the program opens the files itself.
+
+If the last number is 1, the second start waits until the first copy calls `tt_handed_done()` for
+its files. That is what `git` needs, for instance, when it starts an editor. So call that function
+only when the user has closed the document, and always call it at some time.
 
 ## 5. Where things stand
 
@@ -275,6 +347,50 @@ buttons = tt_grid(window, 2);
 tt_button(buttons, "Save");
 tt_button(buttons, "Cancel");
 ```
+
+### Tabs for documents
+
+```c
+int tt_set_tabs(int pages, int flags);
+int tt_page_at(int pages, int number);
+int tt_remove_page(int page);
+```
+
+Usual tabs are always the same. For documents that come and go, add these flags together:
+
+| | |
+|---|---|
+| `TT_TABS_CLOSE` | a cross on each tab |
+| `TT_TABS_NEW` | a + behind the last one |
+| `TT_TABS_HIDE_ONE` | no tabs as long as there is only one page |
+
+The cross only sends `TT_EVENT_TAB_CLOSE` with the page, as the middle button on the tab does. Ask
+the user what should be saved, and then call `tt_remove_page()`: it forgets the page and all that is
+in it. `tt_set_text()` gives a page another title.
+
+```c
+int pages = tt_pages(window);
+
+tt_set_tabs(pages, TT_TABS_CLOSE | TT_TABS_NEW | TT_TABS_HIDE_ONE);
+tt_area(tt_page(pages, "notes.txt"), "");
+while (tt_wait(&event, -1) > 0) {
+    if (event.type == TT_EVENT_TAB_NEW) {
+        int area = tt_area(tt_page(pages, "Untitled"), "");
+        tt_set_value(pages, tt_count(pages) - 1); /* opens it */
+        tt_set_focus(area);
+    }
+    if (event.type == TT_EVENT_TAB_CLOSE)
+        tt_remove_page(event.item);
+}
+```
+
+`tt_value()` is the number of the open page, and `tt_page_at()` says which page that is. The
+numbers of those behind a page change when it is removed, but the handles stay as they are.
+
+Long titles are shortened, and arrows appear at both ends of the row if there are too many tabs.
+The user can also change the page with Ctrl+Tab, or with Ctrl and Page Up or Page Down. If such
+pages are all that the window holds, they fill it to its edges, and so does a text area, a list, a
+table, a log or a picture that is alone on its page.
 
 ## 6. Parts to press and choose
 
@@ -402,6 +518,85 @@ user cannot change it, and **you must not save it: it may not be all of the file
 0 then, or an error: `TT_ERROR_MEMORY`, or `TT_ERROR_SYSTEM` if the file could not be read to its end.
 After an error the area is empty. `tt_set_text()` stops the reading, and no event comes.
 
+### An editor
+
+```c
+int tt_text_state(int area, tt_text_info *info);
+int tt_text_part(int area, int64_t from, void *buffer, int size);
+int tt_select(int area, int64_t from, int64_t to);
+int tt_go_to_line(int area, int64_t line);
+int tt_replace(int area, const tt_range *ranges, int count, const char *text);
+int tt_edit(int item, int command);
+int tt_set_saved(int area);
+int tt_set_wrap(int area, int wrap);
+int tt_set_line_ending(int area, int ending);
+int tt_set_line_height(int area, int height);
+```
+
+All these are for text areas. A place in the text is a number of bytes from its start. Lines and
+columns begin with 1. A line ends with a line break, and not where the area breaks it on the
+screen.
+
+`tt_text_state()` fills a `tt_text_info` with all that a line below the text can show: `length`,
+`cursor`, `from` and `to` of the selection, `line`, `column`, `lines`, `invalid` (bytes that are not
+UTF-8), `line_ending`, `mixed` line endings, and whether it is still `loading`. `possible` says what
+the user could do now, for the menu. `changed` is 1 while the text is not the one that was saved,
+also after Undo. Call it when `TT_EVENT_CURSOR` comes, which is once after each change:
+
+```c
+int area = tt_area(window, "");
+int below = tt_label(window, "Line 1, column 1");
+tt_text_info info;
+char text[100];
+
+while (tt_wait(&event, -1) > 0)
+    if (event.type == TT_EVENT_CURSOR && tt_text_state(area, &info) == 0) {
+        snprintf(text, sizeof text, "Line %lld, column %lld%s", (long long)info.line,
+                 (long long)info.column, info.changed ? ", not saved" : "");
+        tt_set_text(below, text);
+    }
+```
+
+In a very large text, `column` and `invalid` can be -1 for a moment: not known yet.
+
+**To save**, copy one part after the other, and say when it is done:
+
+```c
+char bytes[65536];
+int64_t done = 0;
+int count;
+FILE *file = fopen("notes.txt", "wb");
+
+while (file != NULL && (count = tt_text_part(field, done, bytes, sizeof bytes)) > 0 &&
+       fwrite(bytes, 1, (size_t)count, file) == (size_t)count)
+    done += count;
+if (file != NULL && fclose(file) == 0 && done == tt_text(field, NULL, 0))
+    tt_set_saved(field);
+```
+
+(A real program writes into a new file beside the old one, and renames it at the end.)
+
+**To search**, look through the parts in the same way, and show what you have found with
+`tt_select()`. `tt_go_to_line()` puts the cursor at the start of a line. **To replace**, put all
+places into an array of `tt_range`, in their order. The user can undo all of it in one step:
+
+```c
+tt_range places[] = {{0, 3}, {20, 23}}; /* bytes 0 to 2, and 20 to 22 */
+
+if (tt_replace(field, places, 2, "new") != 0)
+    puts("They are not in their order, or not all in the text.");
+```
+
+`tt_edit()` does what the user's keys do, for the entries of a menu, also in a field:
+`TT_EDIT_UNDO`, `TT_EDIT_REDO`, `TT_EDIT_CUT`, `TT_EDIT_COPY`, `TT_EDIT_PASTE`, `TT_EDIT_DELETE` or
+`TT_EDIT_SELECT_ALL`. The same names stand in `possible`, added together.
+
+`tt_set_wrap(area, 0)` stops breaking long lines; then there is a second scroll bar.
+`tt_set_line_ending()` with `TT_LINES_LF` or `TT_LINES_CRLF` changes the ends of all lines at once.
+`tt_set_font()` and `tt_set_line_height()` are for this area only.
+
+### Numbers
+
 **A number** has digits after the comma, but its value is a whole number of the last digit. With
 one place, 19.5 is the value 195:
 
@@ -512,6 +707,7 @@ the end, and when there are more than `lines`, the oldest goes.
 ```c
 int tt_menu(int window, const char *title);
 int tt_menu_item(int menu, const char *text);
+int tt_submenu(int menu, const char *text);
 int tt_context_menu(int item);
 int tt_set_key(int item, int key, int modifiers);
 int tt_set_focus(int item);
@@ -533,6 +729,12 @@ An entry of a menu sends `TT_EVENT_PRESS` like a button. `tt_check()` in a menu 
 can be ticked. `tt_context_menu()` makes the menu for the right button, for one item or for a
 whole window; fill it in the same way. If the user opens it on a row of a list, that row is
 chosen first, unless it is one of several that are chosen already: then all stay chosen.
+
+`tt_submenu()` is an entry that opens a menu of its own beside it. Fill it like a menu.
+
+Fields, numbers and text areas have a menu for the right button already, with Undo, Cut, Copy,
+Paste, Delete and Select All. A menu that you give to such a part comes in place of it, and a menu of
+the whole window does not.
 
 **With the keyboard**, F10 or Alt opens the menus, and Shift+F10 or the Menu key the context menu
 of the part that has the keyboard. Pictures and labels never have it. If they have a context menu,
@@ -908,22 +1110,23 @@ final. After `tt_quit()`, a program may call `tt_init()` again.
 |---|---|
 | Windows, with dialogs, questions and an open menu | 64 |
 | Depth of items in each other | 8 |
+| Menus in each other | 4 |
 | Columns of a grid, options or a table | 64 |
 | Rows of a list or a table | 1,000,000 |
 | Text of a button, a label, an entry or a field | 10,000 bytes |
 | Title of a window or a question, its buttons, line of help | 1,000 bytes |
 | Text of a log | 1,000,000 bytes |
 | Fonts of the system in use at the same time | 64 |
+| Files that one start hands to another | 1 MB, with their paths |
 | Width of a menu | 80 letters, or the screen. What is longer ends with dots |
 
 A text area has no limit, but `tt_text()` can only return one of up to 2 GB; for more it is
-`TT_ERROR_FULL`. A paste into a field is cut at 10,000 bytes.
-
-**Text areas are going to change.** In this version they always break long lines, and a program can
-neither ask for the cursor nor select something. That is not meant to stay.
+`TT_ERROR_FULL`. If there is no room for all that the user wants to paste, nothing
+is pasted, and a message says so.
 
 **Not there yet:** menus that scroll when they are higher than the screen; asking a table in which
-order its rows are shown; other fonts than the bundled one except on buttons.
+order its rows are shown; other fonts than the bundled one except on
+buttons and in text areas.
 
 ## 17. Trying a program
 

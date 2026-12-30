@@ -18,4 +18,7 @@ int tti_handle_or_error(int item);
 /* The text of an item for the program: see tt_text(). */
 int tti_give_text(const char *text, char *buffer, int size);
 
+/* Shows the user a message of our own, with an OK. The program hears nothing of it. */
+void tti_say(int window, const char *text);
+
 #endif
