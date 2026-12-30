@@ -154,36 +154,37 @@ Without enough memory for the keys it takes as long as before, with the same res
 
 ## Text areas with large texts, 2026-12-30
 
-`tools/measure-large.sh BUILD x|wayland` on the owner's PC, which also had other work. The window
-has 900 x 700 pixels. Milliseconds from the action until everything is drawn and sent; with two
-numbers, the usual and the longest of 30 to 60 times. "One line" is a text without a single line
-break. Nothing but empty lines takes about as long as ordinary ones.
+`tools/measure-large.sh BUILD x|wayland` on the owner's PC. The window has 900 x 700 pixels.
+Milliseconds from the action until everything is drawn and sent; with two numbers, the usual and the
+longest of 30 to 60 times. The computer also had other work, so each number is the smallest of five
+runs. In single runs under that load, the first screen of the 100 MB took up to 36 ms. "One line" is
+a text without a single line break. Nothing but empty lines takes about as long as ordinary ones.
 
 | X | 1 MB, lines | 10 MB, lines | 100 MB, lines | 100 MB, one line |
 |---|---|---|---|---|
-| First screen of a file | 4 | 6 | 10 | 11 |
-| All of the file is there | 11 | 28 | 172 | 249 |
-| To the end (Ctrl+End) | 3 | 5 | 6 | 5 |
-| A letter at the end | 2 / 4 | 4 / 9 | 7 / 8 | 9 / 11 |
-| A letter at the start | 2 / 4 | 3 / 4 | 6 / 9 | 15 / 18 |
-| A letter in the middle | 3 / 5 | 2 / 2 | 6 / 7 | 10 / 15 |
-| Scrolling by three rows | 2 / 3 | 2 / 2 | 3 / 6 | 4 / 6 |
-| Another width of the window | 7 / 8 | 5 / 7 | 6 / 9 | 7 / 11 |
+| First screen of a file | 9 | 14 | 10 | 11 |
+| All of the file is there | 12 | 36 | 125 | 183 |
+| To the end (Ctrl+End) | 3 | 6 | 6 | 7 |
+| A letter at the end | 2 / 4 | 3 / 8 | 8 / 9 | 8 / 9 |
+| A letter at the start | 1 / 3 | 1 / 2 | 7 / 8 | 7 / 9 |
+| A letter in the middle | 1 / 2 | 1 / 2 | 7 / 7 | 7 / 9 |
+| Scrolling by three rows | 1 / 2 | 1 / 2 | 1 / 5 | 2 / 6 |
+| Another width of the window | 8 / 10 | 8 / 9 | 7 / 7 | 8 / 11 |
 | Cutting everything | 1 | 1 | 1 | 1 |
-| Pasting it again | 8 | 14 | 84 | 101 |
-| Memory of the program, MB | 1.7 | 10.7 | 100.9 | 100.9 |
+| Pasting it again | 6 | 7 | 13 | 39 |
+| Memory of the program, MB | 1.7 | 10.7 | 100.8 | 100.8 |
 
 | Wayland (Sway) | 1 MB, lines | 10 MB, lines | 100 MB, lines | 100 MB, one line |
 |---|---|---|---|---|
-| First screen of a file | 7 | 7 | 6 | 29 |
-| All of the file is there | 20 | 47 | 152 | 365 |
-| To the end (Ctrl+End) | 5 | 8 | 6 | 9 |
-| A letter at the end | 3 / 6 | 9 / 17 | 11 / 13 | 7 / 12 |
-| A letter at the start | 2 / 2 | 8 / 15 | 8 / 10 | 16 / 20 |
-| A letter in the middle | 2 / 4 | 7 / 10 | 9 / 12 | 11 / 15 |
-| Scrolling by three rows | 2 / 3 | 7 / 12 | 5 / 9 | 5 / 8 |
-| Cutting everything | 1 | 6 | 1 | 1 |
-| Pasting it again | 12 | 30 | 87 | 138 |
+| First screen of a file | 8 | 9 | 12 | 19 |
+| All of the file is there | 11 | 30 | 145 | 197 |
+| To the end (Ctrl+End) | 3 | 6 | 7 | 7 |
+| A letter at the end | 2 / 3 | 3 / 8 | 9 / 12 | 9 / 12 |
+| A letter at the start | 2 / 2 | 3 / 4 | 7 / 9 | 8 / 12 |
+| A letter in the middle | 2 / 2 | 2 / 4 | 7 / 9 | 8 / 8 |
+| Scrolling by three rows | 1 / 2 | 2 / 2 | 2 / 6 | 2 / 6 |
+| Cutting everything | 1 | 1 | 1 | 1 |
+| Pasting it again | 8 | 9 | 15 | 38 |
 | Memory of the program, MB | 1.7 | 10.7 | 100.8 | 100.8 |
 
 Under Wayland, Sway changed the width of the window 60 times: at most 6 ms each, with 100 MB, too.
@@ -191,7 +192,8 @@ Under Wayland, Sway changed the width of the window 60 times: at most 6 ms each,
 After the width has changed, the rows of 100 MB are counted again in the background, for about a
 second. The window can be used meanwhile, only the size of the box in the scroll bar is a guess.
 
-1 GB works in the same way: all of it is there after 1.5 s, a letter takes 6 to 9 ms, usually, and
-the memory is 1,002 MB. Counting its rows takes 8 s.
+1 GB works in the same way (one run, X): the first screen after 11 ms, all of it after 1.6 s, a
+letter takes 8 to 9 ms, usually, and the memory is 1,002 MB. Counting its rows takes 8 s. If all of
+it is one line: 22 ms, 2.3 s, 10 to 12 ms, and pasting it takes 0.4 s.
 
 The own memory of the Calculator, which has no text area, is as before: 348 KB.
