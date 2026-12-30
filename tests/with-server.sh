@@ -125,9 +125,10 @@ if [ "$kind" = x ]; then
     DISPLAY=:$(cat "$work/ready")
     export DISPLAY
     if [ -n "$manager" ]; then
-        # Its own settings, not those of the user. A task bar would take room from the windows.
+        # Its own settings, not those of the user. A task bar would take room from the windows,
+        # and for a moment IceWM shows the number of the workspace over them.
         mkdir "$work/icewm"
-        echo "ShowTaskBar=0" > "$work/icewm/preferences"
+        printf 'ShowTaskBar=0\nShowWorkspaceStatus=0\n' > "$work/icewm/preferences"
         printf 'NoDefaults\nNoGrabServer\nRandomPlacement\n' > "$work/twmrc"
         case $manager in
         icewm) ICEWM_PRIVCFG=$work/icewm icewm --splash= > "$work/log-manager" 2>&1 & ;;
