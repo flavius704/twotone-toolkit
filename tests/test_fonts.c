@@ -209,7 +209,9 @@ static void learn_names(void)
         at = style + strlen(style) + 1;
     }
     free(text);
-    CHECK(tti_system_fonts_text("sans", &length) != NULL);
+    text = tti_system_fonts_text("sans", &length);
+    CHECK(text != NULL && text[0] != '\0'); /* what fits this name */
+    free(text);
 }
 
 static void clean(const char *path)
