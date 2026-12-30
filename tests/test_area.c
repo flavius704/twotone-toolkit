@@ -1,13 +1,12 @@
-/* Large texts in a text area: every random change is compared with a simple text in one row
- * of memory, and the rows with those that a simple loop finds. */
+/* Large texts in the text area of a window. What needs no window is in test_rows.c. */
 #include "area_rows.h"
 #include "check.h"
 #include "event.h"
 #include "input.h"
 #include "layout.h"
 #include "look.h"
+#include "model.h"
 #include "paint.h"
-#include "random.h"
 #include "redraw.h"
 #include "twotone.h"
 
@@ -18,327 +17,6 @@
 #include <string.h>
 #include <sys/resource.h>
 #include <unistd.h>
-
-static int below(int most)
-{
-    return (int)(((unsigned)next_number() << 15 | (unsigned)next_number()) % (unsigned)most);
-}
-
-enum { LONG_LINE = 32 * 1024, STEPS = 40 };
-
-typedef struct {
-    char *bytes;
-    int64_t length;
-} model;
-
-static model copy_of(const model *old)
-{
-    model copy = {malloc((size_t)old->length + 1), old->length};
-
-    if (copy.bytes == NULL)
-        abort();
-    memcpy(copy.bytes, old->bytes, (size_t)old->length);
-    return copy;
-}
-
-static void replace(model *text, int64_t from, int64_t to, const model *fresh)
-{
-    int64_t length = text->length - (to - from) + fresh->length;
-    char *bytes = malloc((size_t)length + 1);
-
-    if (bytes == NULL)
-        abort();
-    memcpy(bytes, text->bytes, (size_t)from);
-    memcpy(bytes + from, fresh->bytes, (size_t)fresh->length);
-    memcpy(bytes + from + fresh->length, text->bytes + to, (size_t)(text->length - to));
-    free(text->bytes);
-    *text = (model){bytes, length};
-}
-
-/* Letters, words, all kinds of line breaks, and bytes that are nothing. How often a line
- * ends decides what kind of text it is. */
-static model random_text(int64_t length, int line)
-{
-    static const char *const pieces[] = {
-        "a",        "word ", " ",  "\t",   "\xC5\xA1", "s\xCC\x8C", "\xFF", "\xC5",
-        "\xE2\x82", "\x01",  "\r", "\x80", "\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x94\xA7"};
-    model text = {malloc((size_t)length + 1), 0};
-
-    if (text.bytes == NULL)
-        abort();
-    while (text.length < length) {
-        const char *piece = pieces[below(100) < 80 ? below(3) : below(13)];
-        int size = (int)strlen(piece);
-        if (below(line) == 0) {
-            piece = below(4) == 0 ? "\r\n" : "\n";
-            size = (int)strlen(piece);
-        } else if (below(300) == 0) {
-            piece = "";
-            size = 1; /* a zero */
-        }
-        if (text.length + size > length)
-            break;
-        memcpy(text.bytes + text.length, piece, (size_t)size);
-        text.length += size;
-    }
-    return text;
-}
-
-static tti_pieces in_pieces(const model *text)
-{
-    tti_pieces pieces = {0};
-
-    for (int64_t at = 0; at < text->length;) {
-        int64_t length = 1 + below(50000);
-        if (length > text->length - at)
-            length = text->length - at;
-        CHECK(tti_pieces_append(&pieces, text->bytes + at, length) == 0);
-        at += length;
-    }
-    return pieces;
-}
-
-/* ---- Without a window ---- */
-
-static int is_same(const tti_editor *editor, const model *text)
-{
-    static char part[1000];
-    int64_t from = text->length > 0 ? below((int)text->length) : 0;
-    int64_t length = tti_pieces_copy(&editor->text, from, part, sizeof part);
-
-    return tti_pieces_equal(&editor->text, text->bytes, text->length) &&
-           length == (text->length - from < 1000 ? text->length - from : 1000) &&
-           memcmp(part, text->bytes + from, (size_t)length) == 0;
-}
-
-/* Every part begins after a line break, or in a line that is really long. */
-static int are_parts_right(const tti_breaks *breaks, const tti_editor *editor, const model *text)
-{
-    int64_t at = 0;
-    int64_t rows = 0;
-    int unknown = 0;
-
-    for (int i = 0; i < breaks->count; i++) {
-        const tti_part *part = &breaks->parts[i];
-        if (part->length > TTI_VIEW_MOST || part->rows < 1 ||
-            (part->length < LONG_LINE && i + 1 < breaks->count))
-            return 0;
-        if (i > 0 && text->bytes[at - 1] != '\n' &&
-            (memchr(text->bytes + at - LONG_LINE, '\n', LONG_LINE) != NULL ||
-             tti_editor_whole(editor, at) != at))
-            return 0;
-        at += part->length;
-        rows += part->rows;
-        unknown += !part->is_known;
-    }
-    return at == text->length && rows == breaks->rows && unknown == breaks->unknown;
-}
-
-/* The same rows, found from the beginning of each part in the simple text. */
-static int are_rows_right(tti_breaks *breaks, const tti_editor *editor, const model *text)
-{
-    tti_row row;
-    int64_t number = 0;
-    int64_t at = 0;
-
-    for (int i = 0; i < breaks->count; i++)
-        if (!breaks->parts[i].is_known)
-            tti_breaks_count(breaks, editor, i);
-    if (breaks->unknown != 0 || breaks->next != breaks->count)
-        return 0;
-    row = tti_row_numbered(breaks, editor, 0);
-    for (int i = 0; i < breaks->count; i++) {
-        int length = breaks->parts[i].length;
-        int next = 0;
-        while (next >= 0) {
-            int start = next;
-            int used = tti_edited_row(text->bytes + at, length, start, breaks->width, &next);
-            if (next == length && i + 1 < breaks->count)
-                next = -1;
-            if (row.part != i || row.start != start || row.length != used ||
-                row.number != number || row.part_at != at)
-                return 0;
-            number++;
-            if (!tti_row_next(breaks, editor, &row) &&
-                !(next < 0 && i + 1 == breaks->count))
-                return 0;
-        }
-        at += length;
-    }
-    if (number != breaks->rows)
-        return 0;
-    /* In any order, the same rows are found: by their number and by a place in them. */
-    for (int i = 0; i < 20; i++) {
-        tti_row other;
-        row = tti_row_numbered(breaks, editor, below((int)breaks->rows));
-        at = row.part_at + row.start + (row.length > 0 ? below(row.length) : 0);
-        tti_row_numbered(breaks, editor, below((int)breaks->rows));
-        other = tti_row_at(breaks, editor, at);
-        if (other.number != row.number || other.start != row.start || other.part != row.part ||
-            other.length != row.length || other.next != row.next)
-            return 0;
-    }
-    return 1;
-}
-
-static void check_changes(int64_t length, int line)
-{
-    tti_editor editor = {0};
-    tti_breaks breaks = {0};
-    model history[STEPS + 1];
-    model fresh = random_text(length, line);
-    tti_pieces pieces = in_pieces(&fresh);
-    int done = 0;
-    int first;
-
-    editor.most = INT64_MAX;
-    CHECK(tti_editor_append(&editor, &pieces) == 0 && is_same(&editor, &fresh));
-    tti_pieces_free(&pieces);
-    history[0] = fresh;
-    CHECK(tti_breaks_set(&breaks, &editor) == 0);
-    tti_breaks_fit(&breaks, 100 + below(900));
-    CHECK(are_parts_right(&breaks, &editor, &fresh) && are_rows_right(&breaks, &editor, &fresh));
-    while (done < STEPS) {
-        static const int sizes[] = {1, 3, 200, 40000, 300000};
-        model text = copy_of(&history[done]);
-        int64_t from, to;
-        int before = editor.changes;
-        tti_editor_move(&editor, below((int)text.length + 1), 0);
-        if (below(3) == 0)
-            tti_editor_move(&editor, below((int)text.length + 1), 1);
-        else if (below(2) == 0)
-            tti_editor_move(&editor, editor.cursor + below(100), 1);
-        from = tti_editor_from(&editor);
-        to = tti_editor_to(&editor);
-        fresh = random_text(below(sizes[below(5)]), line);
-        if (below(3) == 0)
-            fresh.length = 0;
-        pieces = in_pieces(&fresh);
-        CHECK(tti_breaks_reserve(&breaks, fresh.length) == 0);
-        CHECK(tti_editor_insert(&editor, &pieces) == 0);
-        tti_pieces_free(&pieces);
-        replace(&text, from, to, &fresh);
-        free(fresh.bytes);
-        CHECK(is_same(&editor, &text));
-        if (editor.changes == before) { /* nothing to do */
-            free(text.bytes);
-            continue;
-        }
-        tti_breaks_change(&breaks, &editor, &first);
-        CHECK(are_parts_right(&breaks, &editor, &text));
-        CHECK(below(4) != 0 || are_rows_right(&breaks, &editor, &text));
-        history[++done] = text;
-    }
-    for (int round = 0; round < 2; round++) {
-        for (int i = STEPS - 1; i >= 0; i--) {
-            CHECK(tti_breaks_reserve(&breaks, 2 * history[i].length + 1000000) == 0);
-            CHECK(tti_editor_undo(&editor) == 0 && is_same(&editor, &history[i]));
-            tti_breaks_change(&breaks, &editor, &first);
-            CHECK(are_parts_right(&breaks, &editor, &history[i]));
-        }
-        for (int i = 1; i <= STEPS; i++) {
-            CHECK(tti_breaks_reserve(&breaks, 2 * history[i].length + 1000000) == 0);
-            CHECK(tti_editor_redo(&editor) == 0 && is_same(&editor, &history[i]));
-            tti_breaks_change(&breaks, &editor, &first);
-            CHECK(are_parts_right(&breaks, &editor, &history[i]));
-        }
-    }
-    CHECK(are_rows_right(&breaks, &editor, &history[STEPS]));
-    for (int i = 0; i <= STEPS; i++)
-        free(history[i].bytes);
-    tti_editor_free(&editor);
-    tti_breaks_free(&breaks);
-}
-
-/* Forwards and backwards through all kinds of bytes, one meets the same letters. */
-static void check_letters(void)
-{
-    model text = random_text(20000, 20);
-    tti_pieces pieces = in_pieces(&text);
-    tti_editor editor = {0};
-    int64_t *places = malloc(20001 * sizeof *places);
-    int count = 0;
-
-    CHECK(places != NULL && tti_editor_append(&editor, &pieces) == 0);
-    for (int64_t at = 0; at < text.length; at = tti_editor_after(&editor, at)) {
-        places[count++] = at;
-        CHECK(!(at > 0 && text.bytes[at] == '\n' && text.bytes[at - 1] == '\r'));
-    }
-    for (int64_t at = text.length; at > 0 && count > 0;) {
-        int64_t before = at;
-        at = tti_editor_before(&editor, at);
-        CHECK(at == places[--count]);
-        for (int64_t inside = at; inside < before; inside++)
-            CHECK(tti_editor_whole(&editor, inside) == at);
-    }
-    CHECK(count == 0);
-    free(places);
-    free(text.bytes);
-    tti_pieces_free(&pieces);
-    tti_editor_free(&editor);
-}
-
-/* A paste gets the line breaks of the text, and nothing else changes. */
-static void check_breaks(void)
-{
-    static const char *const cases[][3] = {
-        {"a\n", "x\r\ny\rz\r\r\n\n", "x\ny\rz\r\n\n"},
-        {"a\r\n", "x\r\ny\rz\r\r\n\n\r", "x\r\ny\rz\r\r\n\r\n\r"},
-        {"none", "\r\n\r\n", "\n\n"},
-        {"\n\r\n", "\r\n", "\n"},
-        {"a\r\nb\n", "\n", "\r\n"},
-        {"a\r\n", "no break\r", "no break\r"}};
-
-    for (int i = 0; i < 6; i++) {
-        for (int cut = 0; cut <= (int)strlen(cases[i][1]); cut++) {
-            tti_editor editor = {0};
-            tti_pieces text = {0};
-            editor.most = INT64_MAX;
-            CHECK(tti_editor_set(&editor, cases[i][0], (int64_t)strlen(cases[i][0])) == 0);
-            /* In two blocks, cut anywhere. */
-            CHECK(tti_pieces_append(&text, cases[i][1], cut) == 0);
-            tti_block_leave(text.spare);
-            text.spare = NULL;
-            CHECK(tti_pieces_append(&text, cases[i][1] + cut,
-                                    (int64_t)strlen(cases[i][1]) - cut) == 0);
-            CHECK(tti_editor_adapt(&editor, &text) == 0);
-            CHECK(tti_pieces_equal(&text, cases[i][2], (int64_t)strlen(cases[i][2])));
-            tti_pieces_free(&text);
-            tti_editor_free(&editor);
-        }
-    }
-}
-
-/* A row that is found by going on from the one before is the same as one that is counted,
- * also if a letter with many accents lies where only the start of a long row is looked at. */
-static void check_long_letters(void)
-{
-    char text[2000] = "x\n";
-    tti_editor editor = {0};
-    tti_breaks breaks = {0};
-    tti_row row;
-
-    memset(text + 2, 'a', 100);
-    text[102] = ' ';
-    memset(text + 103, 'b', 100);
-    for (int i = 203; i < 1300; i += 2)
-        memcpy(text + i, "\xCC\x81", 2);
-    editor.most = INT64_MAX;
-    for (int i = 0; i < 2; i++) { /* and one byte further */
-        CHECK(tti_editor_set(&editor, text, (int64_t)strlen(text)) == 0);
-        CHECK(tti_breaks_set(&breaks, &editor) == 0);
-        tti_breaks_fit(&breaks, (201 + i) * 8); /* it just fits */
-        tti_breaks_count(&breaks, &editor, 0);
-        CHECK(breaks.rows == 2);
-        row = tti_row_numbered(&breaks, &editor, 0);
-        CHECK(tti_row_next(&breaks, &editor, &row) && !tti_row_next(&breaks, &editor, &row));
-        memmove(text + 3, text + 2, strlen(text + 2) + 1);
-    }
-    tti_editor_free(&editor);
-    tti_breaks_free(&breaks);
-}
-
-/* ---- In a window ---- */
 
 static int window;
 static int area;
@@ -436,10 +114,14 @@ static void check_reading(void)
     CHECK(tt_read_text(area, fd) == 0 && loaded() == TT_ERROR_SYSTEM);
     CHECK(tt_text(area, NULL, 0) == 0 && close(fd) == 0 && rmdir(name) == 0);
     /* A pipe that brings nothing yet does not stop anybody. */
-    CHECK(pipe(ends) == 0 && tt_read_text(area, ends[0]) == 0 && tt_wait(&event, 50) == 0);
+    CHECK(pipe(ends) == 0 && tt_read_text(area, ends[0]) == 0);
+    while (tt_wait(&event, 50) > 0)
+        CHECK(event.type == TT_EVENT_CURSOR);
     CHECK(tt_set_text(area, "mine") == 0);
     CHECK(write(ends[1], "late", 4) == 4 && close(ends[1]) == 0);
-    CHECK(tt_wait(&event, 100) == 0 && tti_pieces_equal(&item()->field->editor.text, "mine", 4));
+    while (tt_wait(&event, 100) > 0)
+        CHECK(event.type == TT_EVENT_CURSOR);
+    CHECK(tti_pieces_equal(&item()->field->editor.text, "mine", 4));
     CHECK(close(ends[0]) == 0);
     /* Closed in the middle of it. */
     CHECK(pipe(ends) == 0 && tt_read_text(area, ends[0]) == 0 && tt_close(window) == 0);
@@ -736,24 +418,13 @@ static void check_keys(void)
 }
 
 /* How many rounds of random changes can be given. */
-int main(int count, char **arguments)
+int main(void)
 {
-    int rounds = count > 1 ? atoi(arguments[1]) : 1;
+    /* The first one asks how much memory is left, so nobody may have freed much before. */
     static void (*const checks[])(void) = {
-        check_reading, check_turns, check_slow_reading, check_reading_again, check_log,
-        check_cut_letters,
-        check_quiet, check_keys, check_far, check_little_memory};
+        check_little_memory, check_reading, check_turns, check_slow_reading, check_reading_again,
+        check_log, check_cut_letters, check_quiet, check_keys, check_far};
 
-    check_letters();
-    check_long_letters();
-    check_breaks();
-    for (int i = 0; i < rounds; i++) {
-        check_changes(300000, 10);         /* short lines */
-        check_changes(600000, 20000);      /* some that are very long */
-        check_changes(400000, 2000000000); /* none at all */
-        check_changes(100, 5);
-        check_changes(200000, 1);          /* only line breaks */
-    }
     setenv("TT_SCALE", "1", 1);
     for (int i = 0; i < (int)(sizeof checks / sizeof checks[0]); i++) {
         CHECK(tt_init(TT_API_1) == 0);

@@ -21,12 +21,24 @@ static int has_work, is_reading;
 
 static int row_height(const tti_item *item)
 {
-    return item->kind == TTI_LOG ? TTI_LOG_LINE : TTI_AREA_LINE;
+    const tti_field *field = item->field;
+
+    if (item->kind == TTI_LOG)
+        return TTI_LOG_LINE;
+    return field->row_height > 0
+               ? field->row_height
+               : field->breaks.font->height + TTI_AREA_LINE - tti_font_normal.height;
 }
 
 static int padding_of(const tti_item *item)
 {
     return item->kind == TTI_LOG ? TTI_LOG_PADDING : TTI_FIELD_PADDING;
+}
+
+/* For the letters, with the cursor behind the last one. */
+int tti_area_width(const tti_item *item)
+{
+    return tti_layout_body(item).width - 2 * padding_of(item) - TTI_CARET;
 }
 
 int tti_area_page(const tti_item *item) { return item->seen / row_height(item); }
@@ -37,6 +49,20 @@ static void measure(tti_item *item)
 {
     item->content = item->field->breaks.rows * row_height(item) + 2 * TTI_AREA_ABOVE;
     item->seen = tti_layout_body(item).height;
+}
+
+/* How far it goes to the side. */
+static void measure_across(tti_item *item)
+{
+    tti_field *field = item->field;
+    int64_t hidden;
+
+    if (!field->breaks.is_unbroken)
+        return;
+    field->widest = tti_breaks_widest(&field->breaks);
+    hidden = field->widest - tti_area_width(item);
+    if (field->breaks.unknown == 0 && field->across > hidden)
+        field->across = hidden > 0 ? hidden : 0;
 }
 
 /* Counts the rows of a part. What can be seen stays where it is: only the scroll bar shows
@@ -82,7 +108,7 @@ static void know_seen(tti_item *item)
     int height = row_height(item);
     int part = tti_breaks_part_of(breaks, item->offset / height);
 
-    while (part < breaks->count &&
+    while (!breaks->is_unbroken && part < breaks->count &&
            tti_breaks_before(breaks, part) * height < item->offset + item->seen) {
         if (breaks->parts[part].is_known) {
             part++;
@@ -148,6 +174,8 @@ int tti_area_set(int index)
         return error;
     measure(item);
     know_first(item, AT_ONCE);
+    field->across = 0;
+    measure_across(item);
     if (field->breaks.unknown > 0) {
         tti_breaks_guess(&field->breaks);
         measure(item);
@@ -190,21 +218,55 @@ void tti_area_changed(int index)
         tti_breaks_count(&field->breaks, &field->editor, first + i);
     measure(item);
     know_first(item, AT_ONCE);
+    measure_across(item);
     work_later(item);
     scroll_to(index, item->offset);
     tti_area_scrolled(index);
 }
 
+void tti_area_scroll_across(int index, int64_t across)
+{
+    tti_item *item = &tti_items[index];
+    int64_t hidden = item->field->widest - tti_area_width(item);
+
+    across = across > hidden ? hidden : across;
+    across = across < 0 ? 0 : across;
+    if (across != item->field->across)
+        tti_input_changed(index);
+    item->field->across = across;
+}
+
+/* It moves by more than a letter, so that not every key moves all of the text. */
+static void show_cursor_across(int index)
+{
+    tti_item *item = &tti_items[index];
+    tti_field *field = item->field;
+    tti_row row = cursor_row(item);
+    int64_t x = tti_row_x(&field->breaks, &field->editor, &row, field->editor.cursor);
+    int width = tti_area_width(item);
+
+    if (width <= 0)
+        return;
+    field->widest = x > field->widest ? x : field->widest;
+    if (x < field->across)
+        tti_area_scroll_across(index, x - width / 4);
+    else if (x > field->across + width)
+        tti_area_scroll_across(index, x - width + width / 4);
+    if (x > field->across + width) /* there is nothing behind it */
+        tti_area_scroll_across(index, x - width);
+}
+
 void tti_area_show_cursor(int index)
+{
+    if (tti_input_has_focus(index))
+        tti_area_scroll_to_cursor(index);
+}
+
+void tti_area_scroll_to_cursor(int index)
 {
     tti_item *item = &tti_items[index];
     int height = row_height(item);
 
-    if (!tti_input_has_focus(index)) {
-        if (item->kind == TTI_AREA)
-            scroll_to(index, 0);
-        return;
-    }
     /* Again if rows between the top and the cursor turned out to be more or fewer. */
     for (int i = 0; i < AT_ONCE; i++) {
         int64_t top = cursor_row(item).number * height;
@@ -215,6 +277,8 @@ void tti_area_show_cursor(int index)
         else
             break;
     }
+    if (item->field->breaks.is_unbroken)
+        show_cursor_across(index);
 }
 
 static int can_see_cursor(tti_item *item)
@@ -225,37 +289,66 @@ static int can_see_cursor(tti_item *item)
     return top >= 0 && top + height <= item->seen;
 }
 
+/* Breaks the rows anew. The user goes on reading at the same place. */
+static void break_anew(tti_item *item, int width, const tti_font *font, int row_height_wanted,
+                       int is_unbroken)
+{
+    tti_field *field = item->field;
+    tti_breaks *breaks = &field->breaks;
+    int height = row_height(item);
+    int64_t first = item->offset / height; /* row that is seen */
+    int64_t rest = item->offset % height;
+    int64_t letter = 0; /* where it begins */
+
+    if (first > 0) {
+        tti_row row = tti_row_numbered(breaks, &field->editor, first);
+        letter = row.part_at + row.start;
+    }
+    tti_breaks_fit(breaks, width);
+    if (font != breaks->font || is_unbroken != breaks->is_unbroken)
+        tti_breaks_look(breaks, font, is_unbroken);
+    field->row_height = row_height_wanted;
+    height = row_height(item);
+    know_first(item, AT_ONCE);
+    know(item, tti_breaks_part_at(breaks, letter));
+    tti_breaks_guess(breaks);
+    if (letter > 0)
+        item->offset = rest + tti_row_at(breaks, &field->editor, letter).number * height;
+    else
+        item->offset = first > 0 ? 0 : rest;
+    work_later(item);
+}
+
+void tti_area_look(int index, const tti_font *font, int height, int is_unbroken)
+{
+    tti_item *item = &tti_items[index];
+    tti_field *field = item->field;
+
+    field->across = is_unbroken ? field->across : 0;
+    field->wish_x = -1;
+    break_anew(item, field->breaks.width, font, height, is_unbroken);
+    item->has_bar_below = is_unbroken;
+    measure(item);
+    measure_across(item);
+    tti_window_arrange(item->window); /* the bar takes room */
+}
+
 void tti_area_fit(int index)
 {
     tti_item *item = &tti_items[index];
     tti_field *field = item->field;
     tti_breaks *breaks = &field->breaks;
-    int width = tti_layout_body(item).width - 2 * padding_of(item) - TTI_CARET;
+    int width = tti_area_width(item);
     int is_at_end = tti_area_is_log_at_end(item);
     int is_cursor_seen = item->kind == TTI_AREA && tti_input_has_focus(index) &&
                          can_see_cursor(item);
 
-    if (width != breaks->width) {
-        int height = row_height(item);
-        int64_t first = item->offset / height; /* row that is seen */
-        int64_t letter = 0;                    /* where it begins */
-        if (first > 0) {
-            tti_row row = tti_row_numbered(breaks, &field->editor, first);
-            letter = row.part_at + row.start;
-        }
+    if (breaks->is_unbroken)
         tti_breaks_fit(breaks, width);
-        know_first(item, AT_ONCE);
-        know(item, tti_breaks_part_at(breaks, letter));
-        tti_breaks_guess(breaks);
-        /* The user goes on reading at the same place. */
-        if (letter > 0)
-            item->offset = item->offset % height +
-                           tti_row_at(breaks, &field->editor, letter).number * height;
-        else
-            item->offset = first > 0 ? 0 : item->offset % height;
-        work_later(item);
-    }
+    else if (width != breaks->width)
+        break_anew(item, width, breaks->font, field->row_height, 0);
     measure(item);
+    measure_across(item);
     /* It may be too far now. */
     scroll_to(index, is_at_end ? item->content - item->seen : item->offset);
     if (is_cursor_seen)
@@ -265,20 +358,19 @@ void tti_area_fit(int index)
 /* ---- Places ---- */
 
 /* The place in a row that is nearest to x, from the start of the text. */
-static int64_t place_in_row(const tti_field *field, const tti_row *row, int x)
+static int64_t place_in_row(tti_field *field, const tti_row *row, int64_t x)
 {
     int64_t start = row->part_at + row->start;
-    int place = tti_edited_place(tti_pieces_view(&field->editor.text, start, row->length),
-                                 row->length, 0, x);
+    int64_t place = tti_row_place(&field->breaks, &field->editor, row, &x);
 
     /* The end of a broken line is the start of the next one. */
-    if (place == row->length && place > 0) {
+    if (place == start + row->length && row->length > 0) {
         tti_row next = *row;
         if (tti_row_next(&field->breaks, &field->editor, &next) &&
-            next.part_at + next.start == start + place)
-            return tti_editor_before(&field->editor, start + place);
+            next.part_at + next.start == place)
+            return tti_editor_before(&field->editor, place);
     }
-    return start + place;
+    return place;
 }
 
 int64_t tti_area_place_at(int index, int x, int y)
@@ -295,7 +387,7 @@ int64_t tti_area_place_at(int index, int x, int y)
     if (number >= field->breaks.rows)
         return field->editor.text.length;
     row = tti_row_numbered(&field->breaks, &field->editor, number);
-    return place_in_row(field, &row, x - area.x - padding_of(item));
+    return place_in_row(field, &row, x - area.x - padding_of(item) + field->across);
 }
 
 int64_t tti_area_row_start(int index)
@@ -309,7 +401,7 @@ int64_t tti_area_row_end(int index)
 {
     tti_row row = cursor_row(&tti_items[index]);
 
-    return place_in_row(tti_items[index].field, &row, INT_MAX);
+    return place_in_row(tti_items[index].field, &row, INT64_MAX);
 }
 
 int64_t tti_area_rows_away(int index, int rows)
@@ -318,12 +410,9 @@ int64_t tti_area_rows_away(int index, int rows)
     tti_field *field = item->field;
     tti_breaks *breaks = &field->breaks;
     tti_row row = cursor_row(item);
-    int64_t start = row.part_at + row.start;
 
     if (field->wish_x < 0)
-        field->wish_x = tti_edited_width(
-            tti_pieces_view(&field->editor.text, start, row.length),
-            (int)(field->editor.cursor - start), 0);
+        field->wish_x = tti_row_x(breaks, &field->editor, &row, field->editor.cursor);
     /* The number is only right when all parts up to there are known. */
     for (;;) {
         int64_t number = row.number + rows;
@@ -332,11 +421,11 @@ int64_t tti_area_rows_away(int index, int rows)
             return 0;
         part = tti_breaks_part_of(breaks, number);
         for (int i = part; i != row.part; i += part < row.part ? 1 : -1)
-            if (!breaks->parts[i].is_known)
+            if (!breaks->parts[i].is_known && !breaks->is_unbroken)
                 part = i; /* the nearest one to the cursor */
-        if (breaks->parts[part].is_known && number >= breaks->rows)
+        if ((breaks->parts[part].is_known || breaks->is_unbroken) && number >= breaks->rows)
             return field->editor.text.length;
-        if (breaks->parts[part].is_known) {
+        if (breaks->parts[part].is_known || breaks->is_unbroken) {
             row = tti_row_numbered(breaks, &field->editor, number);
             return place_in_row(field, &row, field->wish_x);
         }
@@ -350,6 +439,42 @@ int64_t tti_area_rows_away(int index, int rows)
 static int inside(int64_t at, int64_t start, int length)
 {
     return at < start ? 0 : at > start + length ? length : (int)(at - start);
+}
+
+/* What can be seen of a row. In a very long one, only a small part is even looked at. */
+static void draw_row(tti_picture *picture, const tti_item *item, const tti_row *row,
+                     tti_rect room, int state)
+{
+    enum { ENOUGH = 16 * 1024 }; /* for the widest window */
+    tti_field *field = item->field;
+    const tti_editor *editor = &field->editor;
+    int64_t end = row->part_at + row->start + row->length;
+    int64_t from = row->part_at + row->start;
+    int64_t x = field->across - 2 * field->breaks.font->height; /* some letters before it */
+    tti_edited line = {field->breaks.font, NULL, 0, 0, 0, -1, 0};
+
+    if (x > 0)
+        from = tti_row_place(&field->breaks, editor, row, &x);
+    else
+        x = 0;
+    line.length = (int)(end - from);
+    if (field->breaks.is_unbroken && end - from > ENOUGH)
+        line.length = ENOUGH;
+    /* A selection stays black in an area without the keyboard: a window for searching shows
+     * there what it has found. */
+    if ((state & TTI_FOCUSED) || item->kind == TTI_AREA) {
+        line.from = inside(tti_editor_from(editor), from, line.length);
+        line.to = inside(tti_editor_to(editor), from, line.length);
+    }
+    if (state & TTI_FOCUSED) {
+        tti_row next = *row;
+        /* A cursor at the end of a broken row stands at the start of the next one. */
+        if (editor->cursor >= from && (!tti_row_next(&field->breaks, editor, &next) ||
+                                       editor->cursor < next.part_at + next.start))
+            line.cursor = inside(editor->cursor, from, line.length);
+    }
+    line.text = tti_pieces_view(&editor->text, from, line.length);
+    tti_paint_edited(picture, room, room.x - (int)(field->across - x), &line);
 }
 
 void tti_area_draw(tti_picture *picture, const tti_item *item, int state)
@@ -371,26 +496,12 @@ void tti_area_draw(tti_picture *picture, const tti_item *item, int state)
     picture->clip = tti_rect_common(before, tti_picture_pixels(picture, area));
     row = tti_row_numbered(&field->breaks, editor, first > 0 ? first : 0);
     do {
-        int64_t start = row.part_at + row.start;
         int64_t y = area.y + first_row_y(item) + row.number * height;
         tti_rect room = {area.x + padding_of(item), (int)y, area.width - 2 * padding_of(item),
                          height};
-        tti_edited line = {NULL, row.length, 0, 0, -1, 0};
-        tti_row next = row;
-        int is_last;
         if (y >= area.y + area.height)
             break;
-        /* A cursor at the end of a broken row stands at the start of the next one. */
-        is_last = !tti_row_next(&field->breaks, editor, &next);
-        if (state & TTI_FOCUSED) {
-            line.from = inside(tti_editor_from(editor), start, row.length);
-            line.to = inside(tti_editor_to(editor), start, row.length);
-            if (editor->cursor >= start &&
-                (is_last || editor->cursor < next.part_at + next.start))
-                line.cursor = inside(editor->cursor, start, row.length);
-        }
-        line.text = tti_pieces_view(&editor->text, start, row.length);
-        tti_paint_edited(picture, room, room.x, &line);
+        draw_row(picture, item, &row, room, state);
     } while (tti_row_next(&field->breaks, editor, &row));
     picture->clip = before;
     if (frame == 0 && (state & TTI_FOCUSED)) /* outside there is no room for it */
@@ -484,6 +595,51 @@ static int go_on_reading(int index, int64_t end)
     return 1;
 }
 
+/* ---- What the program hears ---- */
+
+static int is_same(const tti_told *one, const tti_told *other)
+{
+    return one->cursor == other->cursor && one->mark == other->mark &&
+           one->changes == other->changes && one->possible == other->possible &&
+           one->others == other->others;
+}
+
+/* The program asks for all the rest: this only has to notice that something is new. */
+static tti_told what_to_tell(int index)
+{
+    const tti_field *field = tti_items[index].field;
+    const tti_editor *editor = &field->editor;
+    int is_reading = field->reading != NULL;
+
+    return (tti_told){1,
+                      editor->cursor,
+                      editor->mark,
+                      is_reading ? 0 : editor->changes, /* each part of the file is one */
+                      tti_field_possible(index),
+                      is_reading | tti_editor_is_changed(editor) << 1 |
+                          editor->with_return << 2 | (field->breaks.unknown > 0) << 3};
+}
+
+void tti_areas_tell(void)
+{
+    for (int i = 0; i < tti_item_count; i++) {
+        tti_told *told;
+        tti_told now;
+        if (tti_items[i].kind != TTI_AREA)
+            continue;
+        told = &tti_items[i].field->told;
+        now = what_to_tell(i);
+        if (told->is_known && !is_same(told, &now)) {
+            tt_event event = {0};
+            event.type = TT_EVENT_CURSOR;
+            event.window = tti_item_handle(tti_windows[tti_items[i].window].item);
+            event.item = tti_item_handle(i);
+            tti_event_add(&event);
+        }
+        *told = now;
+    }
+}
+
 /* ---- Work that takes long ---- */
 
 /* 1 if there was not enough time for all of it. */
@@ -492,11 +648,13 @@ static int count_until(int index, int64_t end)
     tti_item *item = &tti_items[index];
     tti_rect before = tti_input_bar_handle(index);
     tti_rect after;
+    int64_t widest = item->field->widest;
 
     while (item->field->breaks.unknown > 0 && tti_clock_ms() < end)
         know(item, item->field->breaks.next);
     after = tti_input_bar_handle(index);
-    if (memcmp(&before, &after, sizeof before) != 0)
+    measure_across(item);
+    if (memcmp(&before, &after, sizeof before) != 0 || item->field->widest != widest)
         tti_input_changed(index);
     return item->field->breaks.unknown > 0;
 }

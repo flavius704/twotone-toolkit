@@ -17,6 +17,7 @@ endfunction()
 twotone_test(test_start)
 twotone_test(test_font)
 twotone_test(test_editor)
+twotone_test(test_rows)
 twotone_test(test_colours)
 twotone_test(test_picture)
 

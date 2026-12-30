@@ -181,6 +181,9 @@ static int close_input_method(int window, XEvent *event)
 
 /* A text that is too long for one request goes to the other program in parts. It takes each
  * one away when it has read it, and that is the sign for the next. */
+/* The buttons of a wheel that goes to the side, for which Xlib has no names. */
+enum { WHEEL_LEFT = 6, WHEEL_RIGHT = 7 };
+
 enum { SENDS_MOST = 8, PART = 128 * 1024, AT_ONCE = 1024 * 1024 };
 static struct {
     Window to; /* None: not in use */
@@ -1370,6 +1373,12 @@ static void handle(XEvent *event)
             tti_wheel(window, event->xbutton.x, event->xbutton.y,
                       event->xbutton.button == Button4 ? -TTI_WHEEL_STEP : TTI_WHEEL_STEP,
                       (uint32_t)event->xbutton.time);
+        else if (event->type == ButtonPress &&
+                 (event->xbutton.button == WHEEL_LEFT || event->xbutton.button == WHEEL_RIGHT))
+            tti_wheel_across(window, event->xbutton.x, event->xbutton.y,
+                             event->xbutton.button == WHEEL_LEFT ? -TTI_WHEEL_STEP
+                                                                 : TTI_WHEEL_STEP,
+                             (uint32_t)event->xbutton.time);
         break;
     case MotionNotify:
         tti_pointer(window, TTI_MOVE, event->xmotion.x, event->xmotion.y,

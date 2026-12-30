@@ -2,37 +2,38 @@
 #include "look.h"
 #include "paint.h"
 
-static const tti_font *const font = &tti_font_normal;
+/* Of fields. A text area can have another one. */
+static const tti_font *const field_font = &tti_font_normal;
 
 /* ---- One line ---- */
 
-static int advance_of(int32_t code, int secret)
+static int advance_of(const tti_font *font, int32_t code, int secret)
 {
     if (secret)
         return TTI_SECRET_STEP;
-    return code == '\t' ? TTI_TAB_LETTERS * font->width : tti_letter_width(font, code);
+    return code == '\t' ? TTI_TAB_LETTERS * tti_letter_width(font, ' ') : tti_letter_width(font, code);
 }
 
 /* Without the limit that labels have: the cursor stands after a text of any length. An int is
  * enough for a row of an area, which is never longer than TTI_VIEW_MOST. */
-int tti_edited_width(const char *text, int length, int secret)
+int tti_edited_width(const tti_font *font, const char *text, int length, int secret)
 {
     const char *end = text + length;
     int width = 0;
 
     while (text < end)
-        width += advance_of(tti_next_within(&text, end), secret);
+        width += advance_of(font, tti_next_within(&text, end), secret);
     return width;
 }
 
-int tti_edited_place(const char *text, int length, int secret, int x)
+int tti_edited_place(const tti_font *font, const char *text, int length, int secret, int x)
 {
     const char *at = text;
     int width = 0;
 
     while (at < text + length) {
         const char *next = at;
-        int advance = advance_of(tti_next_within(&next, text + length), secret);
+        int advance = advance_of(font, tti_next_within(&next, text + length), secret);
         if (x < width + (advance + 1) / 2)
             break;
         width += advance;
@@ -43,7 +44,8 @@ int tti_edited_place(const char *text, int length, int secret, int x)
 
 /* Most texts have many more plain letters than others, and a large one is measured in
  * front of the user. So they have a short way here. */
-int tti_edited_row(const char *text, int length, int start, int room, int *next)
+int tti_edited_row(const tti_font *font, const char *text, int length, int start, int room,
+                   int *next)
 {
     int plain = tti_letter_width(font, 'x');
     int after_space = -1;
@@ -62,7 +64,7 @@ int tti_edited_row(const char *text, int length, int start, int room, int *next)
             return at - start;
         } else {
             code = tti_next_within(&here, text + length);
-            width += advance_of(code, 0);
+            width += advance_of(font, code, 0);
             at = (int)(here - text);
             if (code == ' ') {
                 after_space = at;
@@ -90,6 +92,7 @@ static void secret_dot(tti_picture *picture, int x, int y, int colour)
 /* Letters without tabs are drawn together. */
 static void letters(tti_picture *picture, tti_rect rect, int x, const tti_edited *line, int colour)
 {
+    const tti_font *font = line->font;
     const char *at = line->text;
     const char *end = line->text + line->length;
     int y = rect.y + (rect.height - font->height) / 2;
@@ -103,10 +106,10 @@ static void letters(tti_picture *picture, tti_rect rect, int x, const tti_edited
             width = TTI_SECRET_STEP;
         } else if (*at == '\t') {
             next++;
-            width = advance_of('\t', 0);
+            width = advance_of(font, '\t', 0);
         } else {
             while (next < end && *next != '\t' && x + width < rect.x + rect.width)
-                width += advance_of(tti_next_within(&next, end), 0);
+                width += advance_of(font, tti_next_within(&next, end), 0);
             if (x + width > rect.x)
                 tti_text_part(picture, font, x, y, at, (int)(next - at), colour);
         }
@@ -118,16 +121,17 @@ static void letters(tti_picture *picture, tti_rect rect, int x, const tti_edited
 void tti_paint_edited(tti_picture *picture, tti_rect rect, int x, const tti_edited *line)
 {
     tti_rect before = picture->clip;
-    tti_rect mark = {0, 0, 0, TTI_SELECTION_HEIGHT};
+    int marked = line->font->height + TTI_SELECTION_HEIGHT - field_font->height;
+    tti_rect mark = {0, 0, 0, marked < rect.height ? marked : rect.height};
 
     rect = tti_rect_sane(rect);
-    mark.y = rect.y + (rect.height - TTI_SELECTION_HEIGHT) / 2;
+    mark.y = rect.y + (rect.height - mark.height) / 2;
     picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
     letters(picture, rect, x, line, TTI_INK);
     if (line->from < line->to) {
         tti_rect clip = picture->clip;
-        mark.x = x + tti_edited_width(line->text, line->from, line->secret);
-        mark.width = tti_edited_width(line->text + line->from, line->to - line->from,
+        mark.x = x + tti_edited_width(line->font, line->text, line->from, line->secret);
+        mark.width = tti_edited_width(line->font, line->text + line->from, line->to - line->from,
                                       line->secret);
         picture->clip = tti_rect_common(clip, tti_picture_pixels(picture, mark));
         tti_fill(picture, mark, TTI_INK);
@@ -135,7 +139,7 @@ void tti_paint_edited(tti_picture *picture, tti_rect rect, int x, const tti_edit
         picture->clip = clip;
     }
     if (line->cursor >= 0) {
-        mark.x = x + tti_edited_width(line->text, line->cursor, line->secret);
+        mark.x = x + tti_edited_width(line->font, line->text, line->cursor, line->secret);
         mark.width = TTI_CARET;
         tti_fill(picture, mark, TTI_INK);
     }
@@ -220,12 +224,12 @@ void tti_paint_field(tti_picture *picture, tti_rect rect, int cut, int state)
                    &tti_font_large, "!");
     }
     if (cut & TTI_CUT_LEFT)
-        black_sign(picture, (tti_rect){inside.x, inside.y, TTI_CUT_WIDTH, inside.height}, font,
-                   "<");
+        black_sign(picture, (tti_rect){inside.x, inside.y, TTI_CUT_WIDTH, inside.height},
+                   field_font, "<");
     if (cut & TTI_CUT_RIGHT)
         black_sign(picture,
                    (tti_rect){right - TTI_CUT_WIDTH, inside.y, TTI_CUT_WIDTH, inside.height},
-                   font, ">");
+                   field_font, ">");
     picture->clip = before;
 }
 

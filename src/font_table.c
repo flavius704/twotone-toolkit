@@ -8276,6 +8276,6 @@ static const unsigned char large_bits[LETTERS * 64] = {
     0xFE, 0x3F, 0xFE, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 
-const tti_font tti_font_normal = {8, 16, LETTERS, codes, normal_bits, NULL};
-const tti_font tti_font_bold = {8, 16, LETTERS, codes, bold_bits, NULL};
-const tti_font tti_font_large = {16, 32, LETTERS, codes, large_bits, NULL};
+const tti_font tti_font_normal = {8, 16, LETTERS, codes, normal_bits, 1, NULL};
+const tti_font tti_font_bold = {8, 16, LETTERS, codes, bold_bits, 1, NULL};
+const tti_font tti_font_large = {16, 32, LETTERS, codes, large_bits, 1, NULL};

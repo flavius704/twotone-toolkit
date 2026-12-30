@@ -40,7 +40,7 @@ void tti_pieces_forget(tti_pieces *text);
 /* At the end: a copy of these bytes, or bytes that are in a block already. */
 int tti_pieces_append(tti_pieces *text, const char *bytes, int64_t length);
 int tti_pieces_add(tti_pieces *text, tti_block *block, const char *bytes, int64_t length);
-/* part, which is empty before, shares this part of the text. */
+/* part gets this part of the text at its end, and shares it. */
 int tti_pieces_part(const tti_pieces *text, int64_t from, int64_t to, tti_pieces *part);
 /* So many more pieces have room. Then replacing cannot fail. */
 int tti_pieces_reserve(tti_pieces *text, int64_t more);

@@ -118,7 +118,8 @@ static int is_repeated(const tt_event *event)
 {
     const tt_event *last;
 
-    if (queue_length == 0 || (event->type != TT_EVENT_CHANGE && event->type != TT_EVENT_SIZE))
+    if (queue_length == 0 || (event->type != TT_EVENT_CHANGE && event->type != TT_EVENT_SIZE &&
+                              event->type != TT_EVENT_CURSOR))
         return 0;
     last = &queue[queue_length - 1];
     return last->type == event->type && last->item == event->item;
@@ -306,6 +307,7 @@ int tt_wait(tt_event *event, int timeout_ms)
             result = tti_server->receive();
         if (result < 0)
             return result;
+        tti_areas_tell();
         /* Before sleeping, nothing may be left to do. */
         if (queue_length > 0 || queue_failed || tti_windows_waiting())
             continue;

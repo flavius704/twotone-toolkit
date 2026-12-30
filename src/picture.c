@@ -302,15 +302,19 @@ void tti_dotted_frame(tti_picture *picture, tti_rect rect, int round)
 static void draw_letter(tti_picture *picture, const tti_font *font, int x, int y,
                         const unsigned char *letter, int colour)
 {
-    for (int row = 0; row < font->height; row++) {
-        const unsigned char *bits = letter + row * (font->width / 8);
+    int times = font->times;
+    int width = font->width / times;
+
+    for (int row = 0; row < font->height / times; row++) {
+        const unsigned char *bits = letter + row * (width / 8);
         int column = 0;
-        while (column < font->width) {
+        while (column < width) {
             int start = column;
-            while (column < font->width && (bits[column / 8] >> (column % 8) & 1))
+            while (column < width && (bits[column / 8] >> (column % 8) & 1))
                 column++;
             if (column > start)
-                tti_fill(picture, (tti_rect){sum(x, start), sum(y, row), column - start, 1},
+                tti_fill(picture, (tti_rect){sum(x, start * times), sum(y, row * times),
+                                             (column - start) * times, times},
                          colour);
             else
                 column++;

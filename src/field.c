@@ -32,6 +32,8 @@ tti_field *tti_field_new(int kind)
                                                 : INT64_MAX;
     field->read_only = kind == TTI_LOG;
     field->wish_x = -1;
+    field->breaks.font = &tti_font_normal;
+    field->breaks.is_log = kind == TTI_LOG;
     if (!field->editor.one_line && tti_breaks_set(&field->breaks, &field->editor) != 0) {
         free(field);
         return NULL;
@@ -86,7 +88,7 @@ static int hides(const tti_field *field) { return field->editor.secret && !field
 
 static int width_until(const tti_field *field, int64_t at)
 {
-    return tti_edited_width(tti_editor_text(&field->editor), (int)at, hides(field));
+    return tti_edited_width(&tti_font_normal, tti_editor_text(&field->editor), (int)at, hides(field));
 }
 
 /* What stands at the end of its frame. */
@@ -164,7 +166,7 @@ static int64_t place_at(int index, int x, int y)
 
     if (has_lines(item))
         return tti_area_place_at(index, x, y);
-    return tti_edited_place(tti_editor_text(&field->editor), (int)field->editor.text.length,
+    return tti_edited_place(&tti_font_normal, tti_editor_text(&field->editor), (int)field->editor.text.length,
                             hides(field), x - start_of(item, &cut));
 }
 
@@ -178,7 +180,7 @@ static void draw_line(tti_picture *picture, const tti_item *item, int state)
     tti_rect room;
     int cut;
     int start = start_of(item, &cut);
-    tti_edited line = {tti_editor_text(editor), (int)editor->text.length, 0, 0, -1, hides(field)};
+    tti_edited line = {&tti_font_normal, tti_editor_text(editor), (int)editor->text.length, 0, 0, -1, hides(field)};
 
     tti_paint_field(picture, frame, cut, state);
     room = tti_field_room(frame, cut, state);
@@ -219,8 +221,7 @@ void tti_field_draw(tti_picture *picture, int index, int state)
 
 /* ---- Changes ---- */
 
-/* After every change of the text. */
-static void text_changed(int index)
+void tti_field_changed(int index)
 {
     if (has_lines(&tti_items[index]))
         tti_area_changed(index);
@@ -229,15 +230,14 @@ static void text_changed(int index)
 
 static void user_changed(int index)
 {
-    text_changed(index);
+    tti_field_changed(index);
     if (tti_items[index].kind == TTI_NUMBER)
         tti_items[index].field->is_changed = 1; /* it counts when it is complete */
     else
         tti_input_tell_change(index);
 }
 
-/* May the user change it now? Not before all of a file is there. */
-static int is_fixed(int index)
+int tti_field_is_fixed(int index)
 {
     return tti_items[index].field->read_only || tti_items[index].field->reading != NULL;
 }
@@ -269,6 +269,8 @@ static int set_text(int index, const char *text)
             tti_editor_set(&field->editor, "", 0);
             tti_area_set(index);
         }
+        if (tti_items[index].kind == TTI_AREA)
+            tti_input_scroll_to(index, 0);
     }
     show_cursor(index);
     return error;
@@ -436,7 +438,7 @@ void tti_field_paste(int index, tti_pieces *text)
     tti_field *field = tti_items[index].field;
     int is_changed;
 
-    if (is_fixed(index) || tti_items[index].disabled)
+    if (tti_field_is_fixed(index) || tti_items[index].disabled)
         return;
     if (has_lines(&tti_items[index]))
         is_changed = text->length > 0 && tti_editor_adapt(&field->editor, text) == 0 &&
@@ -679,7 +681,7 @@ void tti_field_release(int index) { offer_selected(index); }
 
 void tti_field_middle(int index, int x, int y)
 {
-    if (is_fixed(index))
+    if (tti_field_is_fixed(index))
         return;
     move(index, place_at(index, x, y), 0);
     tti_clipboard_ask(TTI_SELECTED, index);
@@ -748,8 +750,7 @@ static int moving_key(int index, int key, int modifiers)
     return 1;
 }
 
-/* For the rows of a change that adds so many bytes. */
-static int has_room_for(int index, int64_t added)
+int tti_field_has_room(int index, int64_t added)
 {
     return !has_lines(&tti_items[index]) || tti_area_reserve(index, added) == 0;
 }
@@ -760,7 +761,7 @@ static void take_back(int index, int again)
     const tti_changes *list = again ? &editor->undone : &editor->done;
 
     if (list->count == 0 ||
-        !has_room_for(index, list->changes[list->count - 1].removed.length))
+        !tti_field_has_room(index, list->changes[list->count - 1].removed.length))
         return;
     if (again)
         tti_editor_redo(editor);
@@ -774,8 +775,58 @@ static void removing_key(int index, int key, int with_ctrl)
     int before = editor->changes;
     int direction = key == TT_KEY_BACKSPACE ? TT_KEY_LEFT : TT_KEY_RIGHT;
 
-    if (has_room_for(index, 0))
+    if (tti_field_has_room(index, 0))
         tti_editor_remove(editor, target_of(index, direction, with_ctrl));
+    if (editor->changes != before)
+        user_changed(index);
+}
+
+int tti_field_possible(int index)
+{
+    const tti_field *field = tti_items[index].field;
+    const tti_editor *editor = &field->editor;
+    int is_selected = editor->cursor != editor->mark;
+    int possible = editor->text.length > 0 ? TT_EDIT_SELECT_ALL : 0;
+
+    if (is_selected && !editor->secret)
+        possible |= TT_EDIT_COPY;
+    if (tti_field_is_fixed(index) || tti_items[index].disabled)
+        return possible;
+    if (is_selected)
+        possible |= TT_EDIT_DELETE | (editor->secret ? 0 : TT_EDIT_CUT);
+    return possible | TT_EDIT_PASTE | (editor->done.count > 0 ? TT_EDIT_UNDO : 0) |
+           (editor->undone.count > 0 ? TT_EDIT_REDO : 0);
+}
+
+void tti_field_edit(int index, int command)
+{
+    tti_editor *editor = &tti_items[index].field->editor;
+    int before = editor->changes;
+    int64_t from = tti_editor_from(editor);
+
+    if (!(tti_field_possible(index) & command))
+        return;
+    if (command == TT_EDIT_CUT || command == TT_EDIT_COPY)
+        tti_clipboard_offer(TTI_CLIPBOARD, &editor->text, from, tti_editor_to(editor));
+    switch (command) {
+    case TT_EDIT_UNDO:
+    case TT_EDIT_REDO: take_back(index, command == TT_EDIT_REDO); break;
+    case TT_EDIT_CUT:
+    case TT_EDIT_DELETE:
+        if (tti_field_has_room(index, 0))
+            tti_editor_remove(editor, from);
+        break;
+    case TT_EDIT_PASTE: /* comes to tti_field_paste(), at once or later */
+        tti_clipboard_ask(TTI_CLIPBOARD, index);
+        return;
+    case TT_EDIT_SELECT_ALL:
+        tti_editor_move(editor, 0, 0);
+        tti_editor_move(editor, editor->text.length, 1);
+        offer_selected(index);
+        tti_input_changed(index);
+        break;
+    default: break;
+    }
     if (editor->changes != before)
         user_changed(index);
 }
@@ -783,46 +834,27 @@ static void removing_key(int index, int key, int with_ctrl)
 /* Ctrl with a letter. 1 if it was one of ours. */
 static int command_key(int index, int key, int with_shift)
 {
-    tti_field *field = tti_items[index].field;
-    tti_editor *editor = &field->editor;
-    int64_t from = tti_editor_from(editor);
-    int64_t to = tti_editor_to(editor);
-    int before = editor->changes;
+    const tti_field *field = tti_items[index].field;
+    int command;
 
     switch (key) {
-    case 'a':
-        tti_editor_move(editor, 0, 0);
-        tti_editor_move(editor, editor->text.length, 1);
-        offer_selected(index);
-        tti_input_changed(index);
-        return 1;
-    case 'c':
-    case 'x':
-        if (from == to || editor->secret)
-            return 1;
-        tti_clipboard_offer(TTI_CLIPBOARD, &editor->text, from, to);
-        if (key == 'x' && !is_fixed(index) && has_room_for(index, 0))
-            tti_editor_remove(editor, from);
-        break;
-    case 'v':
-        if (!is_fixed(index))
-            tti_clipboard_ask(TTI_CLIPBOARD, index);
-        return 1;
+    case 'a': command = TT_EDIT_SELECT_ALL; break;
+    case 'c': command = TT_EDIT_COPY; break;
+    case 'x': command = TT_EDIT_CUT; break;
+    case 'v': command = TT_EDIT_PASTE; break;
+    case 'y': command = TT_EDIT_REDO; break;
+    case 'z': command = with_shift ? TT_EDIT_REDO : TT_EDIT_UNDO; break;
     case 'e': /* the eye */
-        if (!editor->secret)
+        if (!field->editor.secret)
             return 0;
         reveal(index, !field->revealed);
         return 1;
-    case 'y':
-    case 'z':
-        if (is_fixed(index))
-            return 1;
-        take_back(index, key == 'y' || with_shift);
-        break;
     default: return 0;
     }
-    if (editor->changes != before)
-        user_changed(index);
+    /* What cannot be changed can still be copied. */
+    if (command == TT_EDIT_CUT && tti_field_is_fixed(index))
+        command = TT_EDIT_COPY;
+    tti_field_edit(index, command);
     return 1;
 }
 
@@ -837,7 +869,7 @@ static void type(int index, const char *text)
 
     if (copy == NULL)
         return;
-    if (has_room_for(index, length))
+    if (tti_field_has_room(index, length))
         tti_editor_type(editor, copy, strcmp(text, "\r\n") == 0
                                           ? length
                                           : tti_editor_clean(editor, copy, length));
@@ -887,7 +919,7 @@ int tti_field_key(int index, int key, int modifiers, const char *text)
         return command_key(index, key, (modifiers & TT_SHIFT) != 0);
     }
     if ((key == TT_KEY_BACKSPACE || key == TT_KEY_DELETE) && item->kind != TTI_LOG) {
-        if (!is_fixed(index))
+        if (!tti_field_is_fixed(index))
             removing_key(index, key, with_ctrl);
         return 1;
     }
@@ -896,7 +928,7 @@ int tti_field_key(int index, int key, int modifiers, const char *text)
     else if (with_ctrl || (unsigned char)text[0] < ' ' || text[0] == 0x7F)
         return 0;
     /* The keys of buttons still work there. In a log it may be one that stops something. */
-    if (is_fixed(index))
+    if (tti_field_is_fixed(index))
         return item->kind != TTI_LOG && key != ' ' && key != TT_KEY_ENTER;
     type(index, text);
     return 1;

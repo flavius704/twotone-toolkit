@@ -4,6 +4,17 @@
 #include <limits.h>
 #include <string.h>
 
+const tti_font *tti_font_doubled(void)
+{
+    static tti_font doubled;
+
+    doubled = tti_font_normal;
+    doubled.width *= 2;
+    doubled.height *= 2;
+    doubled.times = 2;
+    return &doubled;
+}
+
 const unsigned char *tti_font_letter(const tti_font *font, int32_t code)
 {
     int first = 0;
@@ -16,7 +27,8 @@ const unsigned char *tti_font_letter(const tti_font *font, int32_t code)
     while (first <= last) {
         int middle = first + (last - first) / 2;
         if (font->codes[middle] == code)
-            return font->bits + (size_t)middle * (size_t)(font->height * (font->width / 8));
+            return font->bits + (size_t)middle * (size_t)(font->height / font->times *
+                                                          (font->width / font->times / 8));
         if (font->codes[middle] < code)
             first = middle + 1;
         else

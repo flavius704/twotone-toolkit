@@ -42,6 +42,7 @@ typedef struct {
     int64_t offset;
     int seen;
     int64_t all;
+    int sideways; /* the bar lies: up and above are at the left */
 } tti_scrolled;
 enum { TTI_NOWHERE, TTI_ARROW_UP, TTI_ARROW_DOWN, TTI_ABOVE, TTI_BELOW, TTI_HANDLE };
 /* pressed is one of the arrows, or TTI_NOWHERE. */
@@ -77,6 +78,7 @@ tti_rect tti_progress_done(tti_rect rect, tti_measure measure, int step);
 
 /* One line of a text that can be edited. Places are bytes from its beginning. */
 typedef struct {
+    const tti_font *font;
     const char *text;
     int length;
     int from, to;  /* the selection */
@@ -85,14 +87,15 @@ typedef struct {
 } tti_edited;
 /* The text begins at x; only what is in rect is drawn. */
 void tti_paint_edited(tti_picture *picture, tti_rect rect, int x, const tti_edited *line);
-int tti_edited_width(const char *text, int length, int secret);
+int tti_edited_width(const tti_font *font, const char *text, int length, int secret);
 /* The place between two letters that is nearest to x. */
-int tti_edited_place(const char *text, int length, int secret, int x);
+int tti_edited_place(const tti_font *font, const char *text, int length, int secret, int x);
 /* One row of an area, which begins at start: how many bytes it has without its line break,
  * and where the next one begins, or -1 if these bytes end first. A space may stick out:
  * nobody sees it. A word that is too long for a row is broken. Before a window has a size,
  * there is no room, and only line breaks count. */
-int tti_edited_row(const char *text, int length, int start, int room, int *next);
+int tti_edited_row(const tti_font *font, const char *text, int length, int start, int room,
+                   int *next);
 
 /* What the title of a panel takes, with the edges beside it. */
 int tti_title_width(const char *title);

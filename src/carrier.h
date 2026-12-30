@@ -122,6 +122,7 @@ void tti_pointer(int window, int what, int x, int y, uint32_t time);
 void tti_modifiers(int modifiers);
 /* The wheel, or two fingers. down is a distance in logical units. */
 void tti_wheel(int window, int x, int y, int down, uint32_t time);
+void tti_wheel_across(int window, int x, int y, int right, uint32_t time);
 
 /* The left Alt key alone, which opens the menus. Not for programs. */
 enum { TTI_KEY_ALT = 0x110201 };

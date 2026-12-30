@@ -752,7 +752,7 @@ static void check_removing(void)
     /* The user goes on dragging the scroll bar while the program removes one. */
     bar = tti_layout_scroll_bar(it(list));
     handle = tti_scroll_handle(bar, (tti_scrolled){it(list)->offset, it(list)->seen,
-                                                   it(list)->content});
+                                                   it(list)->content, 0});
     tti_pointer(place_of(window), TTI_PRESS, handle.x + 3, handle.y + 3, 0);
     tti_pointer(place_of(window), TTI_MOVE, handle.x + 3, handle.y + 13, 0);
     offset = it(list)->offset;

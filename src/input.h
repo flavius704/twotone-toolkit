@@ -27,7 +27,7 @@ tti_rect tti_input_bar_handle(int item); /* the part of the bar that the user dr
 /* The scroll bar of an item, if it has one, and the pointer on it. */
 void tti_input_draw_bar(tti_picture *picture, int item);
 void tti_input_press_bar(int item, int x, int y);
-void tti_input_drag_bar(int item, int y);
+void tti_input_drag_bar(int item, int x, int y);
 
 /* The user pressed a button or chose from a menu. */
 void tti_input_press(int item, int x, int y, int modifiers);

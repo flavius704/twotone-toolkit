@@ -16,8 +16,12 @@ typedef struct {
     /* height rows per letter, top first; the leftmost pixel is the lowest bit
      * of the first byte. */
     const unsigned char *bits;
+    int times; /* the letters are drawn so many times larger than their bits are */
     struct tti_outlines *outlines; /* of a system font, or NULL */
 } tti_font;
+
+/* The normal font in twice its size. */
+const tti_font *tti_font_doubled(void);
 
 /* A letter of a system font, drawn for one scale. */
 typedef struct {

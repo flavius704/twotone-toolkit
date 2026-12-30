@@ -273,7 +273,7 @@ static void check_dropdown_pointer(int window, int list)
     /* The handle goes to the upper end, and nothing is chosen by that. */
     bar = tti_layout_scroll_bar(item_of(list));
     row = tti_scroll_handle(
-        bar, (tti_scrolled){item_of(list)->offset, item_of(list)->seen, item_of(list)->content});
+        bar, (tti_scrolled){item_of(list)->offset, item_of(list)->seen, item_of(list)->content, 0});
     pointer(popup, TTI_PRESS, middle_x(row), middle_y(row));
     pointer(popup, TTI_MOVE, middle_x(row) - 100, -500);
     pointer(popup, TTI_RELEASE, middle_x(row) - 100, 20);

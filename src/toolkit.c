@@ -770,17 +770,27 @@ static int find_font(const char *name, int size, const tti_font **font)
 
 int tt_set_font(int handle, const char *name, int size)
 {
-    int item = tti_find_kind(handle, TTI_BUTTON);
+    int item = tti_find(handle);
+    int is_area = item >= 0 && tti_items[item].kind == TTI_AREA;
     const tti_font *font;
     int error;
 
     if (item < 0)
         return item;
+    if (!is_area && tti_items[item].kind != TTI_BUTTON)
+        return TT_ERROR_HANDLE;
     if (!tti_text_acceptable(name, TTI_TITLE_MOST) || size < 1)
         return TT_ERROR_VALUE;
     error = find_font(name, size, &font);
     if (error != 0)
         return error;
+    if (is_area) {
+        const tti_field *field = tti_items[item].field;
+        if (name[0] == '\0') /* a text in bold letters is tiring to read */
+            font = size == tti_font_large.height ? tti_font_doubled() : &tti_font_normal;
+        tti_area_look(item, font, field->row_height, field->breaks.is_unbroken);
+        return 0;
+    }
     tti_items[item].font = font;
     tti_window_arrange(tti_items[item].window);
     return 0;

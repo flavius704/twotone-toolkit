@@ -410,7 +410,7 @@ static int put(tti_editor *editor, int64_t at, int64_t length, const tti_pieces 
 
 /* Notes what will be lost. If there is no memory for it, the change cannot be undone,
  * and neither can those before it. */
-static void note(tti_changes *list, const tti_editor *editor, int64_t at, int64_t length,
+static void note(tti_changes *list, tti_editor *editor, int64_t at, int64_t length,
                  int64_t added)
 {
     tti_change change = {at, added, {0}};
@@ -420,9 +420,12 @@ static void note(tti_changes *list, const tti_editor *editor, int64_t at, int64_
     if (list->changes == NULL ||
         tti_pieces_part(&editor->text, at, at + length, &change.removed) != 0) {
         forget_changes(list);
+        editor->saved = -1;
         return;
     }
     if (list->count == TTI_CHANGES_MOST) {
+        if (list == &editor->done && editor->saved >= 0)
+            editor->saved--;
         tti_pieces_free(&list->changes[0].removed);
         list->count--;
         memmove(list->changes, list->changes + 1, (size_t)list->count * sizeof change);
@@ -446,6 +449,8 @@ static int change(tti_editor *editor, int64_t from, int64_t to, const tti_pieces
             return error;
     } else {
         tti_changes *done = &editor->done;
+        if (editor->saved > done->count) /* it was among what is undone and gone now */
+            editor->saved = -1;
         if (editor->is_typing && from == to && done->count > 0 &&
             done->changes[done->count - 1].at + done->changes[done->count - 1].added == from)
             done->changes[done->count - 1].added += fresh->length;
@@ -480,7 +485,7 @@ int tti_editor_set(tti_editor *editor, const char *bytes, int64_t length)
     if (error != 0)
         return error;
     editor->cursor = editor->mark = editor->text.length;
-    editor->is_typing = editor->knows_break = editor->with_return = 0;
+    editor->is_typing = editor->knows_break = editor->with_return = editor->saved = 0;
     look_at_breaks(editor, 0, editor->text.length);
     forget_changes(&editor->done);
     forget_changes(&editor->undone);
@@ -549,6 +554,98 @@ int tti_editor_insert(tti_editor *editor, const tti_pieces *fresh)
     return change(editor, tti_editor_from(editor), tti_editor_to(editor), fresh);
 }
 
+/* Where a place is after these parts were replaced. One within a part goes to its end. What is
+ * put in just there comes before it, except at the end of the selection. */
+static int64_t place_after(const tti_editor *editor, int64_t place, const tt_range *ranges,
+                           int count, int64_t length)
+{
+    int64_t moved = 0;
+
+    for (int i = 0; i < count && ranges[i].from <= place; i++) {
+        int64_t end = ranges[i].to > place ? place : ranges[i].to;
+        if (ranges[i].from == place &&
+            (ranges[i].to > place || place != tti_editor_from(editor)))
+            break;
+        moved += length - (end - ranges[i].from);
+    }
+    return place + moved;
+}
+
+/* Adds a part of one text to another. What is short is copied: a piece of its own would need
+ * more memory. */
+static int add_part(tti_pieces *all, const tti_pieces *text, int64_t from, int64_t to)
+{
+    enum { SHORT = 64 };
+    int error = 0;
+
+    while (from < to && error == 0) {
+        int64_t length;
+        const char *bytes = tti_pieces_at(text, from, &length);
+        length = length < to - from ? length : to - from;
+        error = length < SHORT ? tti_pieces_append(all, bytes, length)
+                               : tti_pieces_part(text, from, from + length, all);
+        from += length;
+    }
+    return error;
+}
+
+int tti_editor_replace(tti_editor *editor, const tt_range *ranges, int count,
+                       const tti_pieces *fresh)
+{
+    tti_pieces all = {0};
+    int64_t at = ranges[0].from;
+    int64_t cursor = place_after(editor, editor->cursor, ranges, count, fresh->length);
+    int64_t mark = place_after(editor, editor->mark, ranges, count, fresh->length);
+    int error = 0;
+
+    for (int i = 0; i < count && error == 0; i++) {
+        error = add_part(&all, &editor->text, at, ranges[i].from);
+        if (error == 0)
+            error = add_part(&all, fresh, 0, fresh->length);
+        at = ranges[i].to;
+    }
+    if (error == 0)
+        error = change(editor, ranges[0].from, at, &all);
+    if (error == 0) {
+        tti_editor_move(editor, mark, 0);
+        tti_editor_move(editor, cursor, 1);
+    }
+    tti_pieces_free(&all);
+    return error;
+}
+
+int tti_editor_set_breaks(tti_editor *editor, int with_return)
+{
+    int before = editor->with_return;
+    int64_t places[] = {editor->mark, editor->cursor, editor->text.length};
+    tti_pieces text = {0};
+    int error = 0;
+
+    editor->with_return = with_return;
+    if (!has_other_break(editor, &editor->text)) {
+        editor->knows_break = 1;
+        return 0;
+    }
+    /* A place is as far from the start as the text before it is long then. */
+    for (int i = 0; i < 3 && error == 0; i++) {
+        tti_pieces_free(&text);
+        error = tti_pieces_part(&editor->text, 0, places[i], &text);
+        if (error == 0)
+            error = tti_editor_adapt(editor, &text);
+        places[i] = text.length;
+    }
+    if (error == 0)
+        error = change(editor, 0, editor->text.length, &text);
+    tti_pieces_free(&text);
+    if (error != 0) {
+        editor->with_return = before;
+        return error;
+    }
+    tti_editor_move(editor, places[0], 0);
+    tti_editor_move(editor, places[1], 1);
+    return 0;
+}
+
 int tti_editor_remove(tti_editor *editor, int64_t to)
 {
     int64_t from = editor->cursor;
@@ -564,6 +661,7 @@ int tti_editor_remove(tti_editor *editor, int64_t to)
 static int take_back(tti_editor *editor, tti_changes *from, tti_changes *to)
 {
     tti_change last;
+    int has_breaks;
     int error;
 
     if (from->count == 0)
@@ -574,7 +672,14 @@ static int take_back(tti_editor *editor, tti_changes *from, tti_changes *to)
         return error;
     from->count--;
     note(to, editor, last.at, last.added, last.removed.length);
+    /* It may have been the change of all breaks. */
+    has_breaks = tti_pieces_find(&editor->text, last.at, last.at + last.added, '\n') >= 0 ||
+                 tti_pieces_find(&last.removed, 0, last.removed.length, '\n') >= 0;
     put(editor, last.at, last.added, &last.removed);
+    if (has_breaks) {
+        editor->knows_break = 0;
+        look_at_breaks(editor, 0, editor->text.length);
+    }
     editor->cursor = editor->mark = tti_editor_whole(editor, last.at + last.removed.length);
     editor->is_typing = 0;
     tti_pieces_free(&last.removed);
@@ -589,6 +694,17 @@ int tti_editor_undo(tti_editor *editor)
 int tti_editor_redo(tti_editor *editor)
 {
     return take_back(editor, &editor->undone, &editor->done);
+}
+
+void tti_editor_set_saved(tti_editor *editor)
+{
+    editor->saved = editor->done.count;
+    editor->is_typing = 0; /* the next letter is a change of its own */
+}
+
+int tti_editor_is_changed(const tti_editor *editor)
+{
+    return editor->saved != editor->done.count;
 }
 
 /* ---- Cursor and selection ---- */

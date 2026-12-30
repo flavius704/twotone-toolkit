@@ -49,8 +49,12 @@ enum {
                               * now. tt_picture_size() says which */
     TT_EVENT_ANSWER = 10,    /* item: the question that is answered, value: the answer,
                               * window: the one that the question belongs to */
-    TT_EVENT_LOADED = 11     /* item: a text area that tt_read_text() has filled, value: 0,
+    TT_EVENT_LOADED = 11,    /* item: a text area that tt_read_text() has filled, value: 0,
                               * or an error; then the area is empty */
+    TT_EVENT_CURSOR = 12     /* item: a text area. Something that tt_text_state() tells has
+                              * changed: the cursor, the selection, what is possible now,
+                              * whether it is saved. Once for everything that happened, also
+                              * for what the program did itself */
 };
 
 /* Keys are Unicode characters. Keys that are not characters have numbers above
@@ -361,6 +365,73 @@ TT_PUBLIC int tt_area(int parent, const char *text);
  * is not all of the file. tt_set_text() and another tt_read_text() stop the reading, and
  * then no event comes for it. */
 TT_PUBLIC int tt_read_text(int area, int fd);
+
+/* Places in a text area are counted in bytes from the start, and lines and columns from 1.
+ * A line ends with a line break, not where the area breaks it on the screen. */
+
+/* What a user can do with a text. */
+enum {
+    TT_EDIT_UNDO = 1,
+    TT_EDIT_REDO = 2,
+    TT_EDIT_CUT = 4,
+    TT_EDIT_COPY = 8,
+    TT_EDIT_PASTE = 16,
+    TT_EDIT_DELETE = 32, /* the selection */
+    TT_EDIT_SELECT_ALL = 64
+};
+/* How a line ends. */
+enum { TT_LINES_LF = 1, TT_LINES_CRLF = 2 };
+
+typedef struct {
+    int64_t length;       /* bytes */
+    int64_t cursor;
+    int64_t from, to;     /* the selection. Both are the cursor if nothing is selected */
+    int64_t line, column; /* of the cursor. A column is a letter, a tab, too */
+    int64_t lines;
+    int64_t invalid;      /* bytes that are not UTF-8; they are shown as boxes */
+    int32_t possible;     /* TT_EDIT_UNDO and so on, added together */
+    int32_t changed;      /* 1 if the text is not what tt_set_saved() knows */
+    int32_t line_ending;  /* what Enter writes: TT_LINES_LF or TT_LINES_CRLF */
+    int32_t mixed;        /* 1 if some lines end in the other way */
+    int32_t loading;      /* 1 until TT_EVENT_LOADED */
+    int32_t reserved[7];  /* 0 */
+} tt_text_info;
+/* While a large text is still being looked through in the background, column and invalid can
+ * be -1: not known yet. TT_EVENT_CURSOR comes when they are. */
+TT_PUBLIC int tt_text_state(int area, tt_text_info *info);
+/* Copies so many bytes from this place on, and returns how many there were, or an error. For
+ * saving and searching in large texts, one part after the other. No 0 is added, and the end
+ * can be in the middle of a letter. */
+TT_PUBLIC int tt_text_part(int area, int64_t from, void *buffer, int size);
+/* Selects what is between the two places, and puts the cursor at the second one; from can be
+ * the larger one. With the same place twice, it only moves the cursor. The area scrolls
+ * until the cursor can be seen. */
+TT_PUBLIC int tt_select(int area, int64_t from, int64_t to);
+/* Puts the cursor at the start of this line. After the last one, it goes to that. */
+TT_PUBLIC int tt_go_to_line(int area, int64_t line);
+/* Puts text in place of each of these parts. The user can undo all of it in one step. The
+ * parts have to be in their order, and must not overlap: otherwise it is TT_ERROR_VALUE, and
+ * nothing has changed. An empty part only puts the text in. The cursor and the selection
+ * stay at their letters. */
+typedef struct {
+    int64_t from, to;
+} tt_range;
+TT_PUBLIC int tt_replace(int area, const tt_range *ranges, int count, const char *text);
+/* Does the same as the user's keys, for a menu of the program: one of TT_EDIT_UNDO and so on.
+ * For fields and numbers, too. If it is not possible now, nothing happens. A paste comes
+ * later, with TT_EVENT_CHANGE. */
+TT_PUBLIC int tt_edit(int item, int command);
+/* The text that is there now is saved. After tt_set_text() and tt_read_text() it is, too.
+ * If the user goes back to it with Undo, it counts as unchanged again. */
+TT_PUBLIC int tt_set_saved(int area);
+/* Without it, a line is one row, and the area can be scrolled to the side. At first it is on:
+ * long lines are broken at words. */
+TT_PUBLIC int tt_set_wrap(int area, int wrap);
+/* TT_LINES_LF or TT_LINES_CRLF: all lines end so now, as one step for Undo, and all that
+ * follow. */
+TT_PUBLIC int tt_set_line_ending(int area, int ending);
+/* The height of a row in logical units, 8 to 200. 0: what suits the font. */
+TT_PUBLIC int tt_set_line_height(int area, int height);
 /* A field that shows only dots. Nothing in it can be copied. When the text changes, the
  * old one is overwritten in the memory. With the eye at its end, or with Ctrl and E, the
  * user can look at it. The dots come back when the user goes elsewhere. */

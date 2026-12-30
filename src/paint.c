@@ -446,7 +446,14 @@ static tti_rect scroll_way(tti_rect rect)
                       rect.height > 2 * arrow ? rect.height - 2 * arrow : 0};
 }
 
-tti_rect tti_scroll_handle(tti_rect rect, tti_scrolled scrolled)
+/* A bar that lies is one that stands, with both directions exchanged. */
+static tti_rect turned(tti_rect rect, int is_turned)
+{
+    return is_turned ? (tti_rect){rect.y, rect.x, rect.height, rect.width} : rect;
+}
+
+/* Of a bar that stands. */
+static tti_rect handle_of(tti_rect rect, tti_scrolled scrolled)
 {
     tti_rect way;
     int64_t hidden = scrolled.all - scrolled.seen;
@@ -466,13 +473,22 @@ tti_rect tti_scroll_handle(tti_rect rect, tti_scrolled scrolled)
     return way;
 }
 
+tti_rect tti_scroll_handle(tti_rect rect, tti_scrolled scrolled)
+{
+    return turned(handle_of(turned(rect, scrolled.sideways), scrolled), scrolled.sideways);
+}
+
 int tti_scroll_bar_at(tti_rect rect, tti_scrolled scrolled, int x, int y)
 {
-    tti_rect way = scroll_way(rect);
-    tti_rect handle = tti_scroll_handle(rect, scrolled);
+    tti_rect way;
+    tti_rect handle;
 
     if (!tti_rect_contains(rect, x, y))
         return TTI_NOWHERE;
+    rect = turned(rect, scrolled.sideways);
+    way = scroll_way(rect);
+    handle = handle_of(rect, scrolled);
+    y = scrolled.sideways ? x : y;
     if (y < way.y)
         return TTI_ARROW_UP;
     if (y >= way.y + way.height)
@@ -482,7 +498,8 @@ int tti_scroll_bar_at(tti_rect rect, tti_scrolled scrolled, int x, int y)
     return y >= handle.y + handle.height ? TTI_BELOW : TTI_HANDLE;
 }
 
-void tti_paint_arrow(tti_picture *picture, tti_rect box, int down, int colour)
+/* box is that of a bar that stands. */
+static void arrow_lines(tti_picture *picture, tti_rect box, int down, int colour, int sideways)
 {
     static const int widths[] = {2, 6, 10, 12};
     int x = box.x + box.width / 2;
@@ -490,14 +507,20 @@ void tti_paint_arrow(tti_picture *picture, tti_rect box, int down, int colour)
 
     for (int i = 0; i < 4; i++) {
         int width = widths[down ? 3 - i : i];
-        tti_fill(picture, (tti_rect){x - width / 2, y + 2 * i, width, 2}, colour);
+        tti_rect line = {x - width / 2, y + 2 * i, width, 2};
+        tti_fill(picture, turned(line, sideways), colour);
     }
 }
 
-static void arrow(tti_picture *picture, tti_rect box, int down, int pressed)
+void tti_paint_arrow(tti_picture *picture, tti_rect box, int down, int colour)
 {
-    tti_fill(picture, box, pressed ? TTI_INK : TTI_PAPER);
-    tti_paint_arrow(picture, box, down, pressed ? TTI_PAPER : TTI_INK);
+    arrow_lines(picture, box, down, colour, 0);
+}
+
+static void arrow(tti_picture *picture, tti_rect box, int down, int pressed, int sideways)
+{
+    tti_fill(picture, turned(box, sideways), pressed ? TTI_INK : TTI_PAPER);
+    arrow_lines(picture, box, down, pressed ? TTI_PAPER : TTI_INK, sideways);
 }
 
 void tti_paint_scroll_bar(tti_picture *picture, tti_rect rect, tti_scrolled scrolled,
@@ -509,15 +532,16 @@ void tti_paint_scroll_bar(tti_picture *picture, tti_rect rect, tti_scrolled scro
 
     rect = tti_rect_sane(rect);
     picture->clip = tti_rect_common(before, tti_picture_pixels(picture, rect));
+    tti_fill(picture, rect, TTI_INK); /* what remains of this are the lines */
+    rect = turned(rect, scrolled.sideways);
     way = scroll_way(rect);
     box = (tti_rect){way.x, rect.y, way.width, TTI_SCROLL_ARROW};
-    tti_fill(picture, rect, TTI_INK); /* what remains of this are the lines */
-    arrow(picture, box, 0, pressed == TTI_ARROW_UP);
+    arrow(picture, box, 0, pressed == TTI_ARROW_UP, scrolled.sideways);
     box.y = rect.y + rect.height - TTI_SCROLL_ARROW;
-    arrow(picture, box, 1, pressed == TTI_ARROW_DOWN);
+    arrow(picture, box, 1, pressed == TTI_ARROW_DOWN, scrolled.sideways);
     if (way.height > 0) {
-        tti_dots(picture, way, TTI_SCROLL_DOTS);
-        tti_fill(picture, tti_scroll_handle(rect, scrolled), TTI_INK);
+        tti_dots(picture, turned(way, scrolled.sideways), TTI_SCROLL_DOTS);
+        tti_fill(picture, turned(handle_of(rect, scrolled), scrolled.sideways), TTI_INK);
     }
     picture->clip = before;
 }

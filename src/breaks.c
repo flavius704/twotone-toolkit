@@ -98,6 +98,26 @@ static int guess(density density, int length)
     return (int)(length * density.rows / density.bytes) + 1;
 }
 
+/* A break is never on the border of two parts: \r\n is one letter. */
+static void count_feeds(const tti_editor *editor, int64_t from, tti_part *part)
+{
+    int64_t length;
+    char before = '\0';
+
+    part->feeds = part->returns = 0;
+    for (int64_t to = from + part->length; from < to; from += length) {
+        const char *bytes = tti_pieces_at(&editor->text, from, &length);
+        length = length < to - from ? length : to - from;
+        part->feeds += bytes[0] == '\n';
+        part->returns += bytes[0] == '\n' && before == '\r';
+        for (int64_t i = 1; i < length; i++) {
+            part->feeds += bytes[i] == '\n';
+            part->returns += (bytes[i] == '\n') & (bytes[i - 1] == '\r');
+        }
+        before = bytes[length - 1];
+    }
+}
+
 /* Divides this part of the text, and puts what comes out at this place of the list. There is
  * room. Returns how many parts there are. */
 static int divide(tti_breaks *breaks, const tti_editor *editor, density density, int place,
@@ -108,10 +128,21 @@ static int divide(tti_breaks *breaks, const tti_editor *editor, density density,
     do {
         int64_t end = end_of_part(editor, from, to);
         int length = (int)(end - from);
-        breaks->parts[place + count++] = (tti_part){length, guess(density, length), 0};
+        tti_part *part = &breaks->parts[place + count++];
+        memset(part, 0, sizeof *part);
+        part->length = length;
+        if (!breaks->is_log)
+            count_feeds(editor, from, part);
+        part->rows = breaks->is_unbroken ? part->feeds : guess(density, length);
         from = end;
     } while (from < to);
     return count;
+}
+
+/* Without word wrap, one row more than there are breaks. */
+static void sum_rows(tti_breaks *breaks)
+{
+    breaks->rows = tti_breaks_before(breaks, breaks->count) + breaks->is_unbroken;
 }
 
 int tti_breaks_set(tti_breaks *breaks, const tti_editor *editor)
@@ -125,7 +156,7 @@ int tti_breaks_set(tti_breaks *breaks, const tti_editor *editor)
                            editor->text.length);
     breaks->unknown = breaks->count;
     breaks->next = 0;
-    breaks->rows = tti_breaks_before(breaks, breaks->count);
+    sum_rows(breaks);
     return 0;
 }
 
@@ -187,14 +218,28 @@ int tti_breaks_change(tti_breaks *breaks, const tti_editor *editor, int *first_n
 
 /* ---- Counting ---- */
 
-void tti_breaks_fit(tti_breaks *breaks, int width)
+static void forget(tti_breaks *breaks)
 {
-    breaks->width = width;
     forget_near(breaks);
     for (int i = 0; i < breaks->count; i++)
         breaks->parts[i].is_known = 0;
     breaks->unknown = breaks->count;
     breaks->next = 0;
+}
+
+void tti_breaks_fit(tti_breaks *breaks, int width)
+{
+    breaks->width = width;
+    if (!breaks->is_unbroken)
+        forget(breaks);
+}
+
+void tti_breaks_look(tti_breaks *breaks, const tti_font *font, int is_unbroken)
+{
+    breaks->font = font;
+    breaks->is_unbroken = is_unbroken;
+    forget(breaks);
+    tti_breaks_guess(breaks);
 }
 
 void tti_breaks_guess(tti_breaks *breaks)
@@ -203,10 +248,12 @@ void tti_breaks_guess(tti_breaks *breaks)
 
     for (int i = 0; i < breaks->count; i++) {
         tti_part *part = &breaks->parts[i];
-        if (!part->is_known)
+        if (breaks->is_unbroken)
+            part->rows = part->feeds;
+        else if (!part->is_known)
             part->rows = guess(known, part->length);
     }
-    breaks->rows = tti_breaks_before(breaks, breaks->count);
+    sum_rows(breaks);
 }
 
 static const char *bytes_of(const tti_breaks *breaks, const tti_editor *editor,
@@ -225,8 +272,11 @@ static void end_in_part(const tti_breaks *breaks, tti_row *row)
 /* The length of a row and where the next one is, if its start is right. */
 static void complete(const tti_breaks *breaks, const char *bytes, tti_row *row)
 {
-    row->length = tti_edited_row(bytes, breaks->parts[row->part].length, row->start,
-                                 breaks->width, &row->next);
+    int next;
+
+    row->length = tti_edited_row(breaks->font, bytes, breaks->parts[row->part].length,
+                                 row->start, breaks->width, &next);
+    row->next = next;
     end_in_part(breaks, row);
 }
 
@@ -238,15 +288,16 @@ static void complete_alone(const tti_breaks *breaks, const tti_editor *editor, t
     int left = breaks->parts[row->part].length - row->start;
     /* Not within a letter: its parts would be wider than it is. */
     int length = left < ENOUGH ? left : (int)(tti_editor_whole(editor, start + ENOUGH) - start);
+    int next;
 
     for (;;) {
         const char *bytes = tti_pieces_view(&editor->text, start, length);
-        row->length = tti_edited_row(bytes, length, 0, breaks->width, &row->next);
-        if (length == left || row->next >= 0)
+        row->length = tti_edited_row(breaks->font, bytes, length, 0, breaks->width, &next);
+        if (length == left || next >= 0)
             break;
         length = left; /* it is longer than most */
     }
-    row->next += row->next < 0 ? 0 : row->start;
+    row->next = next < 0 ? -1 : next + row->start;
     end_in_part(breaks, row);
 }
 
@@ -266,7 +317,7 @@ static int go_on(tti_breaks *breaks, const char *bytes, tti_row *row, int *place
 {
     if (row->next < 0)
         return 0;
-    row->start = row->next;
+    row->start = (int)row->next;
     row->number++;
     ++*place;
     if (bytes[row->start - 1] == '\n') {
@@ -304,23 +355,93 @@ static void pass_known(tti_breaks *breaks)
         breaks->next++;
 }
 
-int tti_breaks_count(tti_breaks *breaks, const tti_editor *editor, int part)
+static int64_t start_of(const tti_breaks *breaks, int part)
 {
-    int before = breaks->parts[part].rows;
+    int64_t at = 0;
+
+    for (int i = 0; i < part; i++)
+        at += breaks->parts[i].length;
+    return at;
+}
+
+/* Letters as the cursor takes them, and bytes that belong to none. */
+static int letters_in(const char *bytes, int length, int *invalid)
+{
+    const char *end = bytes + length;
+    int letters = 0;
+
+    while (bytes < end) {
+        const char *here = bytes;
+        int32_t code;
+        if (*here > '\r' && *here < 0x7F) { /* most of them */
+            letters++;
+            bytes++;
+            continue;
+        }
+        code = tti_next_within(&bytes, end);
+        *invalid += code < 0 && *here != '\0';
+        letters += !tti_is_mark(code) && !(code == '\r' && bytes < end && *bytes == '\n');
+    }
+    return letters;
+}
+
+/* How wide the lines of a part are. */
+static void measure(tti_part *part, const char *bytes, const tti_font *font)
+{
+    const char *end = bytes + part->length;
+    int number = 0;
+
+    part->first = part->last = part->widest = 0;
+    while (bytes < end) {
+        const char *feed = memchr(bytes, '\n', (size_t)(end - bytes));
+        const char *stop = feed == NULL ? end : feed;
+        int width;
+        if (feed != NULL && feed > bytes && feed[-1] == '\r')
+            stop--;
+        width = tti_edited_width(font, bytes, (int)(stop - bytes), 0);
+        if (number == 0)
+            part->first = width;
+        else if (feed == NULL)
+            part->last = width;
+        else if (width > part->widest)
+            part->widest = width;
+        number++;
+        bytes = feed == NULL ? end : feed + 1;
+    }
+}
+
+static int count_rows(tti_breaks *breaks, const tti_editor *editor, int part)
+{
     const char *bytes;
     int place;
     tti_row row = start_in(breaks, &bytes, editor, part, INT64_MAX, INT64_MAX, &place);
-    int rows;
 
     while (go_on(breaks, bytes, &row, &place))
         ;
-    rows = place + 1;
-    breaks->unknown -= !breaks->parts[part].is_known;
-    breaks->parts[part].is_known = 1;
-    breaks->parts[part].rows = rows;
-    breaks->rows += rows - before;
+    return place + 1;
+}
+
+int tti_breaks_count(tti_breaks *breaks, const tti_editor *editor, int number)
+{
+    tti_part *part = &breaks->parts[number];
+    int before = part->rows;
+    const char *bytes;
+
+    if (!breaks->is_log && (!part->is_read || breaks->is_unbroken)) {
+        bytes = tti_pieces_view(&editor->text, start_of(breaks, number), part->length);
+        part->invalid = 0;
+        part->letters = letters_in(bytes, part->length, &part->invalid);
+        part->is_read = 1;
+        if (breaks->is_unbroken)
+            measure(part, bytes, breaks->font);
+    }
+    if (!breaks->is_unbroken)
+        part->rows = count_rows(breaks, editor, number);
+    breaks->rows += part->rows - before;
+    breaks->unknown -= !part->is_known;
+    part->is_known = 1;
     pass_known(breaks);
-    return rows - before;
+    return part->rows - before;
 }
 
 /* ---- Finding ---- */
@@ -352,11 +473,160 @@ int tti_breaks_part_of(const tti_breaks *breaks, int64_t number)
     return part;
 }
 
+/* ---- Lines ---- */
+
+int64_t tti_breaks_lines(const tti_breaks *breaks)
+{
+    int64_t lines = 1;
+
+    for (int i = 0; i < breaks->count; i++)
+        lines += breaks->parts[i].feeds;
+    return lines;
+}
+
+int64_t tti_breaks_returns(const tti_breaks *breaks)
+{
+    int64_t returns = 0;
+
+    for (int i = 0; i < breaks->count; i++)
+        returns += breaks->parts[i].returns;
+    return returns;
+}
+
+int64_t tti_breaks_invalid(const tti_breaks *breaks)
+{
+    int64_t invalid = 0;
+
+    for (int i = 0; i < breaks->count; i++) {
+        if (!breaks->parts[i].is_read)
+            return -1;
+        invalid += breaks->parts[i].invalid;
+    }
+    return invalid;
+}
+
+int64_t tti_breaks_line_at(const tti_breaks *breaks, const tti_editor *editor, int64_t at,
+                           int64_t *start)
+{
+    int part = tti_breaks_part_at(breaks, at);
+    int64_t part_at = start_of(breaks, part);
+    int64_t feed = last_byte(editor, part_at, at, '\n');
+    int64_t line = 0;
+
+    if (feed >= 0) {
+        tti_part before = {.length = (int)(feed + 1 - part_at)};
+        count_feeds(editor, part_at, &before);
+        line = before.feeds;
+    }
+    for (int i = part - 1; i >= 0; i--) {
+        part_at -= breaks->parts[i].length;
+        line += breaks->parts[i].feeds;
+        if (feed < 0 && breaks->parts[i].feeds > 0)
+            feed = last_byte(editor, part_at, part_at + breaks->parts[i].length, '\n');
+    }
+    *start = feed + 1;
+    return line;
+}
+
+/* The first line break from this place on, which lies in this part. -1 if there is none. */
+static int64_t next_feed(const tti_breaks *breaks, const tti_editor *editor, int part,
+                         int64_t part_at, int64_t from)
+{
+    for (; part < breaks->count; part++) {
+        int64_t end = part_at + breaks->parts[part].length;
+        if (breaks->parts[part].feeds > 0) {
+            const char *bytes = tti_pieces_view(&editor->text, from, (int)(end - from));
+            const char *feed = memchr(bytes, '\n', (size_t)(end - from));
+            if (feed != NULL)
+                return from + (feed - bytes);
+        }
+        from = part_at = end;
+    }
+    return -1;
+}
+
+int64_t tti_breaks_line_start(const tti_breaks *breaks, const tti_editor *editor, int64_t line)
+{
+    int64_t part_at = 0;
+    int part = 0;
+    const char *bytes;
+
+    while (part + 1 < breaks->count && line > breaks->parts[part].feeds) {
+        line -= breaks->parts[part].feeds;
+        part_at += breaks->parts[part++].length;
+    }
+    if (line <= 0)
+        return 0;
+    if (line > breaks->parts[part].feeds)
+        line = breaks->parts[part].feeds; /* after the last one */
+    bytes = tti_pieces_view(&editor->text, part_at, breaks->parts[part].length);
+    for (int i = 0; i < breaks->parts[part].length; i++)
+        if (bytes[i] == '\n' && --line == 0)
+            return part_at + i + 1;
+    return part_at;
+}
+
+int64_t tti_breaks_letters(const tti_breaks *breaks, const tti_editor *editor, int64_t from,
+                           int64_t to)
+{
+    int part = tti_breaks_part_at(breaks, from);
+    int64_t part_at = start_of(breaks, part);
+    int64_t letters = 0;
+    int invalid = 0;
+
+    while (from < to) {
+        int64_t end = part_at + breaks->parts[part].length;
+        if (from == part_at && end <= to) {
+            if (!breaks->parts[part].is_read)
+                return -1;
+            letters += breaks->parts[part].letters;
+        } else {
+            int length = (int)((end < to ? end : to) - from);
+            letters += letters_in(tti_pieces_view(&editor->text, from, length), length, &invalid);
+        }
+        from = part_at = end;
+        part++;
+    }
+    return letters;
+}
+
+/* Without word wrap: the row of the line that begins there. */
+static tti_row line_row(const tti_breaks *breaks, const tti_editor *editor, int64_t start,
+                        int64_t number)
+{
+    tti_row row = {0, 0, 0, 0, -1, number};
+    int64_t feed;
+    char before = '\0';
+
+    row.part = tti_breaks_part_at(breaks, start);
+    row.part_at = start_of(breaks, row.part);
+    row.start = (int)(start - row.part_at);
+    feed = next_feed(breaks, editor, row.part, row.part_at, start);
+    if (feed < 0) {
+        row.length = editor->text.length - start;
+        return row;
+    }
+    if (feed > start)
+        tti_pieces_copy(&editor->text, feed - 1, &before, 1);
+    row.length = feed - start - (before == '\r');
+    row.next = feed + 1 - row.part_at;
+    return row;
+}
+
+/* ---- Rows ---- */
+
 tti_row tti_row_at(tti_breaks *breaks, const tti_editor *editor, int64_t at)
 {
     const char *bytes;
     int place;
-    tti_row row = start_in(breaks, &bytes, editor, tti_breaks_part_at(breaks, at), at,
+    int64_t start;
+    tti_row row;
+
+    if (breaks->is_unbroken) {
+        int64_t line = tti_breaks_line_at(breaks, editor, at, &start);
+        return line_row(breaks, editor, start, line);
+    }
+    row = start_in(breaks, &bytes, editor, tti_breaks_part_at(breaks, at), at,
                            INT64_MAX, &place);
 
     while (row.next >= 0 && row.part_at + row.next <= at)
@@ -368,8 +638,13 @@ tti_row tti_row_numbered(tti_breaks *breaks, const tti_editor *editor, int64_t n
 {
     const char *bytes;
     int place;
-    tti_row row = start_in(breaks, &bytes, editor, tti_breaks_part_of(breaks, number),
-                           INT64_MAX, number, &place);
+    tti_row row;
+
+    if (breaks->is_unbroken)
+        return line_row(breaks, editor, tti_breaks_line_start(breaks, editor, number),
+                        number < breaks->rows ? number : breaks->rows - 1);
+    row = start_in(breaks, &bytes, editor, tti_breaks_part_of(breaks, number), INT64_MAX,
+                   number, &place);
 
     while (row.next >= 0 && row.number < number)
         go_on(breaks, bytes, &row, &place);
@@ -378,16 +653,105 @@ tti_row tti_row_numbered(tti_breaks *breaks, const tti_editor *editor, int64_t n
 
 int tti_row_next(const tti_breaks *breaks, const tti_editor *editor, tti_row *row)
 {
+    if (breaks->is_unbroken) {
+        if (row->next < 0)
+            return 0;
+        *row = line_row(breaks, editor, row->part_at + row->next, row->number + 1);
+        return 1;
+    }
     if (row->next < 0) {
         if (row->part + 1 >= breaks->count)
             return 0;
         row->part_at += breaks->parts[row->part++].length;
         row->next = 0;
     }
-    row->start = row->next;
+    row->start = (int)row->next;
     row->number++;
     complete_alone(breaks, editor, row);
     return 1;
+}
+
+/* ---- Along a row ---- */
+
+/* How wide all of this part is, which has no line break. */
+static int width_of(tti_breaks *breaks, const tti_editor *editor, int part)
+{
+    if (!breaks->parts[part].is_known)
+        tti_breaks_count(breaks, editor, part);
+    return breaks->parts[part].first;
+}
+
+/* Goes along the row, part by part, until one of the two is reached. */
+static int64_t walk(tti_breaks *breaks, const tti_editor *editor, const tti_row *row,
+                    int64_t most_at, int64_t *x)
+{
+    int part = row->part;
+    int64_t part_at = row->part_at;
+    int64_t at = part_at + row->start;
+    int64_t end = at + row->length < most_at ? at + row->length : most_at;
+    int64_t passed = 0;
+
+    for (;;) {
+        int64_t part_end = part_at + breaks->parts[part].length;
+        int64_t stop = part_end < end ? part_end : end;
+        int length = (int)(stop - at);
+        const char *bytes = NULL;
+        int width;
+        if (at == part_at && part_end < end) { /* there are many of them in a very long line */
+            width = width_of(breaks, editor, part);
+        } else {
+            bytes = tti_pieces_view(&editor->text, at, length);
+            width = tti_edited_width(breaks->font, bytes, length, 0);
+        }
+        if (passed + width >= *x) {
+            int place;
+            bytes = tti_pieces_view(&editor->text, at, length);
+            place = tti_edited_place(breaks->font, bytes, length, 0, (int)(*x - passed));
+            *x = passed + tti_edited_width(breaks->font, bytes, place, 0);
+            return at + place;
+        }
+        passed += width;
+        at = part_at = part_end;
+        if (stop == end || ++part == breaks->count) {
+            *x = passed;
+            return stop;
+        }
+    }
+}
+
+int64_t tti_row_x(tti_breaks *breaks, const tti_editor *editor, const tti_row *row, int64_t at)
+{
+    int64_t x = INT64_MAX;
+
+    walk(breaks, editor, row, at, &x);
+    return x;
+}
+
+int64_t tti_row_place(tti_breaks *breaks, const tti_editor *editor, const tti_row *row,
+                      int64_t *x)
+{
+    return walk(breaks, editor, row, INT64_MAX, x);
+}
+
+int64_t tti_breaks_widest(const tti_breaks *breaks)
+{
+    int64_t widest = 0;
+    int64_t line = 0; /* that is not at its end yet */
+
+    for (int i = 0; i < breaks->count; i++) {
+        const tti_part *part = &breaks->parts[i];
+        if (!part->is_known) {
+            line = 0;
+            continue;
+        }
+        line += part->first;
+        widest = line > widest ? line : widest;
+        widest = part->widest > widest ? part->widest : widest;
+        if (part->feeds > 0)
+            line = part->last;
+        widest = line > widest ? line : widest;
+    }
+    return widest;
 }
 
 /* ---- From the start ---- */

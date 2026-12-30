@@ -334,7 +334,7 @@ static int bar_pointer(int what, int x, int y)
     else if (!is_held)
         return 0;
     else if (what == TTI_MOVE)
-        tti_input_drag_bar(menu.title, y);
+        tti_input_drag_bar(menu.title, x, y);
     else
         tti_input_let_go();
     return 1;

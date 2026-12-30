@@ -49,6 +49,7 @@ set(sources
     src/reading.c
     src/field.c
     src/area.c
+    src/text.c
     src/clipboard.c
     src/ask.c
     src/chooser.c

@@ -404,19 +404,22 @@ static void pointer_axis(void *data, struct wl_pointer *which, uint32_t time, ui
 {
     /* One step of a wheel is 15 on most servers, two fingers send less. What is
      * too little to scroll is kept for the next time. */
-    static wl_fixed_t rest;
+    static wl_fixed_t rests[2]; /* down, and to the side */
+    int is_across = axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL;
     wl_fixed_t most = wl_fixed_from_int(1000);
-    int down;
+    int far;
 
     (void)data;
     (void)which;
-    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL || pointer_window < 0)
+    if ((axis != WL_POINTER_AXIS_VERTICAL_SCROLL && !is_across) || pointer_window < 0)
         return;
-    rest += greater(-most, lesser(most, value)) * (TTI_WHEEL_STEP / 15);
-    down = wl_fixed_to_int(rest);
-    rest -= wl_fixed_from_int(down);
-    if (down != 0)
-        tti_wheel(pointer_window, pointer_x, pointer_y, down, time);
+    rests[is_across] += greater(-most, lesser(most, value)) * (TTI_WHEEL_STEP / 15);
+    far = wl_fixed_to_int(rests[is_across]);
+    rests[is_across] -= wl_fixed_from_int(far);
+    if (far != 0 && is_across)
+        tti_wheel_across(pointer_window, pointer_x, pointer_y, far, time);
+    else if (far != 0)
+        tti_wheel(pointer_window, pointer_x, pointer_y, far, time);
 }
 
 static void pointer_frame(void *data, struct wl_pointer *which)

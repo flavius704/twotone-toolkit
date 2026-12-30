@@ -23,7 +23,15 @@ int tti_area_drop(int item, int64_t length);
 void tti_area_fit(int item);
 /* It shows another part of the text now. */
 void tti_area_scrolled(int item);
+/* If the item has the keyboard; the other one always does it. */
 void tti_area_show_cursor(int item);
+void tti_area_scroll_to_cursor(int item);
+/* Another font, another height of the rows, or word wrap on or off. The user goes on reading
+ * at the same place. */
+void tti_area_look(int item, const tti_font *font, int row_height, int is_unbroken);
+/* Without word wrap: to the side, and how much of the text can be seen there. */
+void tti_area_scroll_across(int item, int64_t across);
+int tti_area_width(const tti_item *item);
 void tti_area_draw(tti_picture *picture, const tti_item *item, int state);
 
 /* Places in the text: at this point, some rows from the cursor away, and where the row of
@@ -34,6 +42,9 @@ int64_t tti_area_row_start(int item);
 int64_t tti_area_row_end(int item);
 int tti_area_is_log_at_end(const tti_item *item);
 int tti_area_page(const tti_item *item); /* rows that can be seen */
+
+/* TT_EVENT_CURSOR for the areas where something has changed. */
+void tti_areas_tell(void);
 
 /* Goes on with what takes long, for a few milliseconds. 1 if there is more to do. */
 int tti_areas_work(void);

@@ -303,7 +303,7 @@ static void check_scrolling(void)
     CHECK(item_of(scroll)->offset == item_of(scroll)->seen - TTI_SCROLL_STEP);
     tti_wheel(place_of(window), 50, 100, -1000000, 0);
     it = item_of(scroll);
-    handle = tti_scroll_handle(bar, (tti_scrolled){it->offset, it->seen, it->content});
+    handle = tti_scroll_handle(bar, (tti_scrolled){it->offset, it->seen, it->content, 0});
     tti_pointer(place_of(window), TTI_PRESS, handle.x + 5, handle.y + 5, 0);
     CHECK(tti_input_scroll_part(tti_item_find(scroll)) == TTI_HANDLE);
     tti_pointer(place_of(window), TTI_MOVE, handle.x + 5, handle.y + 6, 0);

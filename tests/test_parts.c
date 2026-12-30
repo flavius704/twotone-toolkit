@@ -36,7 +36,7 @@ static void draw_structure(void)
                 {"Machine", 192, 90, 0},
                 {"Disabled", 280, 100, TTI_DISABLED},
                 {"General", 28, 92, TTI_OPEN}};
-    tti_scrolled scrolled = {0, 150, 325};
+    tti_scrolled scrolled = {0, 150, 325, 0};
     tti_picture picture = {0};
 
     start(&picture, 800, 780, 1);
@@ -84,8 +84,8 @@ static void draw_structure(void)
 /* What the sheet above does not show, enlarged. */
 static void draw_structure_details(int scale)
 {
-    tti_scrolled middle = {40, 100, 200};
-    tti_scrolled end = {9900, 100, 10000};
+    tti_scrolled middle = {40, 100, 200, 0};
+    tti_scrolled end = {9900, 100, 10000, 0};
     tti_picture picture = {0};
 
     start(&picture, 420, 210, scale);
@@ -203,7 +203,7 @@ static void draw_choices_details(int scale)
 static void field(tti_picture *picture, tti_rect rect, const char *text, int cursor, int from,
                   int to, int state)
 {
-    tti_edited line = {text, (int)strlen(text), from, to, cursor, 0};
+    tti_edited line = {&tti_font_normal, text, (int)strlen(text), from, to, cursor, 0};
 
     tti_paint_field(picture, rect, 0, state);
     tti_paint_edited(picture, tti_field_room(rect, 0, state), rect.x + 12, &line);
@@ -232,7 +232,7 @@ static void draw_text(void)
     static const char kitchen[] = "virtuv\xC4\x97s fasadai, de\xC5\xA1in\xC4\x97";
     tti_picture picture = {0};
     tti_rect rect = {536, 172, 230, TTI_FIELD_HEIGHT};
-    tti_edited line = {kitchen, sizeof kitchen - 1, 0, 0, sizeof kitchen - 1, 0};
+    tti_edited line = {&tti_font_normal, kitchen, sizeof kitchen - 1, 0, 0, sizeof kitchen - 1, 0};
 
     start(&picture, 800, 780, 1);
     tti_paint_ground(&picture, (tti_rect){0, 0, 800, 780});
@@ -253,7 +253,7 @@ static void draw_text(void)
     field(&picture, (tti_rect){536, 226, 230, 40}, name, -1, 0, 0, TTI_READ_ONLY);
     rect = (tti_rect){160, 280, 230, 40};
     tti_paint_field(&picture, rect, 0, TTI_WITH_EYE);
-    line = (tti_edited){"aciukaci", 8, 0, 0, -1, 1};
+    line = (tti_edited){&tti_font_normal, "aciukaci", 8, 0, 0, -1, 1};
     tti_paint_edited(&picture, tti_field_room(rect, 0, 0), 172, &line);
     field(&picture, (tti_rect){536, 280, 230, 40}, "18,5,2", -1, 0, 0, TTI_WRONG);
     field(&picture, (tti_rect){160, 334, 230, 40}, "A\xC4\x8Di\xC5\xAB", -1, 0, 0, 0);
@@ -270,14 +270,14 @@ static void draw_text(void)
     tti_paint_ring(&picture, rect);
     tti_frame(&picture, rect, TTI_BORDER, TTI_INK);
     for (int i = 0; i < 5; i++) {
-        line = (tti_edited){lines[i], (int)strlen(lines[i]), 0, 0, i == 2 ? 18 : -1, 0};
+        line = (tti_edited){&tti_font_normal, lines[i], (int)strlen(lines[i]), 0, 0, i == 2 ? 18 : -1, 0};
         if (i == 1) {
             line.from = 17;
             line.to = line.length;
         }
         tti_paint_edited(&picture, (tti_rect){48, 576 + 24 * i, 670, 24}, 48, &line);
     }
-    tti_paint_scroll_bar(&picture, (tti_rect){732, 568, 28, 171}, (tti_scrolled){0, 40, 110},
+    tti_paint_scroll_bar(&picture, (tti_rect){732, 568, 28, 171}, (tti_scrolled){0, 40, 110, 0},
                          TTI_NOWHERE);
     compare("sheet-text", &picture);
     tti_picture_free(&picture);
@@ -290,13 +290,13 @@ static void draw_text_details(int scale)
     static const char middle[] = "aFrom the middle of a long name";
     tti_picture picture = {0};
     tti_rect rect = {214, 10, 180, 40};
-    tti_edited line = {middle, sizeof middle - 1, 6, 9, 20, 0};
+    tti_edited line = {&tti_font_normal, middle, sizeof middle - 1, 6, 9, 20, 0};
 
     start(&picture, 410, 224, scale);
     field(&picture, (tti_rect){14, 10, 180, 40}, tabs, -1, 0, 4, 0);
     tti_paint_field(&picture, rect, TTI_CUT_LEFT | TTI_CUT_RIGHT, 0);
     tti_paint_edited(&picture, tti_field_room(rect, TTI_CUT_LEFT | TTI_CUT_RIGHT, 0), 230, &line);
-    line = (tti_edited){"secret", 6, 1, 3, 3, 1};
+    line = (tti_edited){&tti_font_normal, "secret", 6, 1, 3, 3, 1};
     rect = (tti_rect){14, 64, 180, 40};
     tti_paint_field(&picture, rect, 0, TTI_FOCUSED);
     tti_paint_edited(&picture, tti_field_room(rect, 0, 0), 26, &line);
@@ -306,7 +306,7 @@ static void draw_text_details(int scale)
     tti_paint_small_button(&picture, (tti_rect){62, 118, 40, 40}, "+", TTI_FOCUSED);
     field(&picture, (tti_rect){214, 118, 180, 40}, "Only to read", 4, 0, 4,
           TTI_READ_ONLY | TTI_FOCUSED);
-    line = (tti_edited){"secret", 6, 0, 0, 6, 0};
+    line = (tti_edited){&tti_font_normal, "secret", 6, 0, 0, 6, 0};
     for (int i = 0; i < 3; i++) {
         static const int states[] = {TTI_REVEALED | TTI_FOCUSED, TTI_DISABLED, TTI_WRONG};
         rect = (tti_rect){14 + 134 * i, 172, 120, 40};
@@ -363,7 +363,7 @@ static void draw_data(void)
     for (int i = 0; i < 5; i++)
         table_row(&picture, (tti_rect){18, 140 + i * 34, 692, 34}, games[i],
                   i == 2 ? TTI_CHOSEN | TTI_PRESSED : 0);
-    tti_paint_scroll_bar(&picture, (tti_rect){708, 104, 28, 206}, (tti_scrolled){0, 170, 440},
+    tti_paint_scroll_bar(&picture, (tti_rect){708, 104, 28, 206}, (tti_scrolled){0, 170, 440, 0},
                          TTI_NOWHERE);
 
     tti_paint_panel(&picture, (tti_rect){755, 74, 469, 241}, "List");
@@ -384,10 +384,10 @@ static void draw_data(void)
 
     tti_paint_panel(&picture, (tti_rect){16, 329, 724, 295}, "Log");
     for (int i = 0; i < 6; i++) {
-        tti_edited line = {lines[i], (int)strlen(lines[i]), 0, 0, -1, 0};
+        tti_edited line = {&tti_font_normal, lines[i], (int)strlen(lines[i]), 0, 0, -1, 0};
         tti_paint_edited(&picture, (tti_rect){32, 480 + i * 22, 660, 22}, 32, &line);
     }
-    tti_paint_scroll_bar(&picture, (tti_rect){708, 359, 28, 260}, (tti_scrolled){1200, 260, 1460},
+    tti_paint_scroll_bar(&picture, (tti_rect){708, 359, 28, 260}, (tti_scrolled){1200, 260, 1460, 0},
                          TTI_NOWHERE);
     compare("sheet-data", &picture);
     tti_picture_free(&picture);
@@ -493,7 +493,7 @@ static void draw_chooser(tti_picture *picture)
                            &tti_font_normal, files[i][cell], cell == 1 ? TTI_AT_RIGHT : TTI_AT_LEFT,
                            i == 3 ? TTI_PAPER : TTI_INK);
     }
-    tti_paint_scroll_bar(picture, (tti_rect){828, 176, 28, 288}, (tti_scrolled){0, 250, 620},
+    tti_paint_scroll_bar(picture, (tti_rect){828, 176, 28, 288}, (tti_scrolled){0, 250, 620, 0},
                          TTI_NOWHERE);
     label(picture, 32, 487, 60, "Name");
     field(picture, (tti_rect){94, 476, 542, 40}, "doors_18mm_mdf.nc", -1, 0, 0, 0);

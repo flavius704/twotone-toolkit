@@ -357,6 +357,7 @@ static int need_leaf(const tti_item *item, int axis)
                             : TTI_NUMBER_WIDTH + 2 * (TTI_SMALL_BUTTON + TTI_SMALL_GAP);
     case TTI_AREA:
         return axis == DOWN ? TTI_AREA_LINES_LEAST * TTI_AREA_LINE + 2 * TTI_AREA_ABOVE +
+                                  (item->has_bar_below ? TTI_SCROLL_WIDTH : 0) +
                                   2 * TTI_BORDER
                             : TTI_FIELD_WIDTH + TTI_SCROLL_WIDTH;
     case TTI_LOG:
@@ -598,6 +599,16 @@ tti_rect tti_layout_scroll_bar(const tti_item *item)
 
     rect.x += rect.width;
     rect.width = item->has_bar ? TTI_SCROLL_WIDTH : 0;
+    rect.height += item->has_bar_below ? TTI_SCROLL_WIDTH : 0;
+    return rect;
+}
+
+tti_rect tti_layout_bar_below(const tti_item *item)
+{
+    tti_rect rect = tti_layout_body(item);
+
+    rect.y += rect.height;
+    rect.height = item->has_bar_below ? TTI_SCROLL_WIDTH : 0;
     return rect;
 }
 
@@ -619,6 +630,8 @@ tti_rect tti_layout_body(const tti_item *item)
 
     if (item->has_bar)
         rect.width -= TTI_SCROLL_WIDTH;
+    if (item->has_bar_below)
+        rect.height -= TTI_SCROLL_WIDTH;
     return tti_rect_sane(rect);
 }
 

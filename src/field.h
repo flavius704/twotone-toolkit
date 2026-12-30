@@ -10,6 +10,13 @@
 /* Bytes. A text area has no limit but the memory. */
 enum { TTI_FIELD_MOST = 10000, TTI_LOG_MOST = 1000000, TTI_PLACES_MOST = 9 };
 
+typedef struct {
+    int is_known;
+    int64_t cursor, mark;
+    int changes;
+    int possible, others;
+} tti_told;
+
 typedef struct tti_field {
     tti_editor editor;
     int read_only;
@@ -22,7 +29,11 @@ typedef struct tti_field {
     tti_reading *reading; /* of an area: a file that is still being read, or NULL */
     int lines_most; /* of a log: more are not kept */
     int kept;       /* of a log: how many it has */
-    int wish_x;     /* Up and Down stay in the same column; -1: none yet */
+    int64_t wish_x; /* Up and Down stay in the same column; -1: none yet */
+    int row_height; /* of an area; 0: what suits the font */
+    int64_t across, widest; /* of an area without word wrap: how far it is scrolled to the
+                             * side, and how wide its text is, as far as that is known */
+    tti_told told;  /* of an area: what TT_EVENT_CURSOR has told last */
 } tti_field;
 
 /* NULL if there is no memory. */
@@ -43,6 +54,16 @@ void tti_field_fit(int item);
 
 void tti_field_draw(tti_picture *picture, int item, int state);
 
+/* What the user could do with it now: TT_EDIT_UNDO and so on. */
+int tti_field_possible(int item);
+/* Does one of them, if it is possible. */
+void tti_field_edit(int item, int command);
+/* The program has changed the text with the editor. */
+void tti_field_changed(int item);
+/* For the rows of a change that adds so many bytes. */
+int tti_field_has_room(int item, int64_t added);
+/* May the user change it now? Not before all of a file is there. */
+int tti_field_is_fixed(int item);
 /* 1 if the field used the key. text is what the key types, or "". */
 int tti_field_key(int item, int key, int modifiers, const char *text);
 /* The user has come here with the keyboard. */

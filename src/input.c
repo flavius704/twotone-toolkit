@@ -22,9 +22,10 @@ static struct {
     int item, over;
     int part;  /* of a scroll bar or slider: TTI_HANDLE and so on */
     int from;  /* where the handle was taken. Of a scroll bar: how far from its upper end */
+    int is_below; /* it is the bar at the bottom of a text area */
     int value; /* of a slider, at that moment */
     int entry; /* of options */
-} held = {-1, 0, TTI_NOWHERE, 0, 0, 0};
+} held = {-1, 0, TTI_NOWHERE, 0, 0, 0, 0};
 
 /* The button that a key holds down. It has been pressed already. */
 static struct {
@@ -669,7 +670,22 @@ static int item_at(int window, int x, int y)
 static tti_scrolled scrolled(const tti_item *item)
 {
     return (tti_scrolled){item->offset, item->seen,
-                          item->content > item->seen ? item->content : item->seen};
+                          item->content > item->seen ? item->content : item->seen, 0};
+}
+
+static tti_scrolled scrolled_across(const tti_item *item)
+{
+    int seen = tti_area_width(item);
+    int64_t widest = item->field->widest;
+
+    return (tti_scrolled){item->field->across, seen, widest > seen ? widest : seen, 1};
+}
+
+/* 1 if there is such a bar at this point. */
+static int is_on_bar(const tti_item *item, int x, int y)
+{
+    return (item->has_bar && tti_rect_contains(tti_layout_scroll_bar(item), x, y)) ||
+           (item->has_bar_below && tti_rect_contains(tti_layout_bar_below(item), x, y));
 }
 
 tti_rect tti_input_bar_handle(int item)
@@ -680,10 +696,14 @@ tti_rect tti_input_bar_handle(int item)
 void tti_input_draw_bar(tti_picture *picture, int item)
 {
     const tti_item *it = &tti_items[item];
+    int pressed = tti_input_scroll_part(item);
 
     if (it->has_bar)
         tti_paint_scroll_bar(picture, tti_layout_scroll_bar(it), scrolled(it),
-                             tti_input_scroll_part(item));
+                             held.is_below ? TTI_NOWHERE : pressed);
+    if (it->has_bar_below)
+        tti_paint_scroll_bar(picture, tti_layout_bar_below(it), scrolled_across(it),
+                             held.is_below ? pressed : TTI_NOWHERE);
 }
 
 static void press_tab(int pages, int x, int y)
@@ -700,37 +720,62 @@ static void press_tab(int pages, int x, int y)
     }
 }
 
+/* With the bar that is held. */
+static void scroll_held(int item, int64_t offset)
+{
+    if (held.is_below)
+        tti_area_scroll_across(item, offset);
+    else
+        tti_input_scroll_to(item, offset);
+}
+
 void tti_input_press_bar(int item, int x, int y)
 {
     const tti_item *it = &tti_items[item];
-    tti_rect bar = tti_layout_scroll_bar(it);
-    int page = it->seen - TTI_SCROLL_STEP > 0 ? it->seen - TTI_SCROLL_STEP : it->seen;
+    int is_below = it->has_bar_below && tti_rect_contains(tti_layout_bar_below(it), x, y);
+    tti_rect bar = is_below ? tti_layout_bar_below(it) : tti_layout_scroll_bar(it);
+    tti_scrolled now = is_below ? scrolled_across(it) : scrolled(it);
+    tti_rect handle = tti_scroll_handle(bar, now);
+    int page = now.seen - TTI_SCROLL_STEP > 0 ? now.seen - TTI_SCROLL_STEP : now.seen;
 
-    held.part = tti_scroll_bar_at(bar, scrolled(it), x, y);
+    held.part = tti_scroll_bar_at(bar, now, x, y);
     if (held.part == TTI_NOWHERE)
         return;
     held.item = item;
-    held.from = y - tti_scroll_handle(bar, scrolled(it)).y;
+    held.is_below = is_below;
+    held.from = is_below ? x - handle.x : y - handle.y;
     tti_input_changed(item);
     switch (held.part) {
-    case TTI_ARROW_UP: tti_input_scroll_to(item, it->offset - TTI_SCROLL_STEP); break;
-    case TTI_ARROW_DOWN: tti_input_scroll_to(item, it->offset + TTI_SCROLL_STEP); break;
-    case TTI_ABOVE: tti_input_scroll_to(item, it->offset - page); break;
-    case TTI_BELOW: tti_input_scroll_to(item, it->offset + page); break;
+    case TTI_ARROW_UP: scroll_held(item, now.offset - TTI_SCROLL_STEP); break;
+    case TTI_ARROW_DOWN: scroll_held(item, now.offset + TTI_SCROLL_STEP); break;
+    case TTI_ABOVE: scroll_held(item, now.offset - page); break;
+    case TTI_BELOW: scroll_held(item, now.offset + page); break;
     default: break;
     }
 }
 
-void tti_input_drag_bar(int item, int y)
+void tti_input_drag_bar(int item, int x, int y)
 {
     const tti_item *it = &tti_items[item];
-    tti_rect bar = tti_layout_scroll_bar(it);
-    int64_t hidden = it->content - it->seen;
-    int top = tti_scroll_handle(bar, (tti_scrolled){0, it->seen, it->content}).y;
-    int bottom = tti_scroll_handle(bar, (tti_scrolled){hidden, it->seen, it->content}).y;
+    int has_bar = held.is_below ? it->has_bar_below : it->has_bar;
+    tti_rect bar = held.is_below ? tti_layout_bar_below(it) : tti_layout_scroll_bar(it);
+    tti_scrolled first;
+    tti_scrolled last;
+    tti_rect top;
+    tti_rect bottom;
+    int way;
 
-    if (held.item == item && held.part == TTI_HANDLE && it->has_bar && bottom > top)
-        tti_input_scroll_to(item, (y - held.from - top) * hidden / (bottom - top));
+    if (held.item != item || held.part != TTI_HANDLE || !has_bar)
+        return;
+    first = last = held.is_below ? scrolled_across(it) : scrolled(it);
+    first.offset = 0;
+    last.offset = last.all - last.seen;
+    top = tti_scroll_handle(bar, first);
+    bottom = tti_scroll_handle(bar, last);
+    way = held.is_below ? bottom.x - top.x : bottom.y - top.y;
+    if (way > 0)
+        scroll_held(item, ((held.is_below ? x - top.x : y - top.y) - held.from) * last.offset /
+                              way);
 }
 
 static tti_measure measure_of(const tti_item *item)
@@ -817,8 +862,7 @@ static void press_field(int item, int x, int y, int clicks)
     int part = tti_field_button_at(item, x, y);
 
     set_focus(tti_items[item].window, item, 1);
-    if (tti_items[item].has_bar &&
-        tti_rect_contains(tti_layout_scroll_bar(&tti_items[item]), x, y)) {
+    if (is_on_bar(&tti_items[item], x, y)) {
         tti_input_press_bar(item, x, y);
         return;
     }
@@ -861,8 +905,7 @@ static void press_rows(int item, int x, int y, int clicks)
 {
     set_focus(tti_items[item].window, item, 0);
     tti_input_changed(item); /* the chosen row gets black */
-    if (tti_items[item].has_bar &&
-        tti_rect_contains(tti_layout_scroll_bar(&tti_items[item]), x, y))
+    if (is_on_bar(&tti_items[item], x, y))
         tti_input_press_bar(item, x, y);
     else
         tti_rows_press(item, x, y, clicks, modifiers_down);
@@ -1030,7 +1073,7 @@ static void item_pointer(int window, int what, int x, int y, uint32_t time)
             return;
         }
         if (held.part == TTI_HANDLE)
-            tti_input_drag_bar(item, y);
+            tti_input_drag_bar(item, x, y);
         else if (over != held.over)
             tti_input_changed(item);
         held.over = over;
@@ -1134,11 +1177,34 @@ void tti_right(int window, int x, int y, uint32_t time)
     tti_event_time(0);
 }
 
+/* 1 if there is something to scroll to the side. */
+static int wheel_across(int window, int x, int y, int right, uint32_t time)
+{
+    int item;
+
+    if (tti_menu_window() >= 0 || dialog_of(window) >= 0 || !to_units(window, &x, &y))
+        return 0;
+    item = item_at(window, x, y);
+    if (item < 0 || !tti_items[item].has_bar_below)
+        return 0;
+    tti_event_time(time);
+    tti_area_scroll_across(item, tti_items[item].field->across + units(right, 1));
+    tti_event_time(0);
+    return 1;
+}
+
+void tti_wheel_across(int window, int x, int y, int right, uint32_t time)
+{
+    wheel_across(window, x, y, right, time);
+}
+
 void tti_wheel(int window, int x, int y, int down, uint32_t time)
 {
     int item;
 
     alt_alone = 0;
+    if ((modifiers_down & TT_SHIFT) && wheel_across(window, x, y, down, time))
+        return;
     down = units(down, 1);
     if (tti_menu_window() >= 0) {
         tti_menu_wheel(down);
