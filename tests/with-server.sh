@@ -96,7 +96,8 @@ wait_for() { # file
     done
 }
 
-unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK TEST_MANAGER TEST_MANAGER_NAME TT_SCALE TT_BACKEND TT_COLOURS || true
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK TT_SCALE TT_BACKEND TT_COLOURS || true
+unset TEST_MANAGER TEST_MANAGER_NAME || true
 DISPLAY=
 if [ "$kind" = x ]; then
     # Some servers would all take the number 0, and each the place of the one before.

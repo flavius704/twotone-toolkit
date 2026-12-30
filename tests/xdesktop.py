@@ -101,12 +101,23 @@ def resize(window, width, height):
     d.sync()
 
 
+def move_pointer(x, y):
+    xtest.XTestFakeMotionEvent(d.display, -1, x, y, NUMBER(0))
+    d.sync()
+
+
+def point_at(window):
+    for step in (1, 2):
+        move_pointer(window.x + step, window.y + step)
+
+
 def focus(window):
     if MANAGER == "twm": # the keyboard goes where the pointer is
-        user = User()
-        user.do(f"move {window.x + 1} {window.y + 1}", f"move {window.x + 2} {window.y + 2}")
+        point_at(window)
     else:
         tell(window, d.root, "_NET_ACTIVE_WINDOW", 2, 0, 0) # 2: the user wants it
+    # The window manager does it when it likes. A key that is sent before goes to the old window.
+    wait_until(lambda: now(window).focused, f"the keyboard in {window.title}")
 
 
 def close(window):
@@ -195,7 +206,7 @@ class User:
         for line in lines:
             what, *words = line.split()
             if what == "move":
-                xtest.XTestFakeMotionEvent(d.display, -1, *map(int, words), NUMBER(0))
+                move_pointer(*map(int, words))
             elif what in ("down", "up"):
                 self.button(1, what == "down")
             elif what in BUTTONS:

@@ -16,7 +16,7 @@ it afterwards. The desktop of the user is never touched.
 |---|---|---|
 | `x` | Xvfb | the X carrier alone, without a window manager |
 | `icewm` | Xvfb with IceWM | the X carrier with a window manager, a user and a clipboard |
-| `twm` | Xvfb with twm | the same on a desktop that ignores modern hints; the keyboard follows the pointer |
+| `twm` | Xvfb with twm | the same, without modern hints; the keyboard follows the pointer |
 | `wayland` | Sway, headless | the Wayland carrier |
 | `xwayland` | Sway with Xwayland | the X carrier as most people with Wayland meet it |
 

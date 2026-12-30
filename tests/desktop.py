@@ -57,14 +57,19 @@ class Screen:
             file.write(b"P6 %d %d 255\n" % (self.width, self.height) + self.pixels)
 
 
-def wait_focused(title):
+def wait_focused(title, main=None):
     """A new window gets the keyboard by itself, and so does the old one when the new one goes.
-    Only in twm the user has to go there with the pointer."""
+    Only in twm the user has to go there with the pointer. If it is a dialog, the twm of NetBSD
+    leaves the keyboard with the main window even then, in every program. That is allowed here,
+    because our library has to pass the keys on."""
     wait_until(lambda: window(title), f"the window {title}")
+    allowed = [title]
     if MANAGER == "twm":
         at_rest()
-        focus(window(title))
-    wait_until(lambda: window(title).focused, f"the keyboard in {title}")
+        server.point_at(window(title))
+        allowed.append(main)
+    wait_until(lambda: any(w.focused and w.title in allowed for w in windows()),
+               f"the keyboard in {title}")
 
 
 def wait_shown(title):

@@ -98,7 +98,7 @@ class Calculator:
             self.becomes(False, *title, "the menus to close")
 
     def about_open(self):
-        wait_focused(ABOUT)
+        wait_focused(ABOUT, NAME)
         assert window(ABOUT).application == APPLICATION, window(ABOUT)
         at_rest()
 

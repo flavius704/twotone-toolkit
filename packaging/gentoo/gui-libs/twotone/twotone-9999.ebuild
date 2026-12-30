@@ -47,7 +47,14 @@ BDEPEND="
 	wayland? ( dev-util/wayland-scanner )
 	test? (
 		${PYTHON_DEPS}
-		X? ( x11-base/xorg-server[xvfb] )
+		X? (
+			x11-apps/setxkbmap
+			x11-base/xorg-server[xvfb]
+			x11-libs/libXtst
+			x11-misc/xclip
+			x11-wm/icewm
+			x11-wm/twm
+		)
 		wayland? (
 			gui-apps/grim
 			gui-wm/sway

@@ -29,6 +29,10 @@ These are not our faults, but a program that uses TT/AT can meet them.
   it never returns: the program hears nothing any more. Repaired on 27 December 2026 in
   [hurdkit/glibc, pull request 22](https://github.com/hurdkit/glibc/pull/22), so it depends on
   the glibc of the system. Our test `test_closed` expects the fault there until then.
+- **The Hurd: Xvfb crashes,** the X server without a screen, now and then, in `writev()` of glibc,
+  with other programs, too: with IceWM, plain windows of Xlib and pictures of the screen, within a
+  minute. (Xvfb 21.1.26, glibc 2.44, December 2026.) So some of our tests with a window manager
+  fail there by chance, with "The connection to the display server was lost".
 - **X: a lost server.** A program can connect again as often as it likes. No open file stays
   behind. But if a text field had the keyboard, Xlib's input method keeps about 400 KB each
   time (35 KB in the language "C"): closing it would need an answer from the server that is
@@ -36,6 +40,9 @@ These are not our faults, but a program that uses TT/AT can meet them.
 - **X: an input method that hangs, or ends in the middle of a question.** Xlib waits for its
   answer without a limit, and the program with it, like every program that uses Xlib for
   this. If the X server is lost meanwhile, the wait ends.
+- **IceWM: a key right after a click.** IceWM holds a click back for a moment to look at it, but not
+  the keys. A key within about a millisecond after a click can arrive before it. That matters only
+  to programs that play the user, such as our tests.
 - **X: an open menu holds the mouse,** so that a click beside it closes it. If the program
   hangs at that moment, no other program gets clicks until it is ended. The keyboard is
   never taken.
