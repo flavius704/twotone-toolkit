@@ -23,8 +23,9 @@ for (;;) {
         handle(&event);
     if (result < 0)
         break;
-    /* Without tt_watch() there are 2. The result is how many there are, also if
-     * that is more than there is room for: 6 of your own fit here. */
+    /* Without tt_watch() there are 2, and one more after tt_hand_over(). The result
+     * is how many there are, also if that is more than there is room for: 5 of your
+     * own fit here. */
     int count = tt_descriptors(descriptors, 8);
     for (int i = 0; i < count; i++) {
         waiting[i].fd = descriptors[i];
@@ -88,11 +89,12 @@ even with a timeout of 0. The program never has to wait for "can be written".
 - One that `tt_wake()` uses. So `tt_wake()` works from another thread here too. While a
   file chooser is open, it also becomes readable when more of a folder has been read; and while
   a text area reads a file or counts the lines of a large text, until that is finished.
+- After `tt_hand_over()`, in the first copy of a program: the one where later starts knock.
 - Those given to `tt_watch()`. A program with its own loop does not need
   `tt_watch()`; it can wait on its descriptors directly. If it uses it, it must
   read the data when `TT_EVENT_DESCRIPTOR` arrives. Otherwise the event comes
   again and `tt_wait()` never returns 0.
 
 The list changes only when the program calls `tt_watch()`, `tt_unwatch()`,
-`tt_quit()` or `tt_init()`. Never read from, write to or close these
+`tt_hand_over()`, `tt_quit()` or `tt_init()`. Never read from, write to or close these
 descriptors.

@@ -230,6 +230,21 @@ def much(user):
     program.empty()
 
 
+def too_long(user):
+    """A field has no room for this. It takes nothing, and says so."""
+    source = paste_into(False, b"a" * 50000)
+    user.do("key x", "key v ctrl")
+    wait_until(lambda: window("Message") and window("Message").focused, "the message")
+    program.expect("x", "a text that is too long", seconds=0)
+    at_rest()
+    user.do("key Escape")
+    wait_until(lambda: not window("Message") and window("Text test").focused, "the end of it")
+    user.do("key y")
+    program.expect("xy", "typing after a text that is too long")
+    source.kill()
+    program.empty()
+
+
 def never(user):
     """Another program has the clipboard, but does not answer."""
     source = paste_into(False, b"never")
@@ -255,6 +270,7 @@ if all(map(shutil.which, ("wl-copy", "wl-paste") if MANAGER == "sway" else ("xcl
     copying(american)
     passwords(american)
     never(american)
+    too_long(american)
     much(american)
 else:
     print("Not tested, because wl-clipboard or xclip is not installed: the clipboard")

@@ -453,7 +453,8 @@ static int tab_button(tti_picture *picture, tti_rect *rect, int is_pressed)
     enum { AROUND = 6 }; /* the lines of a tab stay */
 
     *rect = tti_rect_sane((tti_rect){rect->x + AROUND / 2, rect->y + TTI_TAB_LOWER + AROUND,
-                                     rect->width - AROUND, rect->height - TTI_TAB_LOWER - 2 * AROUND});
+                                     rect->width - AROUND,
+                                     rect->height - TTI_TAB_LOWER - 2 * AROUND});
     if (is_pressed)
         tti_fill(picture, *rect, TTI_INK);
     return is_pressed ? TTI_PAPER : TTI_INK;

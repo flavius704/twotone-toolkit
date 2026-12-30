@@ -1434,8 +1434,8 @@ static int item_for_key(int window, int key, int modifiers)
     int found = -1;
 
     for (int i = tti_item_after_open(tti_windows[window].item); i >= 0; i = tti_item_after_open(i))
-        if ((found < 0 || tti_items[i].stop) && !tti_items[i].edits && has_key(&tti_items[i], key, modifiers) &&
-            !is_disabled(i) && is_present(owner_of(i))) {
+        if ((found < 0 || tti_items[i].stop) && !tti_items[i].edits &&
+            has_key(&tti_items[i], key, modifiers) && !is_disabled(i) && is_present(owner_of(i))) {
             found = i;
             if (tti_items[i].stop)
                 break;

@@ -1,5 +1,7 @@
 #include "check.h"
 #include "font.h"
+#include "look.h"
+#include "paint.h"
 
 #include <string.h>
 
@@ -47,11 +49,40 @@ static void check_letters(const tti_font *font)
     CHECK(tti_font_letter(font, 0x10041) == NULL); /* not cut to 16 bits */
 }
 
+/* The short way for plain letters gives what the long way does. */
+static void check_plain(void)
+{
+    static const char *const others[] = {"\t", "\xC5\xA1", "\x7F", "\n", "\xFF",
+                                         "\xCC\x8C", "\x1F"};
+    char text[200];
+
+    for (size_t other = 0; other < sizeof others / sizeof *others; other++)
+        for (int at = 0; at < 100; at++) {
+            int length = 100 + (int)strlen(others[other]);
+            const char *end = text + length;
+            int width = 0;
+            int plain;
+            memset(text, 'a', sizeof text);
+            memcpy(text + at, others[other], strlen(others[other]));
+            plain = tti_plain_letters(text, end);
+            CHECK(plain <= at && plain > at - 32 && tti_plain_letters(text + 100, end) == 0);
+            for (const char *here = text; here < end;) {
+                int32_t code = tti_next_within(&here, end);
+                width += code == '\t' ? TTI_TAB_LETTERS * 8
+                                      : tti_letter_width(&tti_font_bold, code);
+            }
+            CHECK(tti_edited_width(&tti_font_bold, text, length, 0) == width);
+            CHECK(tti_edited_width(&tti_font_bold, text, 20, 1) == 20 * TTI_SECRET_STEP ||
+                  at < 20);
+        }
+}
+
 int main(void)
 {
     check_utf8();
     check_letters(&tti_font_normal);
     check_letters(&tti_font_bold);
     check_letters(&tti_font_large);
+    check_plain();
     return CHECK_RESULT();
 }

@@ -46,6 +46,9 @@ int32_t tti_next_character(const char **text);
 /* The same for a part of a text. What is behind its end is not looked at, and a zero within it is
  * not valid. If end is NULL, a zero ends the text. */
 int32_t tti_next_within(const char **text, const char *end);
+/* How many bytes from here on are plain letters for sure, one byte each and nothing special. For
+ * large texts: it looks at many together, and stops at the first group with something else. */
+int tti_plain_letters(const char *text, const char *end);
 
 /* Also counts characters that will be shown as a box. */
 int tti_text_length(const char *text);

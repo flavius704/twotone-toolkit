@@ -112,6 +112,23 @@ int tti_is_mark(int32_t code)
             (code >= 0x20D0 && code <= 0x20FF) || (code >= 0xFE20 && code <= 0xFE2F));
 }
 
+int tti_plain_letters(const char *text, const char *end)
+{
+    enum { TOGETHER = 32 };
+    const char *at = text;
+
+    while (end - at >= TOGETHER) {
+        unsigned others = 0;
+        /* Without a way out in the middle, a compiler can do all of them at once. */
+        for (int i = 0; i < TOGETHER; i++)
+            others |= (unsigned char)(at[i] - ' ') >= 0x7F - ' ';
+        if (others)
+            break;
+        at += TOGETHER;
+    }
+    return (int)(at - text);
+}
+
 int tti_letter_width(const tti_font *font, int32_t code)
 {
     if (font->outlines != NULL)

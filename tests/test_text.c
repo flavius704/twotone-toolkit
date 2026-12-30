@@ -1,4 +1,5 @@
 /* Fields, numbers and text areas, as the user meets them. */
+#include "event.h"
 #include "redraw.h"
 #include "area_rows.h"
 #include "clipboard.h"
@@ -773,6 +774,8 @@ static void check_too_long(void)
     key(window, 'v', TT_CTRL);
     CHECK(!said_something() && tt_text(field, NULL, 0) == TTI_TEXT_MOST);
     tti_clipboard_lost(TTI_CLIPBOARD);
+    if (strcmp(tti_server->name, "x") != 0)
+        return; /* the server knows that nobody has anything, so nobody is asked */
     /* From another program, in parts: one letter too many, and just enough. */
     for (int more = 1; more >= 0; more--) {
         CHECK(tt_set_text(field, "12345") == 0);

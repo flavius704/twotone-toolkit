@@ -103,19 +103,24 @@ static void count_feeds(const tti_editor *editor, int64_t from, tti_part *part)
 {
     int64_t length;
     char before = '\0';
+    /* Not in the part itself: a compiler cannot know that the text is somewhere else, and
+     * would take one byte after the other. Every byte of a large paste comes through here. */
+    int feeds = 0;
+    int returns = 0;
 
-    part->feeds = part->returns = 0;
     for (int64_t to = from + part->length; from < to; from += length) {
         const char *bytes = tti_pieces_at(&editor->text, from, &length);
         length = length < to - from ? length : to - from;
-        part->feeds += bytes[0] == '\n';
-        part->returns += bytes[0] == '\n' && before == '\r';
+        feeds += bytes[0] == '\n';
+        returns += bytes[0] == '\n' && before == '\r';
         for (int64_t i = 1; i < length; i++) {
-            part->feeds += bytes[i] == '\n';
-            part->returns += (bytes[i] == '\n') & (bytes[i - 1] == '\r');
+            feeds += bytes[i] == '\n';
+            returns += (bytes[i] == '\n') & (bytes[i - 1] == '\r');
         }
         before = bytes[length - 1];
     }
+    part->feeds = feeds;
+    part->returns = returns;
 }
 
 /* Divides this part of the text, and puts what comes out at this place of the list. There is
@@ -373,7 +378,14 @@ static int letters_in(const char *bytes, int length, int *invalid)
     while (bytes < end) {
         const char *here = bytes;
         int32_t code;
-        if (*here > '\r' && *here < 0x7F) { /* most of them */
+        if (*here == ' ') { /* at each letter, this would look at the same ones again */
+            bytes += tti_plain_letters(bytes, end);
+            letters += (int)(bytes - here);
+        }
+        if (bytes == end)
+            break;
+        here = bytes;
+        if (*here > '\r' && *here < 0x7F) { /* most of the others */
             letters++;
             bytes++;
             continue;

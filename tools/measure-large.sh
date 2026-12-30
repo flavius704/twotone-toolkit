@@ -1,6 +1,6 @@
 #!/bin/sh
 # A text area with texts of 1, 10 and 100 MB: how long everything takes, and the memory.
-# Usage: measure-large.sh BUILD [x|wayland] [MEGABYTES...]
+# Usage: [NO_WRAP=1] measure-large.sh BUILD [x|wayland] [MEGABYTES...]
 set -eu
 build=$(cd "$1" && pwd)
 server=${2:-x}

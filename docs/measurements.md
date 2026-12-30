@@ -156,36 +156,65 @@ Without enough memory for the keys it takes as long as before, with the same res
 
 `tools/measure-large.sh BUILD x|wayland` on the owner's PC. The window has 900 x 700 pixels.
 Milliseconds from the action until everything is drawn and sent; with two numbers, the usual and the
-longest of 30 to 60 times. The computer also had other work, so each number is the smallest of five
-runs. In single runs under that load, the first screen of the 100 MB took up to 36 ms. "One line" is
-a text without a single line break. Nothing but empty lines takes about as long as ordinary ones.
+longest of 30 to 60 times. The computer also had other work, so each number is the smallest of three
+runs. "One line" is a text without a single line break. Nothing but empty lines takes about as
+long as ordinary ones, only until all of the file is there it is twice as long.
 
 | X | 1 MB, lines | 10 MB, lines | 100 MB, lines | 100 MB, one line |
 |---|---|---|---|---|
-| First screen of a file | 9 | 14 | 10 | 11 |
-| All of the file is there | 12 | 36 | 125 | 183 |
-| To the end (Ctrl+End) | 3 | 6 | 6 | 7 |
-| A letter at the end | 2 / 4 | 3 / 8 | 8 / 9 | 8 / 9 |
-| A letter at the start | 1 / 3 | 1 / 2 | 7 / 8 | 7 / 9 |
-| A letter in the middle | 1 / 2 | 1 / 2 | 7 / 7 | 7 / 9 |
-| Scrolling by three rows | 1 / 2 | 1 / 2 | 1 / 5 | 2 / 6 |
-| Another width of the window | 8 / 10 | 8 / 9 | 7 / 7 | 8 / 11 |
+| First screen of a file | 5 | 7 | 5 | 5 |
+| All of the file is there | 14 | 34 | 181 | 214 |
+| To the end (Ctrl+End) | 3 | 2 | 3 | 4 |
+| A letter at the end | 2 / 4 | 5 / 9 | 5 / 6 | 4 / 5 |
+| A letter at the start | 1 / 2 | 2 / 3 | 4 / 5 | 4 / 5 |
+| A letter in the middle | 2 / 3 | 2 / 3 | 5 / 7 | 4 / 6 |
+| Scrolling by three rows | 1 / 2 | 2 / 2 | 6 / 7 | 6 / 8 |
+| Another width of the window | 8 / 11 | 8 / 10 | 7 / 10 | 8 / 9 |
 | Cutting everything | 1 | 1 | 1 | 1 |
-| Pasting it again | 6 | 7 | 13 | 39 |
-| Memory of the program, MB | 1.7 | 10.7 | 100.8 | 100.8 |
+| Pasting it again | 6 | 10 | 40 | 69 |
+| Memory of the program, MB | 1.7 | 10.7 | 100.9 | 100.9 |
 
 | Wayland (Sway) | 1 MB, lines | 10 MB, lines | 100 MB, lines | 100 MB, one line |
 |---|---|---|---|---|
-| First screen of a file | 8 | 9 | 12 | 19 |
-| All of the file is there | 11 | 30 | 145 | 197 |
-| To the end (Ctrl+End) | 3 | 6 | 7 | 7 |
-| A letter at the end | 2 / 3 | 3 / 8 | 9 / 12 | 9 / 12 |
-| A letter at the start | 2 / 2 | 3 / 4 | 7 / 9 | 8 / 12 |
-| A letter in the middle | 2 / 2 | 2 / 4 | 7 / 9 | 8 / 8 |
-| Scrolling by three rows | 1 / 2 | 2 / 2 | 2 / 6 | 2 / 6 |
+| First screen of a file | 5 | 8 | 4 | 7 |
+| All of the file is there | 13 | 43 | 200 | 234 |
+| To the end (Ctrl+End) | 3 | 3 | 3 | 4 |
+| A letter at the end | 3 / 4 | 5 / 8 | 5 / 8 | 5 / 8 |
+| A letter at the start | 2 / 3 | 2 / 3 | 4 / 6 | 4 / 7 |
+| A letter in the middle | 2 / 4 | 2 / 4 | 5 / 6 | 5 / 7 |
+| Scrolling by three rows | 2 / 2 | 2 / 2 | 6 / 8 | 6 / 7 |
 | Cutting everything | 1 | 1 | 1 | 1 |
-| Pasting it again | 8 | 9 | 15 | 38 |
-| Memory of the program, MB | 1.7 | 10.7 | 100.8 | 100.8 |
+| Pasting it again | 7 | 12 | 42 | 66 |
+| Memory of the program, MB | 1.7 | 10.7 | 100.9 | 100.9 |
+
+The same without breaking long lines, which a program can switch off (`NO_WRAP=1`):
+
+| X, no word wrap | 1 MB, lines | 10 MB, lines | 100 MB, lines | 100 MB, one line |
+|---|---|---|---|---|
+| First screen of a file | 6 | 5 | 5 | 3 |
+| All of the file is there | 16 | 29 | 168 | 82 |
+| To the end (Ctrl+End) | 1 | 1 | 2 | 33 |
+| A letter at the end | 1 / 1 | 2 / 4 | 3 / 4 | 1 / 1 |
+| A letter at the start | 2 / 2 | 2 / 2 | 3 / 4 | 1 / 1 |
+| A letter in the middle | 1 / 2 | 2 / 2 | 3 / 5 | 1 / 1 |
+| Scrolling by three rows | 1 / 3 | 2 / 2 | 5 / 7 | 1 / 1 |
+| Another width of the window | 2 / 3 | 2 / 2 | 5 / 5 | 1 / 2 |
+| Cutting everything | 1 | 1 | 1 | 1 |
+| Pasting it again | 5 | 8 | 39 | 100 |
+| Memory of the program, MB | 1.7 | 10.7 | 100.9 | 100.9 |
+
+| Wayland, no word wrap | 1 MB, lines | 10 MB, lines | 100 MB, lines | 100 MB, one line |
+|---|---|---|---|---|
+| First screen of a file | 5 | 5 | 5 | 2 |
+| All of the file is there | 13 | 34 | 181 | 90 |
+| To the end (Ctrl+End) | 1 | 1 | 2 | 33 |
+| A letter at the end | 1 / 2 | 3 / 4 | 3 / 4 | 1 / 2 |
+| A letter at the start | 2 / 3 | 2 / 2 | 4 / 5 | 1 / 1 |
+| A letter in the middle | 2 / 3 | 2 / 2 | 4 / 6 | 1 / 2 |
+| Scrolling by three rows | 2 / 2 | 2 / 2 | 6 / 7 | 1 / 1 |
+| Cutting everything | 1 | 1 | 1 | 1 |
+| Pasting it again | 5 | 8 | 40 | 100 |
+| Memory of the program, MB | 1.7 | 10.7 | 100.9 | 100.9 |
 
 Under Wayland, Sway changed the width of the window 60 times: at most 6 ms each, with 100 MB, too.
 

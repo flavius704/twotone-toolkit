@@ -147,6 +147,8 @@ int main(int count, char **arguments)
         return 1;
     handle = tt_window("Large", TT_COLOURS_2);
     area = tt_area(handle, "");
+    if (getenv("NO_WRAP") != NULL)
+        tt_set_wrap(area, 0);
     tt_set_size(handle, 900, 700);
     if (tt_show(handle) != 0)
         return 1;

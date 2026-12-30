@@ -308,7 +308,8 @@ void tti_one_copy_stop(void)
             forget(&all_handed[i]);
 }
 
-/* 1 if nobody else is the first copy. The system takes the lock away when a program ends, in
+/* 1 if we are the first copy now, 0 if somebody else is, -1 if there can be none here, for
+ * instance because the folder cannot be written. The system takes the lock away when a program ends, in
  * whatever way. So a socket that is still there is of no use to anybody. */
 static int become_first(const char *path)
 {
@@ -316,12 +317,17 @@ static int become_first(const char *path)
     struct sockaddr_un address;
     char *lock_path = joined(path, ".lock", "");
     int is_first = 0;
+    int is_taken = 0;
 
-    if (lock_path == NULL)
-        return 0;
+    if (lock_path == NULL || !fill_address(&address, path)) {
+        free(lock_path);
+        return -1;
+    }
     lock = open(lock_path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
     free(lock_path);
-    if (lock >= 0 && fcntl(lock, F_SETLK, &whole) == 0 && fill_address(&address, path)) {
+    if (lock >= 0 && fcntl(lock, F_SETLK, &whole) != 0) {
+        is_taken = errno == EAGAIN || errno == EACCES;
+    } else if (lock >= 0) {
         unlink(path);
         door = new_socket();
         is_first = door >= 0 &&
@@ -338,7 +344,7 @@ static int become_first(const char *path)
         free(door_path);
         door_path = NULL;
     }
-    return is_first;
+    return is_first ? 1 : is_taken ? 0 : -1;
 }
 
 /* ---- The second start ---- */
@@ -444,7 +450,7 @@ int tt_hand_over(const char *program, const char *const *files, int count, int w
     path = path_of(program);
     message = path == NULL ? NULL : message_of(files, count, wait, &size);
     /* Whatever goes wrong from here on: the program opens a window of its own. */
-    while (message != NULL && !is_given && !is_hopeless && !become_first(path)) {
+    while (message != NULL && !is_given && !is_hopeless && become_first(path) == 0) {
         is_given = give(path, message, size, end, &is_hopeless);
         if (!is_given && !is_hopeless) { /* it is just starting, or just ending */
             if (time_until(end) == 0)

@@ -283,6 +283,7 @@ int main(int count, char **arguments)
     char path[600];
     char command[700];
     DIR *found;
+    int64_t before;
 
     if (count > 2)
         return be_started(count, arguments);
@@ -317,6 +318,15 @@ int main(int count, char **arguments)
     CHECK(is_first());
     check_crash();
     check_together();
+    /* In a folder that is too deep for a socket, or that nobody can write, it only cannot work.
+     * That takes no time. */
+    before = clock_ms();
+    snprintf(path, sizeof path, "%s/%0100d", folder, 0);
+    CHECK(mkdir(path, 0700) == 0 && setenv("XDG_RUNTIME_DIR", path, 1) == 0);
+    CHECK(tt_init(TT_API_1) == 0 && tt_hand_over(name, NULL, 0, 0) == 0);
+    CHECK(tt_descriptors(NULL, 0) == 2 && clock_ms() - before < 900);
+    tt_quit();
+    setenv("XDG_RUNTIME_DIR", folder, 1);
     /* A folder that others can open is not used. */
     snprintf(path, sizeof path, "%s/twotone", folder);
     CHECK(chmod(path, 0755) == 0 && is_first());

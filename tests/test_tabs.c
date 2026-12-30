@@ -251,7 +251,8 @@ static void check_many(void)
 
 int main(void)
 {
-    static void (*const checks[])(void) = {check_calls, check_removing, check_documents, check_many};
+    static void (*const checks[])(void) = {check_calls, check_removing, check_documents,
+                                           check_many};
 
     setenv("TT_SCALE", "1", 1);
     for (size_t i = 0; i < sizeof checks / sizeof *checks; i++) {

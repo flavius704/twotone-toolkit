@@ -58,9 +58,9 @@ program, the same one in C, C++, Python and Rust.
 
 | | |
 |---|---|
-| Structure | windows, dialogs, menus, panels, scrolled areas, pages with tabs, grids |
+| Structure | windows, dialogs, tool windows, menus in menus, panels, scrolled areas, pages with tabs, tabs for documents, grids |
 | Choices | buttons, checkboxes, options, drop-down lists, sliders, progress bars |
-| Text | labels, fields, passwords, numbers, text areas; dead keys, compose key, clipboard |
+| Text | labels, fields, passwords, numbers, text areas for files of any size; dead keys, compose key, clipboard |
 | Data | lists, tables that can be sorted, logs, pictures in two or all colours |
 | Asking | messages, questions for a line, a file or a folder, context menus, a line of help |
 

@@ -11,7 +11,8 @@ static int advance_of(const tti_font *font, int32_t code, int secret)
 {
     if (secret)
         return TTI_SECRET_STEP;
-    return code == '\t' ? TTI_TAB_LETTERS * tti_letter_width(font, ' ') : tti_letter_width(font, code);
+    return code == '\t' ? TTI_TAB_LETTERS * tti_letter_width(font, ' ')
+                        : tti_letter_width(font, code);
 }
 
 /* Without the limit that labels have: the cursor stands after a text of any length. An int is
@@ -19,10 +20,18 @@ static int advance_of(const tti_font *font, int32_t code, int secret)
 int tti_edited_width(const tti_font *font, const char *text, int length, int secret)
 {
     const char *end = text + length;
+    int is_even = font->width > 0 && !secret;
     int width = 0;
 
-    while (text < end)
-        width += advance_of(font, tti_next_within(&text, end), secret);
+    while (text < end) {
+        int plain = is_even ? tti_plain_letters(text, end) : 0;
+        width += plain * font->width;
+        text += plain;
+        /* At least one, or a letter with an accent would be looked at again for ever. */
+        do
+            width += text < end ? advance_of(font, tti_next_within(&text, end), secret) : 0;
+        while (text < end && (!is_even || *text != ' '));
+    }
     return width;
 }
 

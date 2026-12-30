@@ -1847,14 +1847,16 @@ static void open_toplevel(int window, const tti_opening *opening)
     wayland_set_least(window, w->least_width, w->least_height);
 }
 
-/* A menu hangs below its title, a submenu beside its row. If there is no room, the server moves it, and if it is wider
- * than the screen, the server makes it narrower. */
+/* A menu hangs below its title, a submenu beside its row. If there is no room, the server moves
+ * it, and if it is wider than the screen, the server makes it narrower. */
 static void open_popup(int window, const tti_opening *opening)
 {
     wayland_window *w = &windows[window];
     struct xdg_positioner *positioner = xdg_wm_base_create_positioner(shell);
     int left = surface_units(w, opening->anchor.x);
     int top = surface_units(w, opening->anchor.y);
+    uint32_t other_side = opening->is_beside ? XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X
+                                             : XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y;
 
     xdg_positioner_set_size(positioner, surface_units(w, opening->width),
                             surface_units(w, opening->height));
@@ -1867,9 +1869,7 @@ static void open_popup(int window, const tti_opening *opening)
     xdg_positioner_set_constraint_adjustment(positioner,
                                              XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
                                                  XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_X |
-                                                 (opening->is_beside
-                                                      ? XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X
-                                                      : XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y) |
+                                                 other_side |
                                                  XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y);
     w->popup = xdg_surface_get_popup(w->xdg_surface, windows[opening->owner].xdg_surface,
                                      positioner);

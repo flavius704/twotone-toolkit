@@ -89,7 +89,8 @@ static int hides(const tti_field *field) { return field->editor.secret && !field
 
 static int width_until(const tti_field *field, int64_t at)
 {
-    return tti_edited_width(&tti_font_normal, tti_editor_text(&field->editor), (int)at, hides(field));
+    return tti_edited_width(&tti_font_normal, tti_editor_text(&field->editor), (int)at,
+                            hides(field));
 }
 
 /* What stands at the end of its frame. */
@@ -167,8 +168,8 @@ static int64_t place_at(int index, int x, int y)
 
     if (has_lines(item))
         return tti_area_place_at(index, x, y);
-    return tti_edited_place(&tti_font_normal, tti_editor_text(&field->editor), (int)field->editor.text.length,
-                            hides(field), x - start_of(item, &cut));
+    return tti_edited_place(&tti_font_normal, tti_editor_text(&field->editor),
+                            (int)field->editor.text.length, hides(field), x - start_of(item, &cut));
 }
 
 /* ---- Drawing ---- */
@@ -181,7 +182,8 @@ static void draw_line(tti_picture *picture, const tti_item *item, int state)
     tti_rect room;
     int cut;
     int start = start_of(item, &cut);
-    tti_edited line = {&tti_font_normal, tti_editor_text(editor), (int)editor->text.length, 0, 0, -1, hides(field)};
+    tti_edited line = {&tti_font_normal, tti_editor_text(editor), (int)editor->text.length,
+                       0, 0, -1, hides(field)};
 
     tti_paint_field(picture, frame, cut, state);
     room = tti_field_room(frame, cut, state);

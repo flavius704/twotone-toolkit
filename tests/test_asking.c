@@ -291,6 +291,22 @@ static void check_submenus(void)
     tti_pointer(tti_window_find(window), TTI_RELEASE, at.x, at.y, 0);
     CHECK(pressed() == one && tti_menu_window() < 0);
 
+    /* With a finger, which presses at once and is nowhere in between. */
+    point(TTI_PRESS, file);
+    point(TTI_RELEASE, file);
+    settle();
+    at_row(TTI_PRESS, recent);
+    at_row(TTI_RELEASE, recent);
+    settle();
+    CHECK(is_seen(one) && is_drawn_completely());
+    at_row(TTI_PRESS, older);
+    at_row(TTI_RELEASE, older);
+    settle();
+    CHECK(is_seen(two) && pressed() == 0);
+    at_row(TTI_PRESS, two);
+    at_row(TTI_RELEASE, two);
+    CHECK(pressed() == two && tti_menu_window() < 0);
+
     /* It grows while it is open, gets disabled, and one that is empty does not open. */
     key(window, TT_KEY_F1 + 9, 0);
     key(window, TT_KEY_DOWN, 0);
