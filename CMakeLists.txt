@@ -55,6 +55,7 @@ set(sources
     src/clipboard.c
     src/ask.c
     src/chooser.c
+    src/font_chooser.c
     src/folder.c
     src/places.c
     src/layout.c

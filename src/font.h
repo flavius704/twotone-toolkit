@@ -37,6 +37,9 @@ extern const tti_font tti_font_normal; /* 8 x 16 */
 extern const tti_font tti_font_bold;   /* 8 x 16 */
 extern const tti_font tti_font_large;  /* 16 x 32, bold */
 
+/* The size of the built-in font that is nearest: 16 or 32. */
+int tti_built_in_size(int size);
+
 /* The rows of a letter, or NULL if the font does not have it. */
 const unsigned char *tti_font_letter(const tti_font *font, int32_t code);
 

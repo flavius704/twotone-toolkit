@@ -87,7 +87,8 @@ even with a timeout of 0. The program never has to wait for "can be written".
 
 - The connection to the X or Wayland server.
 - One that `tt_wake()` uses. So `tt_wake()` works from another thread here too. While a
-  file chooser is open, it also becomes readable when more of a folder has been read; and while
+  file chooser is open, it also becomes readable when more of a folder has been read; while a
+  font chooser is open, when the fonts of the system are known; and while
   a text area reads a file or counts the lines of a large text, until that is finished.
 - After `tt_hand_over()`, in the first copy of a program: the one where later starts knock.
 - Those given to `tt_watch()`. A program with its own loop does not need

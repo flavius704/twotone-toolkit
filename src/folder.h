@@ -41,6 +41,8 @@ int tti_folder_look(const char *path);
 int tti_folder_make(const char *path);
 /* What tti_places() finds. */
 int tti_folder_places(const char *home, const char *file, const char *mounts);
+/* What tti_system_fonts_text() finds: the first time, fontconfig may look through all files. */
+int tti_folder_fonts(const char *name);
 /* A byte each time when something is mounted or removed. TT_ERROR_NOT_SUPPORTED if this
  * system does not tell. */
 int tti_folder_watch_mounts(void);

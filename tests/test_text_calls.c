@@ -398,13 +398,13 @@ static void check_random(int rounds)
 }
 
 /* Only the window that has the keyboard shows a cursor. */
-static void check_cursor(void)
+static void check_cursor(int item)
 {
     int at = tti_window_find(window);
     int stride, height;
     unsigned char *without;
 
-    CHECK(tt_set_text(area, "text") == 0 && tt_set_focus(area) == 0);
+    CHECK(tt_set_text(item, "text") == 0 && tt_set_focus(item) == 0);
     tti_keyboard_left(at);
     settle();
     stride = tti_windows[at].picture.stride;
@@ -443,7 +443,8 @@ int main(int count, char **arguments)
     check_edit();
     check_number();
     check_look();
-    check_cursor();
+    check_cursor(area);
+    check_cursor(tt_field(window, ""));
     check_random(count > 1 ? atoi(arguments[1]) : 40);
     tt_quit();
     return CHECK_RESULT();

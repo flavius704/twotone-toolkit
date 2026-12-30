@@ -106,12 +106,13 @@ twotone_program(test_data)
 twotone_program(test_asking)
 twotone_program(test_widths)
 twotone_program(test_questions)
+twotone_program(test_fonts)
 twotone_program(test_mounts)
 twotone_program(random_program)
 twotone_program(large_program) # for tools/measure-large.sh
 foreach(name test_cut test_items test_structure test_choices test_text test_area test_tabs
              test_text_calls test_one_copy test_together test_data test_asking test_widths test_questions
-             test_mounts random_program large_program)
+             test_fonts test_mounts random_program large_program)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
 if(TWOTONE_HAS_STRCOLL_L)
@@ -173,7 +174,7 @@ foreach(server ${servers})
     foreach(name test_wait test_loop test_lost test_again test_closed test_cut test_items
                  test_structure test_choices test_text test_area test_tabs
                  test_text_calls test_one_copy test_together test_data test_asking
-                 test_widths test_questions)
+                 test_widths test_questions test_fonts)
         server_test(${name} ${server} $<TARGET_FILE:${name}>)
     endforeach()
     set_property(TEST test_cut_${server} APPEND PROPERTY ENVIRONMENT

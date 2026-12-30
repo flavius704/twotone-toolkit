@@ -1,0 +1,528 @@
+/* Choosing a font. It has a few fonts of its own: copies of some that this system has, so that
+ * a file can be damaged or go away. Ends with 77 if there are none, or no fontconfig. */
+#include "redraw.h"
+#include "system_font.h"
+#include "user.h"
+
+#include <dirent.h>
+#include <poll.h>
+#include <stdio.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static char place[] = "/tmp/twotone-fonts-XXXXXX";
+static char original[3][1000]; /* where the system has them */
+static char same_width[600], bold[600], other[600]; /* exact names */
+static int window, button;
+
+static int part(int dialog, int kind, int number)
+{
+    for (int i = tti_item_find(dialog); i >= 0; i = tti_item_after(i))
+        if (tti_items[i].kind == kind && number-- == 0)
+            return tti_item_handle(i);
+    return 0;
+}
+
+enum { SEARCH, STYLE, SIZE }; /* the fields and the lists, from the left */
+enum { USUAL, CANCEL, CONFIRM };
+
+static int field(int question, int which) { return part(question, TTI_FIELD, which); }
+static int list(int question, int which) { return part(question, TTI_LIST, which); }
+
+static int value(int item)
+{
+    int result = -100;
+
+    CHECK(tt_value(item, &result) == 0);
+    return result;
+}
+
+static int has(int item, const char *text)
+{
+    char buffer[2000] = "";
+
+    if (tt_text(item, buffer, sizeof buffer) >= 0 && strcmp(buffer, text) == 0)
+        return 1;
+    fprintf(stderr, "\"%s\" and not \"%s\"\n", buffer, text);
+    return 0;
+}
+
+/* The text of the row that is chosen, or "". */
+static const char *chosen(int question, int which)
+{
+    static char text[1000];
+
+    text[0] = '\0';
+    if (value(list(question, which)) >= 0)
+        tt_cell(list(question, which), value(list(question, which)), 0, text, sizeof text);
+    return text;
+}
+
+/* fontconfig looks for new fonts at most once a second. It compares the dates of the folders in
+ * whole seconds, so it does not see a change in the second of its last look. */
+static void let_a_second_pass(void) { poll(NULL, 0, 1100); }
+
+/* Is the family of this font in the list? */
+static int has_row(int question, const char *name)
+{
+    char text[1000];
+
+    for (int i = 1; i < tt_count(list(question, 0)); i++)
+        if (tt_cell(list(question, 0), i, 0, text, sizeof text) > 0 &&
+            strncmp(name + 6, text, strlen(text)) == 0 && name[6 + strlen(text)] == ':')
+            return 1;
+    return 0;
+}
+
+static int is_enabled(int item) { return !tti_items[tti_item_find(item)].disabled; }
+
+static void click(int item)
+{
+    settle();
+    point(TTI_PRESS, item);
+    point(TTI_RELEASE, item);
+    settle();
+}
+
+static void write_into(int question, int which, const char *text)
+{
+    tt_set_focus(field(question, which));
+    key(question, 'a', TT_CTRL);
+    key(question, TT_KEY_DELETE, 0);
+    while (*text != '\0')
+        key(question, tti_next_character(&text), 0);
+    settle();
+}
+
+/* Presses Enter. The answer, or -1 if there is none. */
+static int answer(int question, char *name, int size)
+{
+    key(question, TT_KEY_ENTER, 0);
+    while (tt_wait(&event, 100) > 0)
+        if (event.type == TT_EVENT_ANSWER) {
+            CHECK(event.item == question && event.window == window);
+            CHECK(tt_answer(question, name, size) == (int)strlen(name));
+            return event.value;
+        }
+    return -1;
+}
+
+static int ask(const char *name, int size, int flags)
+{
+    int question = tt_ask_font(window, "Font", name, size, flags);
+
+    CHECK(question > 0);
+    for (int i = 0; i < 500; i++) { /* until all fonts are known */
+        char text[100] = "";
+        settle();
+        tt_cell(list(question, 0), tt_count(list(question, 0)) - 1, 0, text, sizeof text);
+        if (strncmp(text, "Looking", 7) != 0)
+            return question;
+    }
+    CHECK(!"the fonts never came");
+    return question;
+}
+
+/* ---- Our own fonts ---- */
+
+static int find_original(const char *wanted, char *path, int size)
+{
+    char command[200];
+    FILE *found;
+    size_t count;
+
+    snprintf(command, sizeof command,
+             "fc-match -f '%%{file}' '%s:lang=lt:scalable=true:color=false' 2> /dev/null", wanted);
+    found = popen(command, "r");
+    count = found == NULL ? 0 : fread(path, 1, (size_t)size - 1, found);
+    path[count] = '\0';
+    return found != NULL && pclose(found) == 0 && path[0] == '/';
+}
+
+static void own_path(char *path, int size, int number)
+{
+    snprintf(path, (size_t)size, "%s/%d%s", place, number, strrchr(original[number], '.'));
+}
+
+/* Only the first bytes, if there shall not be more. */
+static void copy_font(int number, long most)
+{
+    char path[1000];
+    FILE *from = fopen(original[number], "rb");
+    FILE *to;
+    int byte;
+
+    own_path(path, sizeof path, number);
+    to = fopen(path, "wb");
+    CHECK(from != NULL && to != NULL);
+    while (from != NULL && to != NULL && most-- > 0 && (byte = getc(from)) != EOF)
+        putc(byte, to);
+    if (from != NULL)
+        fclose(from);
+    if (to != NULL)
+        CHECK(fclose(to) == 0);
+}
+
+static void write_settings(const char *name, const char *folder)
+{
+    char path[1000];
+    FILE *file;
+
+    snprintf(path, sizeof path, "%s/%s", place, name);
+    file = fopen(path, "w");
+    CHECK(file != NULL);
+    if (file == NULL)
+        exit(1);
+    fprintf(file, "<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"fonts.dtd\"><fontconfig>"
+                  "<dir>%s</dir><cachedir>%s/cache-%s</cachedir>"
+                  "<config><rescan><int>1</int></rescan></config></fontconfig>\n",
+            folder, place, name);
+    CHECK(fclose(file) == 0);
+}
+
+static void use_settings(const char *name)
+{
+    char path[1000];
+
+    snprintf(path, sizeof path, "%s/%s", place, name);
+    setenv("FONTCONFIG_FILE", path, 1);
+}
+
+/* What the list says of a font: a text of its own for each, in three parts. */
+static void learn_names(void)
+{
+    size_t length = 0;
+    char *text;
+
+    CHECK(tti_can_list_fonts());
+    text = tti_system_fonts_text("", &length);
+    CHECK(text != NULL && length > 0 && text[0] == '\0' && text[length - 1] == '\0');
+    for (const char *at = text + 1; text != NULL && at < text + length;) {
+        const char *family = at + strlen(at) + 1;
+        const char *style = family + strlen(family) + 1;
+        int is_same = 0, slant, width, weight;
+        char *name;
+        CHECK(sscanf(at, "%d %d %d %d", &is_same, &slant, &width, &weight) == 4);
+        name = !is_same ? other : weight > 100 ? bold : same_width;
+        CHECK(name[0] == '\0');
+        snprintf(name, sizeof same_width, "exact:%s:%s", family, style);
+        at = style + strlen(style) + 1;
+    }
+    free(text);
+    CHECK(tti_system_fonts_text("sans", &length) != NULL);
+}
+
+static void clean(const char *path)
+{
+    DIR *folder = opendir(path);
+    const struct dirent *entry;
+
+    while (folder != NULL && (entry = readdir(folder)) != NULL) {
+        char inner[2000];
+        if (entry->d_name[0] == '.' &&
+            (entry->d_name[1] == '\0' || strcmp(entry->d_name, "..") == 0))
+            continue;
+        snprintf(inner, sizeof inner, "%s/%s", path, entry->d_name);
+        if (unlink(inner) != 0)
+            clean(inner);
+    }
+    if (folder != NULL)
+        closedir(folder);
+    CHECK(rmdir(path) == 0);
+}
+
+/* ---- The checks ---- */
+
+static void check_arguments(void)
+{
+    CHECK(tt_ask_font(0, "Font", "", 16, 0) == TT_ERROR_HANDLE);
+    CHECK(tt_ask_font(button, "Font", "", 16, 0) == TT_ERROR_HANDLE);
+    CHECK(tt_ask_font(window, NULL, "", 16, 0) == TT_ERROR_VALUE);
+    CHECK(tt_ask_font(window, "Font", NULL, 16, 0) == TT_ERROR_VALUE);
+    CHECK(tt_ask_font(window, "Font", "", 7, 0) == TT_ERROR_VALUE);
+    CHECK(tt_ask_font(window, "Font", "", 201, 0) == TT_ERROR_VALUE);
+    CHECK(tt_ask_font(window, "Font", "", 16, 2) == TT_ERROR_VALUE);
+}
+
+static void check_choosing(void)
+{
+    int question = ask("", 16, TT_FONT_SAME_WIDTH);
+    char name[1000] = "?";
+    char family[600];
+    int rows;
+
+    CHECK(strcmp(chosen(question, 0), "Terminus (built in)") == 0);
+    CHECK(strcmp(chosen(question, 1), "Normal") == 0 && has(field(question, STYLE), "Normal"));
+    CHECK(strcmp(chosen(question, 2), "16") == 0 && tt_count(list(question, 2)) == 2);
+    CHECK(has_frame(list(question, 0)) && is_drawn_completely());
+    rows = tt_count(list(question, 0));
+    CHECK(value(part(question, TTI_CHECK, 0)) == 1);
+    click(part(question, TTI_CHECK, 0));
+    CHECK(tt_count(list(question, 0)) > rows);
+    click(part(question, TTI_CHECK, 0));
+    CHECK(tt_count(list(question, 0)) == rows && rows == 2);
+
+    /* Another font keeps the size, and has a normal style at first. */
+    tt_set_focus(list(question, 0));
+    key(question, TT_KEY_DOWN, 0);
+    settle();
+    snprintf(family, sizeof family, "%s", chosen(question, 0));
+    CHECK(strncmp(same_width + 6, family, strlen(family)) == 0);
+    CHECK(strcmp(chosen(question, 1), strrchr(same_width, ':') + 1) == 0);
+    CHECK(strcmp(chosen(question, 2), "16") == 0 && tt_count(list(question, 2)) > 20);
+    CHECK(is_drawn_completely());
+
+    write_into(question, SIZE, "7");
+    CHECK(!is_enabled(part(question, TTI_BUTTON, CONFIRM)) && value(list(question, 2)) == -1);
+    CHECK(answer(question, name, sizeof name) == -1);
+    write_into(question, SIZE, "201");
+    CHECK(!is_enabled(part(question, TTI_BUTTON, CONFIRM)));
+    write_into(question, SIZE, "2x");
+    CHECK(!is_enabled(part(question, TTI_BUTTON, CONFIRM)));
+    write_into(question, SIZE, "24");
+    CHECK(is_enabled(part(question, TTI_BUTTON, CONFIRM)));
+    CHECK(strcmp(chosen(question, 2), "24") == 0);
+    write_into(question, SIZE, "19"); /* not in the list, but possible */
+    CHECK(value(list(question, 2)) == -1);
+    if (bold[0] != '\0') {
+        write_into(question, STYLE, "nothing");
+        CHECK(strcmp(chosen(question, 1), strrchr(same_width, ':') + 1) == 0);
+        write_into(question, STYLE, "bold");
+        CHECK(strcmp(chosen(question, 1), strrchr(bold, ':') + 1) == 0);
+        CHECK(has(field(question, STYLE), "bold"));
+    }
+    CHECK(answer(question, name, sizeof name) == 19);
+    CHECK(strcmp(name, bold[0] != '\0' ? bold : same_width) == 0);
+    CHECK(tt_set_font(button, name, 19) == 0);
+}
+
+/* Each exact name is a font of its own, and looks like it. */
+static void check_exact(void)
+{
+    const tti_picture *picture = &tti_windows[tti_window_find(window)].picture;
+    size_t size;
+    unsigned char *normal;
+
+    if (bold[0] == '\0')
+        return;
+    CHECK(tt_set_font(button, same_width, 30) == 0);
+    settle();
+    size = (size_t)picture->stride * (size_t)picture->height;
+    normal = malloc(size);
+    CHECK(normal != NULL);
+    memcpy(normal, picture->bits, size);
+    CHECK(tt_set_font(button, bold, 30) == 0);
+    settle();
+    CHECK(size == (size_t)picture->stride * (size_t)picture->height &&
+          memcmp(normal, picture->bits, size) != 0);
+    CHECK(tt_set_font(button, same_width, 30) == 0);
+    settle();
+    CHECK(size == (size_t)picture->stride * (size_t)picture->height &&
+          memcmp(normal, picture->bits, size) == 0);
+    free(normal);
+}
+
+/* The built-in font has only two sizes. */
+static void check_built_in(void)
+{
+    char name[1000] = "?";
+    int question = ask(same_width, 24, 0);
+
+    CHECK(strcmp(chosen(question, 2), "24") == 0);
+    tt_set_focus(list(question, 0));
+    key(question, TT_KEY_HOME, 0);
+    settle();
+    CHECK(strcmp(chosen(question, 0), "Terminus (built in)") == 0);
+    CHECK(strcmp(chosen(question, 2), "32") == 0 && has(field(question, SIZE), "32"));
+    CHECK(answer(question, name, sizeof name) == 32 && name[0] == '\0');
+}
+
+/* It opens with what the program has. */
+static void check_beginning(void)
+{
+    char name[1000] = "?";
+    int question = ask(other, 40, TT_FONT_SAME_WIDTH);
+
+    /* It is not among those that are shown, but it stays until the user takes another one. */
+    CHECK(value(list(question, 0)) == -1 && strcmp(chosen(question, 2), "40") == 0);
+    CHECK(answer(question, name, sizeof name) == 40 && strcmp(name, other) == 0);
+    question = ask(same_width, 40, 0);
+    CHECK(strncmp(same_width + 6, chosen(question, 0), strlen(chosen(question, 0))) == 0);
+    key(question, TT_KEY_ESCAPE, 0);
+    while (tt_wait(&event, 100) > 0 && event.type != TT_EVENT_ANSWER)
+        ;
+    CHECK(event.type == TT_EVENT_ANSWER && event.value == 0);
+    /* Whatever fontconfig takes for this, it is one of ours. */
+    question = ask("no such font", 40, 0);
+    CHECK(value(list(question, 0)) > 0);
+    CHECK(answer(question, name, sizeof name) == 40 && strncmp(name, "exact:", 6) == 0);
+    /* The size of the built-in one is the nearest. */
+    question = ask("", 40, 0);
+    CHECK(answer(question, name, sizeof name) == 32 && name[0] == '\0');
+}
+
+static void check_search(void)
+{
+    char name[1000] = "?";
+    char part_of[sizeof same_width];
+    int question = ask("", 16, 0);
+    const char *family;
+
+    CHECK(tt_count(list(question, 0)) >= 3);
+    key(question, 'f', TT_CTRL);
+    settle();
+    CHECK(has_frame(field(question, SEARCH)));
+    write_into(question, SEARCH, "zzzz");
+    CHECK(tt_count(list(question, 0)) == 1 && value(list(question, 0)) == -1);
+    CHECK(!is_enabled(part(question, TTI_BUTTON, CONFIRM)));
+    CHECK(answer(question, name, sizeof name) == -1);
+    write_into(question, SEARCH, "ERMÌN"); /* neither capitals nor accents matter */
+    CHECK(tt_count(list(question, 0)) == 1 && value(list(question, 0)) == 0);
+    CHECK(is_enabled(part(question, TTI_BUTTON, CONFIRM)));
+    /* The first one that is found is chosen, so Enter takes what is seen. */
+    snprintf(part_of, sizeof part_of, "%s", same_width + 6);
+    if (strchr(part_of, ':') != NULL)
+        *strchr(part_of, ':') = '\0';
+    write_into(question, SEARCH, part_of);
+    family = chosen(question, 0);
+    CHECK(strncmp(same_width + 6, family, strlen(family)) == 0);
+    CHECK(answer(question, name, sizeof name) == 16);
+    CHECK(strcmp(name, same_width) == 0);
+
+    question = ask(same_width, 30, 0);
+    write_into(question, SEARCH, part_of);
+    click(part(question, TTI_BUTTON, USUAL));
+    CHECK(has(field(question, SEARCH), "") && has(field(question, SIZE), "16"));
+    CHECK(strcmp(chosen(question, 0), "Terminus (built in)") == 0);
+    CHECK(tt_count(list(question, 0)) >= 3);
+    CHECK(tt_close(question) == 0);
+}
+
+/* The font is there no more: the built-in one, and not what looks like it. */
+static void check_gone(void)
+{
+    char path[1000];
+    char name[1000] = "?";
+    int question;
+
+    CHECK(tt_set_font(button, "exact:No Such Font:Regular", 23) == 1);
+    CHECK(tti_items[tti_item_find(button)].font->height == 16);
+    CHECK(tt_set_font(button, "exact:No Such Font:Regular", 24) == 1);
+    CHECK(tti_items[tti_item_find(button)].font->height == 32);
+    CHECK(tt_set_font(button, "exact:no style", 24) == TT_ERROR_VALUE);
+    CHECK(tt_set_font(button, "", 16) == 0);
+    question = ask("exact:No Such Font:Regular", 24, 0);
+    CHECK(strcmp(chosen(question, 0), "Terminus (built in)") == 0);
+    CHECK(answer(question, name, sizeof name) == 32 && name[0] == '\0');
+
+    /* It goes, or breaks, while its window is open. */
+    for (int damaged = 0; damaged < 2; damaged++) {
+        CHECK(tt_set_font(button, "", 16) == 0);
+        tti_system_fonts_forget();
+        own_path(path, sizeof path, 2);
+        question = ask("", 16, 0);
+        let_a_second_pass();
+        CHECK(unlink(path) == 0);
+        if (damaged)
+            copy_font(2, 200);
+        CHECK(tt_set_font(button, other, 30) == 1);
+        for (int i = 0; i < tt_count(list(question, 0)); i++) {
+            const char *family = chosen(question, 0);
+            if (strncmp(other + 6, family, strlen(family)) == 0 && family[0] != '\0')
+                break;
+            key(question, TT_KEY_DOWN, 0);
+            settle();
+        }
+        CHECK(!is_enabled(part(question, TTI_BUTTON, CONFIRM)));
+        CHECK(answer(question, name, sizeof name) == -1);
+        CHECK(is_drawn_completely());
+        click(part(question, TTI_BUTTON, USUAL));
+        CHECK(answer(question, name, sizeof name) == 16 && name[0] == '\0');
+        /* The next window has only fonts that can be used: this one is left out, until it is
+         * there again. */
+        question = ask("", 16, 0);
+        CHECK(!has_row(question, other));
+        CHECK(tt_close(question) == 0);
+        let_a_second_pass();
+        CHECK(unlink(path) == (damaged ? 0 : -1));
+        copy_font(2, 1L << 30);
+        question = ask("", 16, 0);
+        CHECK(has_row(question, other));
+        CHECK(tt_close(question) == 0);
+    }
+    CHECK(tt_set_font(button, other, 30) == 0);
+}
+
+static void open_window(void)
+{
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Fonts", 2);
+    button = tt_button(window, "Letters");
+    CHECK(tt_show(window) == 0);
+    settle();
+}
+
+/* fontconfig sees the fonts of the system for the first time, which takes long. The window is
+ * there nevertheless. In a process of its own, because fontconfig reads its settings once. */
+static int check_slow_list(void)
+{
+    char all[1000];
+    int question;
+    int count;
+
+    snprintf(all, sizeof all, "%s", original[0]);
+    for (int i = 0; i < 2 && strrchr(all, '/') != all; i++)
+        *strrchr(all, '/') = '\0';
+    write_settings("slow", all);
+    use_settings("slow");
+    open_window();
+    question = tt_ask_font(window, "Font", "", 16, 0);
+    count = tt_count(list(question, 0));
+    CHECK(question > 0 && strcmp(chosen(question, 0), "Terminus (built in)") == 0);
+    CHECK(tt_close(question) == 0); /* in the middle of it */
+    question = ask("", 16, 0);
+    CHECK(tt_count(list(question, 0)) >= count);
+    CHECK(strcmp(chosen(question, 0), "Terminus (built in)") == 0);
+    tt_quit();
+    return CHECK_RESULT();
+}
+
+int main(void)
+{
+    static const char *const wanted[] = {"monospace:style=Book,Regular", "monospace:bold",
+                                         "sans"};
+    int status = 0;
+    pid_t child;
+
+    setenv("TT_SCALE", "1", 1);
+    for (int i = 0; i < 3; i++)
+        if (!find_original(wanted[i], original[i], sizeof original[i]))
+            return 77;
+    if (!tti_can_list_fonts() || mkdtemp(place) == NULL)
+        return 77;
+    child = fork();
+    if (child == 0)
+        exit(check_slow_list());
+    CHECK(waitpid(child, &status, 0) == child && status == 0);
+    for (int i = 0; i < 3; i++)
+        copy_font(i, 1L << 30);
+    write_settings("own", place);
+    use_settings("own");
+    open_window();
+    learn_names();
+    if (same_width[0] == '\0' || other[0] == '\0') {
+        fprintf(stderr, "this system has no two fonts for this test\n");
+        clean(place);
+        return 77;
+    }
+    check_arguments();
+    check_choosing();
+    check_exact();
+    check_built_in();
+    check_beginning();
+    check_search();
+    check_gone();
+    tt_quit();
+    clean(place);
+    return CHECK_RESULT();
+}

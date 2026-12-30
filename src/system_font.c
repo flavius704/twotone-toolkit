@@ -8,6 +8,7 @@
 #include <dlfcn.h>
 #include <fontconfig/fontconfig.h>
 #include <ft2build.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include FT_FREETYPE_H
@@ -25,6 +26,16 @@ static struct {
     FcResult (*PatternGetString)(const FcPattern *, const char *, int, FcChar8 **);
     FcResult (*PatternGetInteger)(const FcPattern *, const char *, int, int *);
     void (*PatternDestroy)(FcPattern *);
+    FcPattern *(*PatternCreate)(void);
+    FcBool (*PatternAddString)(FcPattern *, const char *, const FcChar8 *);
+    FcResult (*PatternGetBool)(const FcPattern *, const char *, int, FcBool *);
+    FcResult (*PatternGetCharSet)(const FcPattern *, const char *, int, FcCharSet **);
+    FcBool (*CharSetHasChar)(const FcCharSet *, FcChar32);
+    FcObjectSet *(*ObjectSetCreate)(void);
+    FcBool (*ObjectSetAdd)(FcObjectSet *, const char *);
+    void (*ObjectSetDestroy)(FcObjectSet *);
+    FcFontSet *(*FontList)(FcConfig *, FcPattern *, FcObjectSet *);
+    void (*FontSetDestroy)(FcFontSet *);
 
     FT_Error (*Init_FreeType)(FT_Library *);
     FT_Error (*Done_FreeType)(FT_Library);
@@ -100,6 +111,16 @@ static int load_libraries(void)
            find_function(fc, "FcPatternGetString", &use.PatternGetString) &&
            find_function(fc, "FcPatternGetInteger", &use.PatternGetInteger) &&
            find_function(fc, "FcPatternDestroy", &use.PatternDestroy) &&
+           find_function(fc, "FcPatternCreate", &use.PatternCreate) &&
+           find_function(fc, "FcPatternAddString", &use.PatternAddString) &&
+           find_function(fc, "FcPatternGetBool", &use.PatternGetBool) &&
+           find_function(fc, "FcPatternGetCharSet", &use.PatternGetCharSet) &&
+           find_function(fc, "FcCharSetHasChar", &use.CharSetHasChar) &&
+           find_function(fc, "FcObjectSetCreate", &use.ObjectSetCreate) &&
+           find_function(fc, "FcObjectSetAdd", &use.ObjectSetAdd) &&
+           find_function(fc, "FcObjectSetDestroy", &use.ObjectSetDestroy) &&
+           find_function(fc, "FcFontList", &use.FontList) &&
+           find_function(fc, "FcFontSetDestroy", &use.FontSetDestroy) &&
            find_function(ft, "FT_Init_FreeType", &use.Init_FreeType) &&
            find_function(ft, "FT_Done_FreeType", &use.Done_FreeType) &&
            find_function(ft, "FT_New_Face", &use.New_Face) &&
@@ -110,11 +131,16 @@ static int load_libraries(void)
            find_function(ft, "FT_Load_Glyph", &use.Load_Glyph);
 }
 
-static int start(void)
+int tti_can_list_fonts(void)
 {
     if (loaded == 0)
         loaded = load_libraries() ? 1 : -1;
-    if (loaded < 0)
+    return loaded > 0;
+}
+
+static int start(void)
+{
+    if (!tti_can_list_fonts())
         return TT_ERROR_NOT_SUPPORTED;
     if (freetype == NULL && use.Init_FreeType(&freetype) != 0) {
         freetype = NULL;
@@ -126,39 +152,276 @@ static int start(void)
     return use.Init() ? 0 : TT_ERROR_SYSTEM;
 }
 
-/* The font file that fits the name best. There is always one, unless the system
- * has no fonts at all. */
-static int open_face(const char *name, FT_Face *face)
+/* A font often has names in several languages, and fontconfig puts the user's one first. A
+ * saved name has to stay the same, so it is always the English one, if there is one. */
+static const char *english(const FcPattern *font, const char *what, const char *languages)
+{
+    FcChar8 *text = NULL;
+    FcChar8 *language;
+
+    for (int i = 0; use.PatternGetString(font, languages, i, &language) == FcResultMatch; i++)
+        if (strcmp((const char *)language, "en") == 0 &&
+            use.PatternGetString(font, what, i, &text) == FcResultMatch)
+            return (const char *)text;
+    return use.PatternGetString(font, what, 0, &text) == FcResultMatch ? (const char *)text : "";
+}
+
+static const char *family_of(const FcPattern *font)
+{
+    return english(font, FC_FAMILY, FC_FAMILYLANG);
+}
+
+static const char *style_of(const FcPattern *font)
+{
+    return english(font, FC_STYLE, FC_STYLELANG);
+}
+
+static int is_yes(const FcPattern *font, const char *what)
+{
+    FcBool answer = FcFalse;
+
+    return use.PatternGetBool(font, what, 0, &answer) == FcResultMatch && answer;
+}
+
+/* Names come out of the font files, so they can be anything. */
+static int is_name(const char *text)
+{
+    int32_t code;
+
+    while ((code = tti_next_character(&text)) != 0)
+        if (code < 32 || code == 127)
+            return 0;
+    return 1;
+}
+
+/* A font that can show a text and has a name that is not ambiguous. Of a font that can have
+ * any weight, fontconfig also tells the usual ones, and those are what we take. Most fonts of a
+ * system can be for one foreign script alone: without plain letters, every text of ours would
+ * be boxes. */
+static int is_for_texts(const FcPattern *font)
+{
+    const char *family = family_of(font);
+    const char *style = style_of(font);
+    FcCharSet *letters;
+
+    return is_yes(font, FC_SCALABLE) && !is_yes(font, "color") && !is_yes(font, "variable") &&
+           use.PatternGetCharSet(font, FC_CHARSET, 0, &letters) == FcResultMatch &&
+           use.CharSetHasChar(letters, 'a') && use.CharSetHasChar(letters, 'Z') &&
+           family[0] != '\0' && is_name(family) && is_name(style) && strchr(style, ':') == NULL &&
+           strlen(TTI_EXACT) + strlen(family) + 1 + strlen(style) <= TTI_TITLE_MOST;
+}
+
+/* The fonts of this family, or all. NULL if there is not enough memory. */
+static FcFontSet *list_fonts(const char *family)
+{
+    static const char *const wanted[] = {
+        FC_FAMILY, FC_FAMILYLANG, FC_STYLE, FC_STYLELANG, FC_FILE, FC_INDEX, FC_SCALABLE,
+        FC_SPACING, FC_SLANT, FC_WIDTH, FC_WEIGHT, FC_CHARSET, FC_FONTVERSION,
+        "color", "variable"}; /* older ones have no name for these */
+    FcPattern *pattern = use.PatternCreate();
+    FcObjectSet *set = use.ObjectSetCreate();
+    FcFontSet *fonts = NULL;
+    int is_complete = pattern != NULL && set != NULL;
+
+    if (is_complete && family != NULL)
+        is_complete = use.PatternAddString(pattern, FC_FAMILY, (const FcChar8 *)family);
+    for (size_t i = 0; is_complete && i < sizeof wanted / sizeof *wanted; i++)
+        is_complete = use.ObjectSetAdd(set, wanted[i]);
+    if (is_complete)
+        fonts = use.FontList(NULL, pattern, set);
+    if (set != NULL)
+        use.ObjectSetDestroy(set);
+    if (pattern != NULL)
+        use.PatternDestroy(pattern);
+    return fonts;
+}
+
+static int number_of(const FcPattern *font, const char *what, int otherwise)
+{
+    int number = otherwise;
+
+    return use.PatternGetInteger(font, what, 0, &number) == FcResultMatch ? number : otherwise;
+}
+
+/* The same font can be there twice. It has to be the same one each time: the newest, and then
+ * the first file. */
+static int is_better(const FcPattern *font, const FcPattern *best)
+{
+    int version = number_of(font, FC_FONTVERSION, 0) - number_of(best, FC_FONTVERSION, 0);
+    FcChar8 *file, *best_file;
+
+    if (version != 0)
+        return version > 0;
+    return use.PatternGetString(font, FC_FILE, 0, &file) == FcResultMatch &&
+           use.PatternGetString(best, FC_FILE, 0, &best_file) == FcResultMatch &&
+           strcmp((const char *)file, (const char *)best_file) < 0;
+}
+
+/* Exactly this one, or an error. */
+static int find_exactly(const char *name, char **file, int *index)
+{
+    const char *family = name + strlen(TTI_EXACT);
+    const char *style = strrchr(family, ':');
+    const FcPattern *best = NULL;
+    FcChar8 *found;
+    FcFontSet *fonts;
+    char *copy;
+
+    *file = NULL;
+    if (style == NULL)
+        return TT_ERROR_VALUE;
+    copy = tti_text_copy(family);
+    if (copy == NULL)
+        return TT_ERROR_MEMORY;
+    copy[style - family] = '\0';
+    fonts = list_fonts(copy);
+    for (int i = 0; fonts != NULL && i < fonts->nfont; i++)
+        if (is_for_texts(fonts->fonts[i]) && strcmp(family_of(fonts->fonts[i]), copy) == 0 &&
+            strcmp(style_of(fonts->fonts[i]), style + 1) == 0 &&
+            (best == NULL || is_better(fonts->fonts[i], best)))
+            best = fonts->fonts[i];
+    if (best != NULL && use.PatternGetString(best, FC_FILE, 0, &found) == FcResultMatch) {
+        *file = tti_text_copy((const char *)found);
+        *index = number_of(best, FC_INDEX, 0);
+    }
+    if (fonts != NULL)
+        use.FontSetDestroy(fonts);
+    free(copy);
+    return fonts == NULL || (best != NULL && *file == NULL) ? TT_ERROR_MEMORY
+           : best == NULL                                   ? TT_ERROR_SYSTEM
+                                                            : 0;
+}
+
+/* The one that fits the name best. There is always one, unless the system has no fonts at
+ * all. NULL, or for PatternDestroy(). */
+static FcPattern *match(const char *name)
 {
     FcPattern *wanted = use.NameParse((const FcChar8 *)name);
     FcPattern *found = NULL;
-    FcChar8 *file = NULL;
     FcResult result;
-    int index = 0;
-    int error = TT_ERROR_NOT_SUPPORTED;
 
     if (wanted == NULL)
-        return TT_ERROR_VALUE; /* or no memory; fontconfig does not say */
+        return NULL; /* or no memory; fontconfig does not say */
     use.PatternAddBool(wanted, FC_SCALABLE, FcTrue);
-    use.PatternAddBool(wanted, "color", FcFalse); /* older ones have no name for it */
+    use.PatternAddBool(wanted, "color", FcFalse);
     if (use.ConfigSubstitute(NULL, wanted, FcMatchPattern)) {
         use.DefaultSubstitute(wanted);
         found = use.FontMatch(NULL, wanted, &result);
     }
-    if (found != NULL && use.PatternGetString(found, FC_FILE, 0, &file) == FcResultMatch) {
-        use.PatternGetInteger(found, FC_INDEX, 0, &index);
-        error = use.New_Face(freetype, (const char *)file, index, face) == 0 ? 0
-                                                                             : TT_ERROR_SYSTEM;
+    use.PatternDestroy(wanted);
+    return found;
+}
+
+static int find_best(const char *name, char **file, int *index)
+{
+    FcPattern *found = match(name);
+    FcChar8 *path;
+
+    *file = NULL;
+    if (found == NULL)
+        return TT_ERROR_VALUE;
+    if (use.PatternGetString(found, FC_FILE, 0, &path) != FcResultMatch) {
+        use.PatternDestroy(found);
+        return TT_ERROR_NOT_SUPPORTED;
     }
+    *file = tti_text_copy((const char *)path);
+    *index = number_of(found, FC_INDEX, 0);
+    use.PatternDestroy(found);
+    return *file == NULL ? TT_ERROR_MEMORY : 0;
+}
+
+static int open_face(const char *name, FT_Face *face)
+{
+    char *file;
+    int index = 0;
+    int error = strncmp(name, TTI_EXACT, strlen(TTI_EXACT)) == 0
+                    ? find_exactly(name, &file, &index)
+                    : find_best(name, &file, &index);
+
+    if (error == 0 && use.New_Face(freetype, file, index, face) != 0)
+        error = TT_ERROR_SYSTEM;
+    free(file);
     if (error == 0 && (!FT_IS_SCALABLE(*face) ||
                        use.Select_Charmap(*face, FT_ENCODING_UNICODE) != 0)) {
         use.Done_Face(*face);
         error = TT_ERROR_SYSTEM;
     }
-    if (found != NULL)
-        use.PatternDestroy(found);
-    use.PatternDestroy(wanted);
     return error;
+}
+
+/* ---- A list of all fonts ---- */
+
+typedef struct {
+    char *text;
+    size_t used, room;
+    int is_failed;
+} writer;
+
+static void write_text(writer *to, const char *text)
+{
+    size_t size = strlen(text) + 1;
+
+    if (to->room - to->used < size) {
+        size_t room = 2 * to->room + size + 4096;
+        char *larger = to->is_failed ? NULL : realloc(to->text, room);
+        if (larger == NULL) {
+            to->is_failed = 1;
+            return;
+        }
+        to->text = larger;
+        to->room = room;
+    }
+    memcpy(to->text + to->used, text, size);
+    to->used += size;
+}
+
+/* The exact name of what the program uses now, which can be as vague as "sans". */
+static void write_current(writer *to, const char *name)
+{
+    char exact[TTI_TITLE_MOST + 1] = "";
+    FcPattern *found;
+
+    if (name[0] != '\0' && strncmp(name, TTI_EXACT, strlen(TTI_EXACT)) != 0) {
+        found = match(name);
+        if (found != NULL) {
+            snprintf(exact, sizeof exact, TTI_EXACT "%s:%s", family_of(found), style_of(found));
+            use.PatternDestroy(found);
+        }
+        name = exact;
+    }
+    write_text(to, name);
+}
+
+char *tti_system_fonts_text(const char *name, size_t *length)
+{
+    writer to = {0};
+    FcFontSet *fonts = use.Init() ? list_fonts(NULL) : NULL;
+
+    if (fonts == NULL)
+        return NULL;
+    write_current(&to, name);
+    for (int i = 0; i < fonts->nfont; i++) {
+        const FcPattern *font = fonts->fonts[i];
+        char numbers[4 * 12];
+        if (!is_for_texts(font))
+            continue;
+        /* FC_DUAL: Chinese and Japanese letters are twice as wide, the others all the same. */
+        snprintf(numbers, sizeof numbers, "%d %d %d %d",
+                 number_of(font, FC_SPACING, FC_PROPORTIONAL) >= FC_DUAL,
+                 number_of(font, FC_SLANT, FC_SLANT_ROMAN),
+                 number_of(font, FC_WIDTH, FC_WIDTH_NORMAL),
+                 number_of(font, FC_WEIGHT, FC_WEIGHT_NORMAL));
+        write_text(&to, numbers);
+        write_text(&to, family_of(font));
+        write_text(&to, style_of(font));
+    }
+    use.FontSetDestroy(fonts);
+    if (to.is_failed) {
+        free(to.text);
+        return NULL;
+    }
+    *length = to.used;
+    return to.text;
 }
 
 static void forget_letters(struct tti_outlines *outlines)
@@ -405,6 +668,15 @@ void tti_system_fonts_forget(void)
 }
 
 #else
+
+int tti_can_list_fonts(void) { return 0; }
+
+char *tti_system_fonts_text(const char *name, size_t *length)
+{
+    (void)name;
+    (void)length;
+    return NULL;
+}
 
 int tti_system_letter_width(const tti_font *font, int32_t code)
 {

@@ -758,7 +758,7 @@ V, X, Y and Z. While a menu or a drop-down list is open, it gets all keys, and t
 buttons do nothing, except for a stop button.
 
 A key that nothing uses comes as `TT_EVENT_KEY`. A letter has its Unicode number there. **Look at
-`event.window`, too:** while a question or a file window is open, its keys come as well, with the
+`event.window`, too:** while a question, a file or a font window is open, its keys come as well, with the
 question as the window.
 
 The user goes from one part to the next with Tab. `tt_set_focus()` puts the keyboard somewhere,
@@ -780,6 +780,7 @@ int tt_ask(int window, const char *title, const char *text, const char *first,
            const char *second, const char *third);
 int tt_ask_line(int window, const char *title, const char *text);
 int tt_ask_file(int window, int what, const char *title, const char *start, const char *filters);
+int tt_ask_font(int window, const char *title, const char *name, int size, int flags);
 int tt_answer(int question, char *buffer, int size);
 int tt_add_place(const char *folder);
 ```
@@ -834,6 +835,32 @@ while (tt_wait(&event, -1) > 0) {
 The user has already been asked whether a file that exists may be replaced. Nothing is added to
 the name: if the user writes `list`, the file is `list` and not `list.txt`. `tt_add_place()` adds
 a folder of yours to the places at the left of the file window.
+
+`tt_ask_font()` lets the user choose a font, with a sample. `name` and `size` say what your program
+uses now. The value of the answer is the size, or 0, and `tt_answer()` gives the name. Both go into
+`tt_set_font()` as they are:
+
+```c
+char name[1000] = ""; /* the bundled font */
+int size = 16;
+int area = tt_area(window, "");
+int question = tt_ask_font(window, "Font", name, size, TT_FONT_SAME_WIDTH);
+
+while (tt_wait(&event, -1) > 0) {
+    if (event.type == TT_EVENT_ANSWER && event.item == question) {
+        if (event.value > 0) {
+            size = event.value;
+            tt_answer(question, name, sizeof name);
+            tt_set_font(area, name, size);
+        }
+        break;
+    }
+}
+```
+
+Save the name and the size, and give them back when your program runs again. If that font is gone by
+then, `tt_set_font()` takes the bundled one and returns 1. With `TT_FONT_SAME_WIDTH` the window shows
+at first only fonts whose letters all have the same width. The user can change that.
 
 ## 11. Pictures, colours, fonts and icons
 
@@ -893,9 +920,10 @@ A stop button can have colours as well. Where the window has only two, `tt_set_c
 `TT_ERROR_COLOURS` and changes nothing. `TT_COLOUR_OF_USER` for both takes them away again. Never
 let a colour alone say something: not everybody can see it.
 
-**Fonts** can be changed with `tt_set_font()`, on buttons only. `""` is the bundled font, in size
-16 or 32. Another name, such as `"sans"` or `"Liberation Sans:bold"`, is a font of the system, in
-size 8 to 200.
+**Fonts** can be changed with `tt_set_font()`, on buttons, labels and text areas. `""` is the bundled
+font, in size 16 or 32. Another name, such as `"sans"` or `"Liberation Sans:bold"`, is a font of the
+system, in size 8 to 200, or the one that is nearest. `"exact:Liberation Sans:Bold"` is exactly this
+one, or the bundled font: see `tt_ask_font()` in [chapter 10](#10-asking-the-user).
 
 **The icon.** On X, `tt_set_icon()` gives one to the windows of your program: a picture like
 `TT_PICTURE_BITS`, 32 x 32 is a good size. **Under Wayland a program cannot do that.** There the

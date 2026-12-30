@@ -818,12 +818,20 @@ int tt_set_key(int handle, int key, int modifiers)
     return 0;
 }
 
+/* 1 if the built-in font has to take the place of the wanted one. */
 static int find_font(const char *name, int size, const tti_font **font)
 {
     if (name[0] != '\0') {
+        int error;
         if (size < TTI_SYSTEM_FONT_LEAST || size > TTI_SYSTEM_FONT_MOST)
             return TT_ERROR_VALUE;
-        return tti_system_font(name, size, font);
+        error = tti_system_font(name, size, font);
+        if ((error != TT_ERROR_SYSTEM && error != TT_ERROR_NOT_SUPPORTED) ||
+            strncmp(name, TTI_EXACT, strlen(TTI_EXACT)) != 0)
+            return error;
+        *font = tti_built_in_size(size) == tti_font_large.height ? &tti_font_large
+                                                                 : &tti_font_bold;
+        return 1;
     }
     if (size != tti_font_bold.height && size != tti_font_large.height)
         return TT_ERROR_NOT_SUPPORTED;
@@ -834,29 +842,29 @@ static int find_font(const char *name, int size, const tti_font **font)
 int tt_set_font(int handle, const char *name, int size)
 {
     int item = tti_find(handle);
-    int is_area = item >= 0 && tti_items[item].kind == TTI_AREA;
+    int kind = item < 0 ? 0 : tti_items[item].kind;
     const tti_font *font;
-    int error;
+    int result;
 
     if (item < 0)
         return item;
-    if (!is_area && tti_items[item].kind != TTI_BUTTON)
+    if (kind != TTI_AREA && kind != TTI_BUTTON && kind != TTI_LABEL)
         return TT_ERROR_HANDLE;
     if (!tti_text_acceptable(name, TTI_TITLE_MOST) || size < 1)
         return TT_ERROR_VALUE;
-    error = find_font(name, size, &font);
-    if (error != 0)
-        return error;
-    if (is_area) {
+    result = find_font(name, size, &font);
+    if (result < 0)
+        return result;
+    if (kind != TTI_BUTTON && font->outlines == NULL) /* bold letters are tiring to read */
+        font = font == &tti_font_large ? tti_font_doubled() : &tti_font_normal;
+    if (kind == TTI_AREA) {
         const tti_field *field = tti_items[item].field;
-        if (name[0] == '\0') /* a text in bold letters is tiring to read */
-            font = size == tti_font_large.height ? tti_font_doubled() : &tti_font_normal;
         tti_area_look(item, font, field->row_height, field->breaks.is_unbroken);
-        return 0;
+        return result;
     }
     tti_items[item].font = font;
     tti_window_arrange(tti_items[item].window);
-    return 0;
+    return result;
 }
 
 static int add_label(int dialog, const tti_font *font, const char *text)

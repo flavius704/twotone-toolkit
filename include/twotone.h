@@ -528,11 +528,15 @@ TT_PUBLIC int tt_set_colours(int item, int background, int text);
  * It is not an emergency stop: that is a switch on the machine, which cuts the
  * power and works without any software. Do not call a button that. */
 TT_PUBLIC int tt_set_stop(int item, int stop);
-/* For buttons and text areas. The size is the height of a line. "" is the bundled font, in
+/* For buttons, labels and text areas. The size is the height of a line. "" is the bundled font, in
  * size 16 or 32. Any other name is a font of the system, such as "sans" or
  * "Liberation Sans:bold", in size 8 to 200. If the system does not have it, the
  * nearest one is taken: `fc-match NAME:scalable=true:color=false` shows which. A
- * letter that the font does not have is shown as a box. The errors:
+ * letter that the font does not have is shown as a box.
+ *
+ * "exact:FAMILY:STYLE", such as "exact:DejaVu Sans Mono:Bold", is this font and no other. That
+ * is what tt_ask_font() gives you. If the system does not have it any more, or cannot use it,
+ * the bundled font is taken in the size that is nearest, and the result is 1. The errors:
  * TT_ERROR_NOT_SUPPORTED: this system or this build of the library has no system
  * fonts. TT_ERROR_SYSTEM: the font cannot be used, for instance because it has
  * only coloured pictures. TT_ERROR_FULL: 64 fonts are in use already. */
@@ -572,6 +576,16 @@ TT_PUBLIC int tt_ask_line(int window, const char *title, const char *text);
 enum { TT_FILE_OPEN = 1, TT_FILE_SAVE = 2, TT_FILE_FOLDER = 3 };
 TT_PUBLIC int tt_ask_file(int window, int what, const char *title, const char *start,
                           const char *filters);
+/* Lets the user choose a font: with a sample. name and size
+ * are what is used now, as for tt_set_font(). The answer is TT_EVENT_ANSWER: its value is the
+ * size, or 0 if the user has cancelled, and tt_answer() gives the name. Both go into
+ * tt_set_font() as they are, also after your program has saved them and runs again. "" and 16 or
+ * 32 is the bundled font. Where there are no system fonts, only that one is offered.
+ *
+ * TT_FONT_SAME_WIDTH: at first, only fonts are shown whose letters all have the same width. The
+ * user can change that. */
+enum { TT_FONT_SAME_WIDTH = 1 };
+TT_PUBLIC int tt_ask_font(int window, const char *title, const char *name, int size, int flags);
 /* Copies the answer in the same way as tt_text(). */
 TT_PUBLIC int tt_answer(int question, char *buffer, int size);
 /* Another folder in the list of places, after those of the user. Until tt_quit(). */

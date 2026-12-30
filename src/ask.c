@@ -1,15 +1,17 @@
 #include "ask.h"
 #include "chooser.h"
 #include "event.h"
+#include "font_chooser.h"
 #include "input.h"
 #include "item.h"
 #include "look.h"
+#include "system_font.h"
 #include "toolkit.h"
 #include "window.h"
 
 #include <string.h>
 
-enum { NOTHING, MESSAGE, LINE, FILE_CHOOSER };
+enum { NOTHING, MESSAGE, LINE, FILE_CHOOSER, FONT_CHOOSER };
 enum { ANSWERS_MOST = 3 };
 
 /* One for each place in tti_windows. */
@@ -20,6 +22,7 @@ static struct {
     int field;
     int is_answered; /* and closes when the program waits again */
     tti_chooser *chooser;
+    tti_font_chooser *fonts;
 } questions[TTI_WINDOWS_MOST];
 static int answered_count;
 
@@ -140,6 +143,26 @@ int tt_ask_file(int window, int what, const char *title, const char *start, cons
     return tti_chooser_dialog(chooser);
 }
 
+int tt_ask_font(int window, const char *title, const char *name, int size, int flags)
+{
+    tti_font_chooser *chooser;
+    int question;
+    int error;
+
+    if (tti_server == NULL)
+        return TT_ERROR_NOT_STARTED;
+    if (!tti_text_acceptable(name, TTI_TITLE_MOST) || size < TTI_SYSTEM_FONT_LEAST ||
+        size > TTI_SYSTEM_FONT_MOST || (flags & ~TT_FONT_SAME_WIDTH) != 0)
+        return TT_ERROR_VALUE;
+    error = tti_font_chooser_open(&chooser, window, title, name, size, flags);
+    if (error != 0)
+        return error;
+    question = tti_window_find(tti_font_chooser_dialog(chooser));
+    questions[question].kind = FONT_CHOOSER;
+    questions[question].fonts = chooser;
+    return tti_font_chooser_dialog(chooser);
+}
+
 int tt_add_place(const char *path)
 {
     if (tti_server == NULL)
@@ -161,6 +184,8 @@ int tt_answer(int handle, char *buffer, int size)
         return tt_text(questions[question].field, buffer, size);
     if (questions[question].kind == FILE_CHOOSER)
         return tti_give_text(tti_chooser_path(questions[question].chooser), buffer, size);
+    if (questions[question].kind == FONT_CHOOSER)
+        return tti_give_text(tti_font_chooser_name(questions[question].fonts), buffer, size);
     return TT_ERROR_HANDLE;
 }
 
@@ -171,8 +196,10 @@ static int question_of(const tt_event *event)
 
     if (event->type == TT_EVENT_DESCRIPTOR) {
         for (int i = 0; i < TTI_WINDOWS_MOST; i++)
-            if (questions[i].kind == FILE_CHOOSER &&
-                tti_chooser_reads(questions[i].chooser, event->fd))
+            if ((questions[i].kind == FILE_CHOOSER &&
+                 tti_chooser_reads(questions[i].chooser, event->fd)) ||
+                (questions[i].kind == FONT_CHOOSER &&
+                 tti_font_chooser_reads(questions[i].fonts, event->fd)))
                 return i;
         return -1;
     }
@@ -193,6 +220,8 @@ static int answer_in(int question, const tt_event *event)
         int result = tti_chooser_event(questions[question].chooser, event);
         return result == TTI_NOT_YET ? -1 : result == TTI_CHOSEN_ONE;
     }
+    if (questions[question].kind == FONT_CHOOSER)
+        return tti_font_chooser_event(questions[question].fonts, event);
     if (event->type == TT_EVENT_CLOSE)
         return 0;
     if (event->type != TT_EVENT_PRESS)
@@ -210,6 +239,10 @@ int tti_ask_event(tt_event *event)
     /* The program may have a key that stops something. That works at any time. It does not
      * know the messages of the file chooser. */
     if (event->type == TT_EVENT_KEY) {
+        question = event->window == 0 ? -1 : tti_window_find(event->window);
+        if (question >= 0 && questions[question].kind == FONT_CHOOSER &&
+            tti_font_chooser_key(questions[question].fonts, event))
+            return 0;
         for (int i = 0; i < TTI_WINDOWS_MOST; i++)
             if (questions[i].kind == FILE_CHOOSER &&
                 tti_chooser_message(questions[i].chooser) == event->window)
@@ -247,11 +280,14 @@ void tti_ask_tidy(void)
 void tti_ask_forget(int window)
 {
     tti_chooser *chooser = questions[window].chooser;
+    tti_font_chooser *fonts = questions[window].fonts;
 
     answered_count -= questions[window].is_answered;
     memset(&questions[window], 0, sizeof questions[window]);
     if (chooser != NULL)
         tti_chooser_free(chooser);
+    if (fonts != NULL)
+        tti_font_chooser_free(fonts);
 }
 
 /* The carriers call it. */

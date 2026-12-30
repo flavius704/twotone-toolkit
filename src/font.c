@@ -15,6 +15,13 @@ const tti_font *tti_font_doubled(void)
     return &doubled;
 }
 
+int tti_built_in_size(int size)
+{
+    int middle = (tti_font_normal.height + tti_font_large.height) / 2;
+
+    return size < middle ? tti_font_normal.height : tti_font_large.height;
+}
+
 const unsigned char *tti_font_letter(const tti_font *font, int32_t code)
 {
     int first = 0;

@@ -5,6 +5,7 @@
 #include "event.h"
 #include "folder.h"
 #include "places.h"
+#include "system_font.h"
 #include "twotone.h"
 
 #include <dirent.h>
@@ -17,7 +18,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { LIST, LOOK, MAKE, PLACES, WATCH_MOUNTS };
+enum { LIST, LOOK, MAKE, PLACES, FONTS, WATCH_MOUNTS };
 enum { BUFFER = 16384 };
 
 typedef struct {
@@ -192,6 +193,16 @@ static void send_places(const job *job)
     free(places);
 }
 
+static void send_fonts(const job *job)
+{
+    size_t length = 0;
+    char *fonts = tti_system_fonts_text(job->text, &length);
+
+    if (fonts != NULL)
+        send_bytes(job, fonts, length);
+    free(fonts);
+}
+
 /* The system calls it an error when the list has changed since it was read. The other end
  * is closed when the chooser is. So this sleeps until one of both happens. */
 static void watch_mounts(job *job)
@@ -222,6 +233,8 @@ static void *work(void *given)
         add(job, &found, "");
     } else if (job->what == PLACES) {
         send_places(job);
+    } else if (job->what == FONTS) {
+        send_fonts(job);
     } else {
         watch_mounts(job);
     }
@@ -313,6 +326,8 @@ int tti_folder_places(const char *home, const char *file, const char *mounts)
 {
     return start_with(PLACES, (const char *const[]){home, file, mounts}, 3);
 }
+
+int tti_folder_fonts(const char *name) { return start_with(FONTS, &name, 1); }
 
 int tti_folder_watch_mounts(void)
 {

@@ -17,7 +17,8 @@ static struct {
     int games, wood, woods, log;     /* the page "Data" */
     int black[2], coloured;          /* the places for pictures */
     int photo;                       /* is the first one a photograph? */
-    int message, line, open, save, folder; /* the page "Asking": its buttons */
+    int message, line, open, save, folder, font; /* the page "Asking": its buttons */
+    int asked_font; /* the question for a font */
     int answers;                     /* the log beside them */
     int jobs, play, edit, full, gone; /* a list, and its context menu */
 } parts;
@@ -350,6 +351,7 @@ static void asking_page(int page)
     parts.save = explained(panel, "Save a file", "Asks before a file is replaced. Nothing is "
                                                  "written here.");
     parts.folder = explained(panel, "Choose a folder", "The same, but only for folders.");
+    parts.font = explained(panel, "Choose a font", "The program gets its name and its size.");
 
     grid = tt_grid(grid, 1);
     tt_weight(grid, 1, 1);
@@ -395,6 +397,9 @@ static int ask(int item)
         return tt_ask_file(parts.window, TT_FILE_SAVE, "Save as", "doors_18mm_mdf.nc", filters);
     if (item == parts.folder)
         return tt_ask_file(parts.window, TT_FILE_FOLDER, "Choose a folder", NULL, NULL);
+    if (item == parts.font)
+        return parts.asked_font = tt_ask_font(parts.window, "Font of a text", "", 16,
+                                              TT_FONT_SAME_WIDTH);
     return 0;
 }
 
@@ -407,6 +412,8 @@ static int show_answer(const tt_event *event)
         return tt_add(parts.answers, "Cancelled");
     if (tt_answer(event->item, answer, sizeof answer) < 0) /* a message has only a number */
         snprintf(line, sizeof line, "Answer %d", event->value);
+    else if (event->item == parts.asked_font)
+        snprintf(line, sizeof line, "%d, %s", event->value, answer[0] == '\0' ? "bundled" : answer);
     else
         snprintf(line, sizeof line, "%s", answer);
     return tt_add(parts.answers, line);

@@ -137,6 +137,16 @@ static int any_file_chooser(void)
     return question;
 }
 
+/* Not too often: each time, a thread looks at all fonts. */
+static int any_font_chooser(void)
+{
+    static const char *const names[] = {"", "sans", "exact:", "exact:DejaVu Sans:Book", "exact::",
+                                        ":bold", "exact:a:b:c", "\xFF"};
+
+    return tt_ask_font(any_handle(), any_text(), below(9) ? names[below(8)] : any_text(),
+                       below(9) ? 8 + below(193) : any_number(), below(9) ? below(2) : any_number());
+}
+
 static int64_t any_place(void) { return below(4) ? below(3000) : any_number(); }
 
 static void replace_any(void)
@@ -317,7 +327,7 @@ static void call_something(void)
     case 96:
     case 97:
         if (below(5) == 0)
-            keep(any_file_chooser());
+            keep(below(2) ? any_file_chooser() : any_font_chooser());
         break;
     case 98: check(tt_answer(any_handle(), copied, below(200))); break;
     case 99: check(tt_add_place(below(2) ? "/usr/share" : any_text())); break;
