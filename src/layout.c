@@ -393,6 +393,17 @@ static int need_leaf(const tti_item *item, int axis)
     }
 }
 
+/* How much of what is in a scrolled area has to be seen, if there is so much. A program can be
+ * content with less, but not with so little that nobody can use it. */
+static int least_seen(const tti_item *item, int edges)
+{
+    int wish = item->wish_height - edges;
+
+    if (item->wish_height == 0 || wish > TTI_SCROLL_LEAST)
+        return TTI_SCROLL_LEAST;
+    return greater(wish, TTI_SCROLL_LEAST / 2);
+}
+
 /* Items lie in each other, but only TTI_DEPTH_MOST deep. */
 static void measure(int index, int axis)
 {
@@ -409,12 +420,11 @@ static void measure(int index, int axis)
         need = need_inside(index, axis);
     else
         need = need_leaf(item, axis);
+    edges_of(item, axis, &before, &after);
     if (item->kind == TTI_SCROLL && axis == DOWN) {
         item->content = need;
-        if (need > TTI_SCROLL_LEAST)
-            need = TTI_SCROLL_LEAST;
+        need = lesser(need, least_seen(item, before + after));
     }
-    edges_of(item, axis, &before, &after);
     need = limited((int64_t)need + before + after);
     if (axis == ACROSS && (item->kind == TTI_PANEL || item->kind == TTI_SCROLL) &&
         item->text[0] != '\0')

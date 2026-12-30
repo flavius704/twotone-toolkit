@@ -270,8 +270,8 @@ TT_PUBLIC int tt_weight(int item, int columns, int rows);
 TT_PUBLIC int tt_set_optional(int item, int optional);
 /* The least size, in logical units, if it should be larger than the item needs. Of
  * a window it is the size it opens with, so it has no effect after tt_show(), and the
- * user can make the window smaller. Use it for scrolled areas; a button knows its size
- * better. 0: as needed. */
+ * user can make the window smaller. Use it for scrolled areas, which can also be lower than
+ * the 140 or so that they take by themselves; a button knows its size better. 0: as needed. */
 TT_PUBLIC int tt_set_size(int item, int width, int height);
 /* Of a window, this is the title. A number takes only tt_set_value(). */
 TT_PUBLIC int tt_set_text(int item, const char *text);

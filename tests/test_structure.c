@@ -358,6 +358,26 @@ static void check_scrolling(void)
     CHECK(tt_close(window) == 0);
 }
 
+/* A program can be content with a lower scrolled area, but not with one that is of no use. */
+static void check_low_scroll(void)
+{
+    static const int wished[] = {0, 120, 1, 400};
+    int height[4];
+
+    for (int k = 0; k < 4; k++) {
+        int window = tt_window("Low", 2);
+        int scroll = tt_scroll(window, "");
+        for (int i = 0; i < 30; i++)
+            tt_label(scroll, "Line");
+        CHECK(tt_set_size(scroll, 0, wished[k]) == 0 && tt_show(window) == 0);
+        settle();
+        height[k] = rect_of(scroll).height;
+        CHECK(tt_close(window) == 0);
+    }
+    CHECK(height[1] == 120 && height[3] == 400);
+    CHECK(height[0] > TTI_SCROLL_LEAST && height[2] > TTI_SCROLL_LEAST / 2 && height[2] < 120);
+}
+
 static void check_sizes(void)
 {
     int window = tt_window("Sizes", 2);
@@ -553,6 +573,7 @@ int main(void)
     check_pages();
     check_scrolling();
     check_sizes();
+    check_low_scroll();
     check_first_size();
     check_dialogs();
     check_tools();
