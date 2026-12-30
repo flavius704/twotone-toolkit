@@ -408,13 +408,14 @@ void tti_paint_panel(tti_picture *picture, tti_rect rect, const char *title)
 void tti_paint_tab(tti_picture *picture, tti_rect rect, const char *text, int right, int state)
 {
     int open = (state & TTI_OPEN) != 0;
+    int is_lower = !open && !(state & TTI_DOCUMENT);
     int end;
     tti_rect before = picture->clip;
     tti_rect room;
 
     rect = tti_rect_sane(rect);
     end = rect.y + rect.height;
-    if (!open) {
+    if (is_lower) {
         rect.y += TTI_TAB_LOWER;
         rect.height -= TTI_TAB_LOWER;
     }
@@ -431,7 +432,7 @@ void tti_paint_tab(tti_picture *picture, tti_rect rect, const char *text, int ri
         tti_fill_round(picture, tti_rect_grown(rect, -TTI_BORDER), inner_corner,
                        TTI_INNER_CORNER_ROWS, TTI_PAPER);
     }
-    if (!open)
+    if (is_lower)
         tti_fill(picture, (tti_rect){rect.x, end - TTI_BORDER, rect.width, TTI_BORDER}, TTI_INK);
     picture->clip = before;
     if (state & TTI_FOCUSED) /* outside there is no room for the frame */
@@ -452,9 +453,8 @@ static int tab_button(tti_picture *picture, tti_rect *rect, int is_pressed)
 {
     enum { AROUND = 6 }; /* the lines of a tab stay */
 
-    *rect = tti_rect_sane((tti_rect){rect->x + AROUND / 2, rect->y + TTI_TAB_LOWER + AROUND,
-                                     rect->width - AROUND,
-                                     rect->height - TTI_TAB_LOWER - 2 * AROUND});
+    *rect = tti_rect_sane((tti_rect){rect->x + AROUND / 2, rect->y + AROUND,
+                                     rect->width - AROUND, rect->height - 2 * AROUND});
     if (is_pressed)
         tti_fill(picture, *rect, TTI_INK);
     return is_pressed ? TTI_PAPER : TTI_INK;

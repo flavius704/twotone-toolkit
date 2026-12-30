@@ -16,7 +16,8 @@ enum {
     TTI_UPWARDS = 256,   /* the heading of a column: sorted by it, the least first */
     TTI_DOWNWARDS = 512,
     TTI_WITH_EYE = 1024, /* a password: a button at its end shows it */
-    TTI_REVEALED = 2048  /* and it is shown now */
+    TTI_REVEALED = 2048, /* and it is shown now */
+    TTI_DOCUMENT = 4096  /* a tab that the user can open and close */
 };
 
 void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
@@ -35,7 +36,8 @@ void tti_paint_ground(tti_picture *picture, tti_rect rect);
 void tti_paint_panel(tti_picture *picture, tti_rect rect, const char *title);
 /* rect ends where the page starts. Paint the open tab last, after the panel of
  * the page: it covers the line.
- * right is the free room behind the text: TTI_TAB_PADDING, or more for a cross. */
+ * right is the free room behind the text: TTI_TAB_PADDING, or more for a cross.
+ * The tab of a document fills rect, whether it is open or not. */
 void tti_paint_tab(tti_picture *picture, tti_rect rect, const char *text, int right, int state);
 /* In the middle of a tab's right end; a + behind the last tab; and an arrow at an end of the
  * row, which is only seen if there is more on that side. */

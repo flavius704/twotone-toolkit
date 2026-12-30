@@ -309,8 +309,11 @@ int tti_field_set(int index, const char *text)
     reveal(index, 0); /* another password may follow, and other people see the screen */
     stop_reading(index);
     /* What is there already keeps its cursor. */
-    if (tti_pieces_equal(&field->editor.text, text, (int64_t)strlen(text)))
+    if (tti_pieces_equal(&field->editor.text, text, (int64_t)strlen(text))) {
+        if (tti_items[index].kind == TTI_AREA) /* it can be another file nevertheless */
+            tti_editor_begin(&field->editor);
         return 0;
+    }
     return set_text(index, text);
 }
 

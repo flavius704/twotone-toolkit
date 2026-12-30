@@ -2,6 +2,7 @@
 #ifndef MODEL_H
 #define MODEL_H
 
+#include "check.h"
 #include "editor.h"
 #include "random.h"
 

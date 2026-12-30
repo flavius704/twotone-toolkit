@@ -5,6 +5,8 @@ function(twotone_test name)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_link_libraries(${name} PRIVATE twotone_static)
     add_test(NAME ${name} COMMAND ${name} ${ARGN})
+    # Without a limit, one that turns in circles would stop all others for ever.
+    set_tests_properties(${name} PROPERTIES TIMEOUT 300)
 endfunction()
 
 function(twotone_program name)
@@ -96,6 +98,7 @@ twotone_program(test_structure)
 twotone_program(test_choices)
 twotone_program(test_text)
 twotone_program(test_area)
+twotone_program(test_text_calls)
 twotone_program(test_tabs)
 twotone_program(test_one_copy)
 twotone_program(test_together)
@@ -107,7 +110,7 @@ twotone_program(test_mounts)
 twotone_program(random_program)
 twotone_program(large_program) # for tools/measure-large.sh
 foreach(name test_cut test_items test_structure test_choices test_text test_area test_tabs
-             test_one_copy test_together test_data test_asking test_widths test_questions
+             test_text_calls test_one_copy test_together test_data test_asking test_widths test_questions
              test_mounts random_program large_program)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
@@ -169,7 +172,8 @@ endif()
 foreach(server ${servers})
     foreach(name test_wait test_loop test_lost test_again test_closed test_cut test_items
                  test_structure test_choices test_text test_area test_tabs
-                 test_one_copy test_together test_data test_asking test_widths test_questions)
+                 test_text_calls test_one_copy test_together test_data test_asking
+                 test_widths test_questions)
         server_test(${name} ${server} $<TARGET_FILE:${name}>)
     endforeach()
     set_property(TEST test_cut_${server} APPEND PROPERTY ENVIRONMENT

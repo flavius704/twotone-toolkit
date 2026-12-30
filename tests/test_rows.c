@@ -215,8 +215,12 @@ static model same_breaks(tti_editor *editor, tti_breaks *breaks, const model *te
         abort();
     for (int64_t i = 0; i < text->length; i++) {
         int is_break = text->bytes[i] == '\n';
-        if (is_break && i > 0 && text->bytes[i - 1] == '\r')
+        /* One belongs to the break. More of them are only left in front of another one. */
+        for (int64_t k = i; is_break && k > 0 && text->bytes[k - 1] == '\r'; k--) {
             result.length--;
+            if (with_return)
+                break;
+        }
         if (is_break && with_return)
             result.bytes[result.length++] = '\r';
         result.bytes[result.length++] = text->bytes[i];
@@ -343,7 +347,7 @@ static void check_letters(void)
 static void check_breaks(void)
 {
     static const char *const cases[][3] = {
-        {"a\n", "x\r\ny\rz\r\r\n\n", "x\ny\rz\r\n\n"},
+        {"a\n", "x\r\ny\rz\r\r\n\n", "x\ny\rz\n\n"},
         {"a\r\n", "x\r\ny\rz\r\r\n\n\r", "x\r\ny\rz\r\r\n\r\n\r"},
         {"none", "\r\n\r\n", "\n\n"},
         {"\n\r\n", "\r\n", "\n"},

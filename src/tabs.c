@@ -221,11 +221,26 @@ void tti_tabs_step(int pages, int back)
 
 /* ---- Drawing ---- */
 
+/* The part of the row, or of one tab, that is drawn. All of it can be pressed. */
+static tti_rect drawn(tti_rect rect, int is_open)
+{
+    int air = TTI_TAB_AIR + (is_open ? 0 : TTI_TAB_DOCUMENT_LOWER);
+
+    rect.y += air;
+    rect.height -= air;
+    return rect;
+}
+
 static void draw_tab(tti_picture *picture, int page, tti_rect rect, int state,
                      int is_cross_held)
 {
-    int has_cross = tti_items[tti_items[page].parent].tabs & TT_TABS_CLOSE;
+    int kind = tti_items[tti_items[page].parent].tabs;
+    int has_cross = kind & TT_TABS_CLOSE;
 
+    if (kind != 0) {
+        rect = drawn(rect, state & TTI_OPEN);
+        state |= TTI_DOCUMENT;
+    }
     tti_paint_tab(picture, rect, tti_items[page].text,
                   has_cross ? TTI_TAB_CROSS_WIDTH : TTI_TAB_PADDING, state);
     if (has_cross)
@@ -248,9 +263,9 @@ void tti_tabs_draw(tti_picture *picture, int pages, int state, int held, int pag
         if (rect.width == 0)
             continue;
         if (part == TTI_TAB_NEW)
-            tti_paint_plus(picture, rect, held == part);
+            tti_paint_plus(picture, drawn(rect, 0), held == part);
         else
-            tti_paint_tabs_arrow(picture, rect, back, held == part,
+            tti_paint_tabs_arrow(picture, drawn(rect, 0), back, held == part,
                                  inside(pages, item->offset + (back ? -1 : 1)) != item->offset);
     }
     room.height += TTI_BORDER; /* the open one covers the line of the page */

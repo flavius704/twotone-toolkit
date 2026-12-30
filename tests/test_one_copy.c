@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -211,6 +212,163 @@ static void check_strangers(const char *path)
     CHECK(item > 0 && end_of(child) == HANDED && tt_handed_done(item) == 0);
 }
 
+/* A start that the test itself plays: it only sends this. */
+static int knock(const char *path, const void *bytes, size_t length)
+{
+    struct sockaddr_un address = {.sun_family = AF_UNIX};
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+
+    strcpy(address.sun_path, path);
+    CHECK(connect(fd, (struct sockaddr *)&address, sizeof address) == 0);
+    CHECK(send(fd, bytes, length, 0) == (ssize_t)length);
+    return fd;
+}
+
+/* The other start hears that its files are open when the program has got the event, not before:
+ * the library has read them earlier, and until then all kinds of things can happen. */
+static void check_moment(const char *path)
+{
+    static const char message[] = "\1\0\11\0\0\0\0/a file"; /* no token, and one file */
+    struct pollfd answer;
+    char byte = 0;
+    int page = tt_page(tt_pages(tt_window("Pages", 2)), "Page");
+
+    /* tt_wake() comes from the same look at all descriptors, and is before it in the queue. */
+    answer = (struct pollfd){knock(path, message, sizeof message), POLLIN, 0};
+    tt_wake();
+    CHECK(tt_wait(&event, 1000) == 1 && event.type == TT_EVENT_WAKE);
+    CHECK(poll(&answer, 1, 0) == 0);
+    /* All kinds of items go, and one of them may have the same number. */
+    for (int item = 1; item <= page; item++)
+        tt_remove_page(item);
+    CHECK(next_handed(1000) > 0 && event.value == 1);
+    CHECK(poll(&answer, 1, 0) == 1 && read(answer.fd, &byte, 1) == 1 && byte == 'O');
+    CHECK(tt_handed_done(event.item) == 0);
+    close(answer.fd);
+    /* Whoever has lost patience has opened them itself. */
+    answer.fd = knock(path, message, sizeof message);
+    tt_wake();
+    CHECK(tt_wait(&event, 1000) == 1 && event.type == TT_EVENT_WAKE);
+    close(answer.fd);
+    CHECK(next_handed(300) == 0);
+}
+
+/* A token goes on to the display server, which ends the connection if it is too long. */
+static void check_token(const char *path)
+{
+    enum { MOST = 255 };
+    char message[6 + MOST + 2] = {1, 0, 0, 1};
+
+    memset(message + 6, 'a', MOST);
+    close(knock(path, message, 6 + MOST + 1));
+    CHECK(next_handed(100) == 0); /* closed already */
+    for (int more = 0; more < 2; more++) {
+        int fd;
+        message[2] = (char)more; /* 256 or 257 bytes with the 0 */
+        message[6 + MOST + more - 1] = 'a';
+        message[6 + MOST + more] = 0;
+        fd = knock(path, message, (size_t)(6 + MOST + 1 + more));
+        CHECK((next_handed(300) > 0) == (more == 0));
+        close(fd);
+    }
+}
+
+/* Then nobody can come in, but the program goes on, and does not turn in circles. */
+static void check_no_descriptors(const char *path)
+{
+    static int taken[4096];
+    struct rlimit before;
+    struct rlimit few;
+    int count = 0;
+    int fd = knock(path, "", 0);
+    char byte;
+
+    CHECK(getrlimit(RLIMIT_NOFILE, &before) == 0);
+    few = before;
+    few.rlim_cur = 100;
+    CHECK(setrlimit(RLIMIT_NOFILE, &few) == 0);
+    while (count < 4096 && (taken[count] = dup(0)) >= 0)
+        count++;
+    CHECK(tt_wait(&event, 200) == 0 && read(fd, &byte, 1) == 0); /* it was sent away */
+    while (count > 0)
+        close(taken[--count]);
+    CHECK(setrlimit(RLIMIT_NOFILE, &before) == 0);
+    close(fd);
+}
+
+/* The time for all of them may not grow with the square of their number. */
+static void check_many(const char *path)
+{
+    enum { FILES = 100000, LENGTH = 1 + 2 * FILES };
+    char *message = calloc(1, 6 + LENGTH);
+    int64_t before;
+    char name_of[4];
+    int fd;
+    int right = 0;
+
+    if (message == NULL)
+        return;
+    message[0] = 1;
+    for (int i = 0; i < 4; i++)
+        message[2 + i] = (char)(LENGTH >> 8 * i & 0xFF);
+    for (int i = 0; i < FILES; i++)
+        message[7 + 2 * i] = (char)('a' + i % 26);
+    if (fork() == 0) {
+        fd = knock(path, message, 6 + LENGTH);
+        _exit(read(fd, name_of, 1) == 1 ? 0 : 1);
+    }
+    CHECK(next_handed(2000) > 0 && event.value == FILES);
+    CHECK(wait(&fd) > 0 && WIFEXITED(fd) && WEXITSTATUS(fd) == 0);
+    before = clock_ms();
+    for (int i = 0; i < FILES; i++)
+        right += tt_handed(event.item, i, name_of, 4) == 1 && name_of[0] == 'a' + i % 26;
+    CHECK(right == FILES && clock_ms() - before < 1000);
+    CHECK(tt_handed(event.item, 5, name_of, 4) == 1 && name_of[0] == 'f'); /* and back */
+    CHECK(tt_handed_done(event.item) == 0);
+    free(message);
+}
+
+/* The first copy ends while another start waits for its answer: that one takes its place, and
+ * can be reached. */
+static void check_ending(void)
+{
+    pid_t next;
+
+    CHECK(tt_init(TT_API_1) == 0 && tt_hand_over(name, NULL, 0, 0) == 0);
+    next = start("stay", "file", NULL);
+    poll(NULL, 0, 500);
+    tt_quit();
+    poll(NULL, 0, 300); /* or the third one could be faster, and take the place */
+    CHECK(end_of(start("go", "file", NULL)) == HANDED);
+    CHECK(end_of(next) == 101);
+    /* The same if the program ends at another event that was before it. */
+    CHECK(tt_init(TT_API_1) == 0 && tt_hand_over(name, NULL, 0, 0) == 0);
+    next = start("go", "file", NULL);
+    poll(NULL, 0, 500);
+    tt_wake();
+    CHECK(tt_wait(&event, 1000) == 1 && event.type == TT_EVENT_WAKE);
+    tt_quit();
+    CHECK(end_of(next) == FIRST);
+}
+
+/* Files that cannot be handed over do not matter if nobody is there. */
+static void check_no_message(void)
+{
+    enum { FILES = 1100, LENGTH = 1000 };
+    static char file[LENGTH + 1];
+    static const char *files[FILES];
+    pid_t child;
+
+    memset(file, '/', LENGTH);
+    for (int i = 0; i < FILES; i++)
+        files[i] = file;
+    CHECK(tt_init(TT_API_1) == 0 && tt_hand_over(name, files, FILES, 0) == 0);
+    CHECK(tt_descriptors(NULL, 0) == 3);
+    child = start("go", "file", NULL);
+    CHECK(next_handed(10000) > 0 && end_of(child) == HANDED);
+    tt_quit();
+}
+
 /* The program waits by itself, as with GLib. */
 static void check_own_loop(void)
 {
@@ -277,6 +435,21 @@ static void check_crash(void)
     CHECK(is_first()); /* although the socket is still there */
 }
 
+/* How many sockets are in this folder. */
+static int files_of(const char *folder)
+{
+    DIR *found = opendir(folder);
+    int count = 0;
+
+    CHECK(found != NULL);
+    for (struct dirent *entry; found != NULL && (entry = readdir(found)) != NULL;)
+        count += strncmp(entry->d_name, name, strlen(name)) == 0 &&
+                 strstr(entry->d_name, ".lock") == NULL;
+    if (found != NULL)
+        closedir(found);
+    return count;
+}
+
 int main(int count, char **arguments)
 {
     char folder[] = "/tmp/twotone-test-XXXXXX";
@@ -310,6 +483,10 @@ int main(int count, char **arguments)
     closedir(found);
     check_files();
     check_strangers(path);
+    check_moment(path);
+    check_token(path);
+    check_no_descriptors(path);
+    check_many(path);
     check_own_loop();
     check_forgetful();
     check_hanging();
@@ -318,6 +495,8 @@ int main(int count, char **arguments)
     CHECK(is_first());
     check_crash();
     check_together();
+    check_ending();
+    check_no_message();
     /* In a folder that is too deep for a socket, or that nobody can write, it only cannot work.
      * That takes no time. */
     before = clock_ms();
@@ -327,6 +506,14 @@ int main(int count, char **arguments)
     CHECK(tt_descriptors(NULL, 0) == 2 && clock_ms() - before < 900);
     tt_quit();
     setenv("XDG_RUNTIME_DIR", folder, 1);
+    /* Nor is a link to one, which somebody else could have put there. */
+    snprintf(path, sizeof path, "%s/twotone", folder);
+    snprintf(command, sizeof command, "%s/other", folder);
+    CHECK(rename(path, command) == 0 && symlink(command, path) == 0 && is_first());
+    CHECK(tt_init(TT_API_1) == 0 && tt_hand_over(name, NULL, 0, 0) == 0);
+    CHECK(files_of(command) == 0);
+    tt_quit();
+    CHECK(unlink(path) == 0 && rename(command, path) == 0);
     /* A folder that others can open is not used. */
     snprintf(path, sizeof path, "%s/twotone", folder);
     CHECK(chmod(path, 0755) == 0 && is_first());

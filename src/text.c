@@ -118,6 +118,7 @@ int tt_replace(int handle, const tt_range *ranges, int count, const char *text)
     tti_pieces fresh = {0};
     tti_editor *editor;
     int64_t span;
+    int before;
     int error;
 
     if (item < 0)
@@ -128,6 +129,7 @@ int tt_replace(int handle, const tt_range *ranges, int count, const char *text)
         return TT_ERROR_VALUE;
     if (count == 0)
         return 0;
+    before = editor->changes;
     error = tti_pieces_append(&fresh, text, (int64_t)strlen(text));
     if (error == 0)
         error = tti_editor_adapt(editor, &fresh);
@@ -139,11 +141,12 @@ int tt_replace(int handle, const tt_range *ranges, int count, const char *text)
     if (error == 0)
         error = tti_editor_replace(editor, ranges, count, &fresh);
     tti_pieces_free(&fresh);
-    if (error != 0)
-        return error;
-    tti_field_changed(item);
-    tti_input_changed(item);
-    return 0;
+    /* An empty text in place of nothing is no change, and the last one must not count again. */
+    if (error == 0 && editor->changes != before) {
+        tti_field_changed(item);
+        tti_input_changed(item);
+    }
+    return error;
 }
 
 int tt_edit(int handle, int command)

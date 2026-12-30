@@ -191,7 +191,7 @@ static void check_many(void)
 
     CHECK(tt_set_tabs(pages, TT_TABS_CLOSE | TT_TABS_NEW) == 0);
     for (int i = 0; i < 100; i++) {
-        char name[20];
+        char name[24];
         snprintf(name, sizeof name, "text %d.txt", i);
         page[i] = tt_page(pages, name);
         CHECK(page[i] > 0);

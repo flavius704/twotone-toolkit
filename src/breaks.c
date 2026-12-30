@@ -98,24 +98,47 @@ static int guess(density density, int length)
     return (int)(length * density.rows / density.bytes) + 1;
 }
 
-/* A break is never on the border of two parts: \r\n is one letter. */
+enum { WORD = 8 };
+
+/* One bit for each of the eight bytes that is this one. */
+static uint64_t which_are(const char *bytes, char wanted)
+{
+    const uint64_t low = 0x7F7F7F7F7F7F7F7Fu;
+    uint64_t word;
+
+    memcpy(&word, bytes, WORD);
+    word ^= 0x0101010101010101u * (unsigned char)wanted;
+    /* The highest bit of a byte is 0 only if the byte is. */
+    return ~(((word & low) + low) | word | low) >> 7;
+}
+
+static int bits_in(uint64_t bits) { return (int)(bits * 0x0101010101010101u >> 56); }
+
+/* A break is never on the border of two parts: \r\n is one letter. Every byte of a large paste
+ * comes through here while the user waits, so it takes eight at once. */
 static void count_feeds(const tti_editor *editor, int64_t from, tti_part *part)
 {
     int64_t length;
     char before = '\0';
-    /* Not in the part itself: a compiler cannot know that the text is somewhere else, and
-     * would take one byte after the other. Every byte of a large paste comes through here. */
     int feeds = 0;
     int returns = 0;
 
     for (int64_t to = from + part->length; from < to; from += length) {
         const char *bytes = tti_pieces_at(&editor->text, from, &length);
+        int64_t i = 1;
         length = length < to - from ? length : to - from;
         feeds += bytes[0] == '\n';
         returns += bytes[0] == '\n' && before == '\r';
-        for (int64_t i = 1; i < length; i++) {
+        for (; i + WORD <= length; i += WORD) {
+            uint64_t found = which_are(bytes + i, '\n');
+            if (found == 0)
+                continue;
+            feeds += bits_in(found);
+            returns += bits_in(found & which_are(bytes + i - 1, '\r'));
+        }
+        for (; i < length; i++) {
             feeds += bytes[i] == '\n';
-            returns += (bytes[i] == '\n') & (bytes[i - 1] == '\r');
+            returns += bytes[i] == '\n' && bytes[i - 1] == '\r';
         }
         before = bytes[length - 1];
     }

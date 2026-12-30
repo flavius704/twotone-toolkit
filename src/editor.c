@@ -316,42 +316,61 @@ static int has_other_break(const tti_editor *editor, const tti_pieces *text)
     return 0;
 }
 
+/* What is written goes to the text in large portions: there may be a hundred million lines. */
+typedef struct {
+    tti_pieces text;
+    char bytes[4096];
+    int length;
+    int error;
+} writer;
+
+static void write_out(writer *to)
+{
+    if (to->error == 0)
+        to->error = tti_pieces_append(&to->text, to->bytes, to->length);
+    to->length = 0;
+}
+
+static void write_byte(writer *to, char byte)
+{
+    if (to->length == (int)sizeof to->bytes)
+        write_out(to);
+    to->bytes[to->length++] = byte;
+}
+
+/* In a damaged file, several \r can stand before a \n. If the line breaks shall have none, all
+ * of them go, or one would be left and be a line break of the other kind again. */
 int tti_editor_adapt(const tti_editor *editor, tti_pieces *text)
 {
-    tti_pieces adapted = {0};
-    char before = '\0';
+    writer to = {0};
+    int64_t length;
+    int64_t returns = 0; /* read, but not written yet */
 
     if (!has_other_break(editor, text))
         return 0;
-    for (int64_t at = 0; at < text->length;) {
-        int64_t length;
+    for (int64_t at = 0; at < text->length && to.error == 0; at += length) {
         const char *bytes = tti_pieces_at(text, at, &length);
-        const char *feed = memchr(bytes, '\n', (size_t)length);
-        int64_t kept = feed == NULL ? length : feed - bytes;
-        int error = 0;
-        at += kept + (feed != NULL);
-        /* The \r may be the last byte before a feed in the next piece. */
-        if (kept > 0) {
-            if (before == '\r')
-                error = tti_pieces_append(&adapted, "\r", 1);
-            before = bytes[kept - 1];
-            if (error == 0)
-                error = tti_pieces_append(&adapted, bytes, kept - (before == '\r'));
-        }
-        if (feed != NULL && error == 0) {
-            error = tti_pieces_append(&adapted, tti_editor_break(editor),
-                                      1 + editor->with_return);
-            before = '\0';
-        }
-        if (at == text->length && before == '\r' && error == 0)
-            error = tti_pieces_append(&adapted, "\r", 1);
-        if (error != 0) {
-            tti_pieces_free(&adapted);
-            return error;
+        for (int64_t i = 0; i < length; i++) {
+            if (bytes[i] == '\r') {
+                returns++;
+                continue;
+            }
+            if (bytes[i] == '\n')
+                returns = !editor->with_return ? 0 : returns == 0 ? 1 : returns;
+            for (; returns > 0; returns--)
+                write_byte(&to, '\r');
+            write_byte(&to, bytes[i]);
         }
     }
+    for (; returns > 0; returns--)
+        write_byte(&to, '\r');
+    write_out(&to);
+    if (to.error != 0) {
+        tti_pieces_free(&to.text);
+        return to.error;
+    }
     tti_pieces_free(text);
-    *text = adapted;
+    *text = to.text;
     return 0;
 }
 
@@ -464,6 +483,14 @@ static int change(tti_editor *editor, int64_t from, int64_t to, const tti_pieces
     return 0;
 }
 
+void tti_editor_begin(tti_editor *editor)
+{
+    editor->is_typing = editor->knows_break = editor->with_return = editor->saved = 0;
+    look_at_breaks(editor, 0, editor->text.length);
+    forget_changes(&editor->done);
+    forget_changes(&editor->undone);
+}
+
 int tti_editor_set(tti_editor *editor, const char *bytes, int64_t length)
 {
     tti_pieces fresh = {0};
@@ -485,10 +512,7 @@ int tti_editor_set(tti_editor *editor, const char *bytes, int64_t length)
     if (error != 0)
         return error;
     editor->cursor = editor->mark = editor->text.length;
-    editor->is_typing = editor->knows_break = editor->with_return = editor->saved = 0;
-    look_at_breaks(editor, 0, editor->text.length);
-    forget_changes(&editor->done);
-    forget_changes(&editor->undone);
+    tti_editor_begin(editor);
     return 0;
 }
 

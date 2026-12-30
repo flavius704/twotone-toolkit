@@ -5,6 +5,8 @@
 /* Another start knocks at this descriptor. -1: nobody can. */
 int tti_one_copy_door(void);
 void tti_one_copy_open_door(void);
+/* tt_wait() is about to return this TT_EVENT_HANDED. 0: the other start has lost patience. */
+int tti_one_copy_give(int handle);
 /* tt_quit(). Those who still wait are let go. */
 void tti_one_copy_stop(void);
 /* What the last start brought to come to the front with, or NULL. It is good for one time. */

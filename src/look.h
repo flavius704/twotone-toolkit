@@ -64,6 +64,8 @@ enum {
     /* A tab is as high as a finger needs. The open one sticks out above. */
     TTI_TAB_HEIGHT = 44, /* of the open one, without the line of the page */
     TTI_TAB_LOWER = 4,
+    TTI_TAB_AIR = 6, /* above tabs of documents, inside of the height */
+    TTI_TAB_DOCUMENT_LOWER = 2,
     TTI_TAB_START = 12,
     TTI_TAB_PADDING = 16,
     TTI_TAB_CROSS_WIDTH = 34, /* at the right end of a tab */

@@ -175,7 +175,9 @@ void tti_event_forget(int type, int item_handle)
     int kept = 0;
 
     for (int i = 0; i < queue_length; i++)
-        if ((type != 0 && queue[i].type != type) || queue[i].item != item_handle)
+        /* What another start has handed over has a number of its own, not that of an item. */
+        if ((type != 0 && queue[i].type != type) || queue[i].item != item_handle ||
+            queue[i].type == TT_EVENT_HANDED)
             queue[kept++] = queue[i];
     queue_length = kept;
 }
@@ -298,6 +300,8 @@ int tt_wait(tt_event *event, int timeout_ms)
         int left;
 
         while (take_event(event)) {
+            if (event->type == TT_EVENT_HANDED && !tti_one_copy_give(event->item))
+                continue;
             if (tti_ask_event(event))
                 return 1;
             /* If it was an answer, it was for the file chooser, which knows it now. */

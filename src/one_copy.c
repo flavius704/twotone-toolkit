@@ -2,14 +2,13 @@
  *
  *   the second start                        the first copy
  *   version, wait, length, texts     ->
- *                                    <-     TAKEN: it is alive, and has read everything
- *   GO                               ->
  *                                    <-     OPENED
  *                                    <-     DONE, if the second start wants to wait
  *
- * The second start gives up after a second. If it has not sent GO until then, the first copy
- * must not open the files later: they are open in the second one by then. And if GO came too
- * late for the first copy, there is no OPENED. So the files are never opened by nobody. */
+ * OPENED is sent when tt_wait() gives the event to the program, not before: until then the first
+ * copy can still end, and nobody would open the files. The second start gives up after a second
+ * and closes its end. Then OPENED cannot be sent, and the program does not get the event: the
+ * files are open in the second one. */
 #include "one_copy.h"
 #include "event.h"
 #include "twotone.h"
@@ -27,14 +26,13 @@
 
 enum {
     VERSION = 1,
-    TAKEN = 'T',
-    GO = 'G',
     OPENED = 'O',
     DONE = 'D',
     HEAD = 6,             /* version, wait, and the length in 4 bytes */
     LENGTH_MOST = 1 << 20,
     HANDED_MOST = 32,
     NAME_MOST = 64,
+    TOKEN_MOST = 255,
     SENDER_PATIENCE = 1000, /* milliseconds */
     READER_PATIENCE = 500   /* the first copy stands still that long at worst */
 };
@@ -42,14 +40,18 @@ enum {
 /* What another start has brought. */
 typedef struct {
     int handle; /* 0: this place is free */
-    int fd;     /* where it waits for DONE, or -1 */
+    int fd;     /* where the other start waits, or -1 */
+    int waits;  /* for DONE, not only for OPENED */
     char *texts; /* the token, then the files, each with a 0 at its end */
     int count;  /* of files */
+    int near;   /* The number of a file, and where it is: they are read one after the other, */
+    const char *near_text; /* and looking from the first one each time would take too long. */
 } handed;
 
 static handed all_handed[HANDED_MOST];
 static int last_handle;
 static int door = -1;
+static int spare = -1; /* to open the door once more when there are no descriptors left */
 static int lock = -1; /* as long as we hold it, we are the first copy */
 static char *door_path;
 static char *token; /* of the last start */
@@ -66,7 +68,8 @@ static char *joined(const char *first, const char *middle, const char *last)
     return text;
 }
 
-/* Only this user may be able to open it, or others could give us files, or take ours. */
+/* Only this user may be able to open it, or others could give us files, or take ours. The name
+ * has no '/' at its end, or a link of somebody else would be followed. */
 static int is_private(const char *folder)
 {
     struct stat found;
@@ -77,29 +80,28 @@ static int is_private(const char *folder)
            (found.st_mode & 077) == 0;
 }
 
-/* With '/' at its end, or NULL. */
-static char *private_folder(void)
+/* Of this name, or NULL. */
+static char *private_folder_at(const char *first, const char *second)
 {
-    const char *runtime = getenv("XDG_RUNTIME_DIR");
-    char user[32];
-    char *folder;
+    char *folder = joined(first, second, "");
 
-    if (runtime != NULL && runtime[0] == '/') {
-        folder = joined(runtime, "/twotone", "");
-        if (folder != NULL && is_private(folder)) {
-            char *complete = joined(folder, "/", "");
-            free(folder);
-            return complete;
-        }
-        free(folder);
-    }
-    snprintf(user, sizeof user, "%lu/", (unsigned long)geteuid());
-    folder = joined("/tmp/twotone-", user, "");
     if (folder != NULL && !is_private(folder)) {
         free(folder);
         folder = NULL;
     }
     return folder;
+}
+
+static char *private_folder(void)
+{
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    char *folder = NULL;
+    char user[32];
+
+    if (runtime != NULL && runtime[0] == '/')
+        folder = private_folder_at(runtime, "/twotone");
+    snprintf(user, sizeof user, "%lu", (unsigned long)geteuid());
+    return folder != NULL ? folder : private_folder_at("/tmp/twotone-", user);
 }
 
 /* One name for each program and each display. The name of a display can be a path, and too
@@ -108,7 +110,7 @@ static char *path_of(const char *program)
 {
     const char *display = tti_server->display_name();
     char *folder = private_folder();
-    char ending[16];
+    char ending[NAME_MOST + 16];
     uint32_t number = 2166136261u;
     char *path;
 
@@ -116,8 +118,8 @@ static char *path_of(const char *program)
         return NULL;
     for (; *display != 0; display++)
         number = (number ^ (unsigned char)*display) * 16777619u;
-    snprintf(ending, sizeof ending, "-%08lx", (unsigned long)number);
-    path = joined(folder, program, ending);
+    snprintf(ending, sizeof ending, "%s-%08lx", program, (unsigned long)number);
+    path = joined(folder, "/", ending);
     free(folder);
     return path;
 }
@@ -210,8 +212,16 @@ static void forget(handed *one)
     *one = (handed){.fd = -1};
 }
 
-/* A free place. A program that never says that it is done does not stop this: whoever does not
- * wait for that is forgotten, the oldest first. */
+static handed *find_handed(int handle)
+{
+    for (int i = 0; handle > 0 && i < HANDED_MOST; i++)
+        if (all_handed[i].handle == handle)
+            return &all_handed[i];
+    return NULL;
+}
+
+/* A free place. A program that never says that it is done does not stop this: where nobody
+ * waits any more, the files are forgotten, the oldest first. */
 static handed *place_for_one(void)
 {
     handed *oldest = NULL;
@@ -223,15 +233,13 @@ static handed *place_for_one(void)
         if (one->fd < 0 && (oldest == NULL || one->handle < oldest->handle))
             oldest = one;
     }
-    if (oldest != NULL) {
-        tti_event_forget(TT_EVENT_HANDED, oldest->handle);
+    if (oldest != NULL)
         forget(oldest);
-    }
     return oldest;
 }
 
-/* Reads it, and answers. The start waits at the other end, so this does not take long. */
-static int receive(int fd, handed *one, int *waits)
+/* Reads what the start at the other end has sent all at once, so this does not take long. */
+static int receive(int fd, handed *one)
 {
     int64_t end = tti_clock_ms() + READER_PATIENCE;
     unsigned char head[HEAD];
@@ -239,47 +247,80 @@ static int receive(int fd, handed *one, int *waits)
 
     if (tti_same_user(fd) == 0 || !read_all(fd, head, HEAD, end) || head[0] != VERSION)
         return 0;
-    *waits = head[1];
+    one->waits = head[1];
     length = head[2] | (size_t)head[3] << 8 | (size_t)head[4] << 16 | (size_t)head[5] << 24;
     if (length == 0 || length > LENGTH_MOST || (one->texts = malloc(length)) == NULL)
         return 0;
-    if (!read_all(fd, one->texts, length, end) || one->texts[length - 1] != 0)
+    if (!read_all(fd, one->texts, length, end) || one->texts[length - 1] != 0 ||
+        strlen(one->texts) > TOKEN_MOST)
         return 0;
-    one->count = -1; /* the first one is the token */
+    one->near_text = one->texts;
+    one->near = one->count = -1; /* the first one is the token */
     for (size_t i = 0; i < length; i++)
         one->count += one->texts[i] == 0;
-    if (!write_all(fd, &(char){TAKEN}, 1, end) || !is_byte(fd, GO, end + READER_PATIENCE))
-        return 0;
-    return write_all(fd, &(char){OPENED}, 1, end + READER_PATIENCE);
+    return 1;
+}
+
+/* If the program has no descriptor left, the one who knocks would stay at the door, and tt_wait()
+ * would never sleep. So that one is let in with the spare one, and sent away. */
+static int let_in(void)
+{
+    int fd = accept(door, NULL, NULL);
+
+    if (fd < 0 && (errno == EMFILE || errno == ENFILE) && spare >= 0) {
+        close(spare);
+        fd = accept(door, NULL, NULL);
+        if (fd >= 0)
+            close(fd);
+        spare = fcntl(door, F_DUPFD_CLOEXEC, 0);
+        return -1;
+    }
+    if (fd >= 0 && (fcntl(fd, F_SETFL, O_NONBLOCK) == -1 || fcntl(fd, F_SETFD, FD_CLOEXEC) == -1)) {
+        close(fd);
+        return -1;
+    }
+    return fd;
 }
 
 void tti_one_copy_open_door(void)
 {
     tt_event event = {0};
-    handed *one;
-    int waits = 0;
-    int fd = accept(door, NULL, NULL);
+    handed new = {.fd = let_in()};
+    handed *one = NULL;
 
-    if (fd < 0)
+    if (new.fd < 0)
         return;
-    one = place_for_one();
-    if (one == NULL || fcntl(fd, F_SETFL, O_NONBLOCK) == -1 ||
-        fcntl(fd, F_SETFD, FD_CLOEXEC) == -1 || !receive(fd, one, &waits)) {
-        close(fd);
-        if (one != NULL)
-            forget(one);
+    if (receive(new.fd, &new))
+        one = place_for_one();
+    if (one == NULL) {
+        forget(&new);
         return;
     }
-    if (!waits)
-        close(fd);
-    one->fd = waits ? fd : -1;
+    *one = new;
     one->handle = last_handle = last_handle == INT32_MAX ? 1 : last_handle + 1;
-    free(token);
-    token = joined(one->texts, "", "");
     event.type = TT_EVENT_HANDED;
     event.item = one->handle;
     event.value = one->count;
     tti_event_add(&event);
+}
+
+int tti_one_copy_give(int handle)
+{
+    handed *one = find_handed(handle);
+
+    if (one == NULL)
+        return 0;
+    if (!write_all(one->fd, &(char){OPENED}, 1, tti_clock_ms())) {
+        forget(one); /* it has opened them itself */
+        return 0;
+    }
+    if (!one->waits) {
+        close(one->fd);
+        one->fd = -1;
+    }
+    free(token);
+    token = joined(one->texts, "", "");
+    return 1;
 }
 
 const char *tti_one_copy_token(void) { return token; }
@@ -299,7 +340,9 @@ void tti_one_copy_stop(void)
     }
     if (lock >= 0)
         close(lock);
-    door = lock = -1;
+    if (spare >= 0)
+        close(spare);
+    door = lock = spare = -1;
     free(door_path);
     door_path = NULL;
     tti_one_copy_token_used();
@@ -309,8 +352,8 @@ void tti_one_copy_stop(void)
 }
 
 /* 1 if we are the first copy now, 0 if somebody else is, -1 if there can be none here, for
- * instance because the folder cannot be written. The system takes the lock away when a program ends, in
- * whatever way. So a socket that is still there is of no use to anybody. */
+ * instance because the folder cannot be written. The system takes the lock away when a program
+ * ends, in whatever way. So a socket that is still there is of no use to anybody. */
 static int become_first(const char *path)
 {
     struct flock whole = {.l_type = F_WRLCK, .l_whence = SEEK_SET};
@@ -344,6 +387,8 @@ static int become_first(const char *path)
         free(door_path);
         door_path = NULL;
     }
+    if (is_first)
+        spare = fcntl(door, F_DUPFD_CLOEXEC, 0);
     return is_first ? 1 : is_taken ? 0 : -1;
 }
 
@@ -352,7 +397,7 @@ static int become_first(const char *path)
 /* The head and all texts, or NULL. */
 static unsigned char *message_of(const char *const *files, int count, int wait, size_t *size)
 {
-    char start[256] = "";
+    char start[TOKEN_MOST + 1] = "";
     char *folder = NULL;
     size_t folder_length;
     size_t length;
@@ -395,22 +440,17 @@ static unsigned char *message_of(const char *const *files, int count, int wait, 
     return message;
 }
 
-/* 1 if the first copy has them. 0 if it cannot be reached at this moment; then *is_hopeless
- * says whether it makes sense to try again. */
-static int give(const char *path, const unsigned char *message, size_t size, int64_t end,
-                int *is_hopeless)
+/* 1 if the first copy has them. */
+static int give(const char *path, const unsigned char *message, size_t size, int64_t end)
 {
     struct sockaddr_un address;
     int fd = new_socket();
     int is_given = 0;
 
     if (fd >= 0 && fill_address(&address, path) &&
-        connect(fd, (struct sockaddr *)&address, sizeof address) == 0) {
-        *is_hopeless = 1; /* it was there. If it does not answer, it hangs */
+        connect(fd, (struct sockaddr *)&address, sizeof address) == 0)
         is_given = tti_same_user(fd) != 0 && write_all(fd, message, size, end) &&
-                   is_byte(fd, TAKEN, end) && write_all(fd, &(char){GO}, 1, end) &&
-                   is_byte(fd, OPENED, tti_clock_ms() + SENDER_PATIENCE);
-    }
+                   is_byte(fd, OPENED, end);
     if (is_given && message[1]) {
         /* For as long as it takes. If the first copy ends, that is the end of it, too. */
         struct pollfd waiting = {fd, POLLIN, 0};
@@ -438,7 +478,6 @@ int tt_hand_over(const char *program, const char *const *files, int count, int w
     size_t size = 0;
     char *path;
     int is_given = 0;
-    int is_hopeless = 0;
 
     if (tti_server == NULL)
         return TT_ERROR_NOT_STARTED;
@@ -450,13 +489,12 @@ int tt_hand_over(const char *program, const char *const *files, int count, int w
     path = path_of(program);
     message = path == NULL ? NULL : message_of(files, count, wait, &size);
     /* Whatever goes wrong from here on: the program opens a window of its own. */
-    while (message != NULL && !is_given && !is_hopeless && become_first(path) == 0) {
-        is_given = give(path, message, size, end, &is_hopeless);
-        if (!is_given && !is_hopeless) { /* it is just starting, or just ending */
-            if (time_until(end) == 0)
-                break;
-            poll(NULL, 0, 10);
-        }
+    while (path != NULL && !is_given && become_first(path) == 0) {
+        if (message == NULL || time_until(end) == 0)
+            break;
+        is_given = give(path, message, size, end);
+        if (!is_given)
+            poll(NULL, 0, 10); /* the other one is just starting, or just ending */
     }
     free(message);
     free(path);
@@ -465,18 +503,9 @@ int tt_hand_over(const char *program, const char *const *files, int count, int w
 
 /* ---- What the program asks ---- */
 
-static handed *find_handed(int handle)
-{
-    for (int i = 0; handle > 0 && i < HANDED_MOST; i++)
-        if (all_handed[i].handle == handle)
-            return &all_handed[i];
-    return NULL;
-}
-
 int tt_handed(int handle, int number, char *buffer, int size)
 {
-    const handed *one = find_handed(handle);
-    const char *text;
+    handed *one = find_handed(handle);
     int length;
 
     if (tti_server == NULL)
@@ -485,13 +514,16 @@ int tt_handed(int handle, int number, char *buffer, int size)
         return TT_ERROR_HANDLE;
     if (number < 0 || number >= one->count || size < 0 || (buffer == NULL && size > 0))
         return TT_ERROR_VALUE;
-    text = one->texts;
-    for (int i = 0; i <= number; i++)
-        text += strlen(text) + 1;
-    length = (int)strlen(text);
+    if (number < one->near) {
+        one->near = -1;
+        one->near_text = one->texts;
+    }
+    for (; one->near < number; one->near++)
+        one->near_text += strlen(one->near_text) + 1;
+    length = (int)strlen(one->near_text);
     /* Half a path is another file. */
     if (size > 0)
-        snprintf(buffer, (size_t)size, "%s", length < size ? text : "");
+        snprintf(buffer, (size_t)size, "%s", length < size ? one->near_text : "");
     return length;
 }
 
