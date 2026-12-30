@@ -130,7 +130,7 @@ static int fill_address(struct sockaddr_un *address, const char *path)
     address->sun_family = AF_UNIX;
     if (strlen(path) >= sizeof address->sun_path)
         return 0;
-    strcpy(address->sun_path, path);
+    memcpy(address->sun_path, path, strlen(path)); /* zeros follow */
     return 1;
 }
 
@@ -397,6 +397,15 @@ static int become_first(const char *path)
 
 /* ---- The second start ---- */
 
+/* With the 0 at its end. Returns the place behind it. */
+static char *add_text(char *place, const char *text)
+{
+    size_t size = strlen(text) + 1;
+
+    memcpy(place, text, size);
+    return place + size;
+}
+
 /* The head and all texts, or NULL. */
 static unsigned char *message_of(const char *const *files, int count, int wait, size_t *size)
 {
@@ -435,10 +444,14 @@ static unsigned char *message_of(const char *const *files, int count, int wait, 
     for (int i = 0; i < 4; i++)
         message[2 + i] = (unsigned char)(length >> 8 * i);
     place = (char *)message + HEAD;
-    place += sprintf(place, "%s", start) + 1;
-    for (int i = 0; i < count; i++)
-        place += (files[i][0] == '/' ? sprintf(place, "%s", files[i])
-                                     : sprintf(place, "%s/%s", folder, files[i])) + 1;
+    place = add_text(place, start);
+    for (int i = 0; i < count; i++) {
+        if (files[i][0] != '/') {
+            place = add_text(place, folder);
+            place[-1] = '/'; /* and the file goes on there */
+        }
+        place = add_text(place, files[i]);
+    }
     free(folder);
     return message;
 }

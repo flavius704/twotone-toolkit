@@ -4,6 +4,7 @@
 #include "twotone.h"
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -518,7 +519,7 @@ int main(int count, char **arguments)
     /* Nor is a link to one, which somebody else could have put there. */
     snprintf(path, sizeof path, "%s/twotone", folder);
     snprintf(command, sizeof command, "%s/other", folder);
-    CHECK(rename(path, command) == 0 && symlink(command, path) == 0 && is_first());
+    CHECK(rename(path, command) == 0 && symlinkat(command, AT_FDCWD, path) == 0 && is_first());
     CHECK(tt_init(TT_API_1) == 0 && tt_hand_over(name, NULL, 0, 0) == 0);
     CHECK(files_of(command) == 0);
     tt_quit();
