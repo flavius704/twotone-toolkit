@@ -195,28 +195,37 @@ def alive(limit, what):
     return found
 
 
+def patience(whole):
+    """How long the program may be silent with so much text. A Raspberry Pi 2 needs 1.5 s only for
+    copying it and counting its lines once, a usual computer a tenth of that."""
+    start = clock()
+    bytearray(whole).count(b"\n")
+    return max(1.5, 3 * (clock() - start))
+
+
 def much(user):
     """100 MB on the clipboard. The area takes them all, and gives them to others."""
     whole = b"0123456789 abcdefghi\n" * 5000000
+    limit = patience(whole)
     source = paste_into(False, whole)
     user.do("key Tab", "key v ctrl")
     end = clock() + 25
-    while (found := alive(1.5, "a large text"))["area"][0] == 0:
+    while (found := alive(limit, "a large text"))["area"][0] == 0:
         if clock() > end:
             sys.exit("the large text never came")
         time.sleep(0.02)
     if found["area"][0] != len(whole):
         sys.exit(f"of the large text came {found['area'][0]} bytes")
     user.do("key End ctrl", "key x")
-    alive(1.5, "typing in a large text")
+    alive(limit, "typing in a large text")
     user.do("key a ctrl", "key c ctrl")
-    alive(1.5, "copying a large text")
+    alive(limit, "copying a large text")
     taken = subprocess.Popen(other_program(False, *TAKE), env=FOREIGN, stdout=subprocess.PIPE)
     read = []
     thread = threading.Thread(target=lambda: read.append(taken.stdout.read()))
     thread.start()
     while thread.is_alive():
-        alive(1.5, "giving a large text away")
+        alive(limit, "giving a large text away")
         if clock() > end + 25:
             sys.exit("the large text never went")
         time.sleep(0.02)

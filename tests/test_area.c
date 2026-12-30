@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int window;
@@ -290,13 +291,37 @@ static void check_log(void)
 #if defined __SANITIZE_ADDRESS__ || defined __SANITIZE_THREAD__ || !defined RLIMIT_AS
 static void check_little_memory(void) {}
 #else
+/* The Hurd does not count what malloc() gets from brk(), and its heap has a hole afterwards.
+ * So this is tried in a process of its own. */
+static int is_memory_limited(void)
+{
+    int status = 0;
+    pid_t child = fork();
+
+    if (child == 0) {
+        struct rlimit little;
+        void *volatile held;
+
+        getrlimit(RLIMIT_AS, &little);
+        little.rlim_cur = 16 * 1000 * 1000;
+        setrlimit(RLIMIT_AS, &little);
+        held = malloc(60 * 1000 * 1000);
+        _exit(held == NULL);
+    }
+    CHECK(child > 0 && waitpid(child, &status, 0) == child);
+    return WIFEXITED(status) && WEXITSTATUS(status) == 1;
+}
+
 static void check_little_memory(void)
 {
     enum { LARGE = 200 * 1000 * 1000, SOME = 60 * 1000 * 1000 };
     struct rlimit before, less;
-    int fd = file_with("", 0);
+    int fd;
     void *volatile held; /* or the compiler leaves both calls out */
 
+    if (!is_memory_limited())
+        return;
+    fd = file_with("", 0);
     CHECK(ftruncate(fd, LARGE) == 0);
     CHECK(getrlimit(RLIMIT_AS, &before) == 0);
     /* As much as is in use now, and some more. Found by asking until it is refused. */
@@ -310,10 +335,6 @@ static void check_little_memory(void)
             free(held);
             break;
         }
-    }
-    if (less.rlim_cur < SOME) { /* the Hurd does not count what malloc() gets */
-        CHECK(setrlimit(RLIMIT_AS, &before) == 0 && close(fd) == 0);
-        return;
     }
     CHECK(tt_read_text(area, fd) == 0);
     CHECK(loaded() == TT_ERROR_MEMORY && tt_text(area, NULL, 0) == 0);

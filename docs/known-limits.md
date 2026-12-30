@@ -42,6 +42,11 @@ These are not our faults, but a program that uses TT/AT can meet them.
   tests with a window manager fail there by chance. With `Xvfb -dumbSched`, without a timer, all
   of them passed. (glibc 2.44, 64 bits; with AVX only on an emulated processor.) Reported on
   [bug-hurd, 30 December 2026](https://lists.gnu.org/archive/html/bug-hurd/2026-12/msg00472.html).
+- **The Hurd: a limit of addresses breaks the heap.** If the heap shrinks while `RLIMIT_AS` is lower
+  than what the program uses, a part of it is missing later, and the next `malloc()` that needs
+  this part crashes, also without the limit. A program of 20 lines without our library shows it
+  (glibc 2.44, 64 bits). Only our test of little memory sets such a limit. It tries it in a
+  process of its own first, and is left out there.
 - **X: a lost server.** A program can connect again as often as it likes. No open file stays
   behind. But if a text field had the keyboard, Xlib's input method keeps about 400 KB each
   time (35 KB in the language "C"): closing it would need an answer from the server that is
