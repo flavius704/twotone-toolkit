@@ -11,7 +11,7 @@ from desktop import (at_rest, IS_X, MANAGER, move, Program, Screen, User, wait_f
                      wait_until, window, windows)
 
 if not IS_X:
-    from sway import swaymsg
+    from sway import border, swaymsg
 
 documents, other = sys.argv[1:3]
 pictures = sys.argv[3] if len(sys.argv) > 3 else None
@@ -75,7 +75,17 @@ def check_submenu(program):
     says(program, "press First")
 
 
+def cursor():
+    """The start of the text in the main window, where its cursor stands."""
+    left, top = window("Documents")[1:3]
+    return Screen().part(left + 4, top + 74, 24, 40)
+
+
 def check_tool(program):
+    click(40, 90)
+    user.do("key Home ctrl")
+    at_rest()
+    active = cursor()
     user.do("key f ctrl")
     says(program, "press Find")
     wait_shown("Find")
@@ -83,6 +93,11 @@ def check_tool(program):
     if MANAGER == "sway":
         move(window("Find"), window("Documents").x + 200, window("Documents").y + 100)
     at_rest()
+    # Only the window that has the keyboard shows a cursor.
+    lost = [(before, after) for before, after in zip(sum(active, []), sum(cursor(), []))
+            if before != after]
+    if MANAGER != "twm": # there the pointer decides who has the keyboard
+        assert 20 < len(lost) < 80 and all(before for before, after in lost), lost
     # The main window goes on, and stays behind. Sway does not keep such windows in front.
     click(30, 250)
     wait_until(lambda: window("Documents").focused or MANAGER == "twm", "the main window")
@@ -114,6 +129,19 @@ def check_second_start(program):
     stranger.process.kill()
 
 
+def check_together():
+    """Sway gives a frame to a window that belongs to another one, and in our tests to no other."""
+    program = Program(documents, **own, DOCUMENTS_TOOL="1")
+    says(program, "ready")
+    wait_shown("Find")
+    at_rest()
+    if MANAGER == "sway" and not IS_X:
+        assert border("Find") == "normal" and border("Documents") == "none", border("Find")
+    program.process.kill()
+    program.process.wait()
+
+
+check_together()
 first = Program(documents, **own)
 says(first, "ready")
 wait_shown("Documents")

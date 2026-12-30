@@ -3,6 +3,7 @@
 #include "twotone.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int window;
@@ -103,6 +104,8 @@ int main(int count, char **arguments)
     add_document("three");
     tt_set_size(window, 500, 300);
     result = tt_show(window);
+    if (getenv("DOCUMENTS_TOOL") != NULL) /* together with the window it belongs to */
+        open_tool();
     printf("ready\n");
     while (result >= 0) {
         fflush(stdout);

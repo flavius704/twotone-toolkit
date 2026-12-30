@@ -497,7 +497,7 @@ static void draw_row(tti_picture *picture, const tti_item *item, const tti_row *
         line.from = inside(tti_editor_from(editor), from, line.length);
         line.to = inside(tti_editor_to(editor), from, line.length);
     }
-    if (state & TTI_FOCUSED) {
+    if ((state & TTI_FOCUSED) && tti_windows[item->window].has_keyboard) {
         tti_row next = *row;
         /* A cursor at the end of a broken row stands at the start of the next one. */
         if (editor->cursor >= from && (!tti_row_next(&field->breaks, editor, &next) ||

@@ -194,7 +194,8 @@ static void draw_line(tti_picture *picture, const tti_item *item, int state)
     if (state & TTI_FOCUSED) {
         line.from = (int)tti_editor_from(editor);
         line.to = (int)tti_editor_to(editor);
-        line.cursor = (int)editor->cursor;
+        if (tti_windows[item->window].has_keyboard)
+            line.cursor = (int)editor->cursor;
     }
     room.width += TTI_CARET; /* for the cursor after the last letter */
     tti_paint_edited(picture, room, start, &line);

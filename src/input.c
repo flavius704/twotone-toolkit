@@ -1785,9 +1785,22 @@ static void key_down(int window, int code, int key, int modifiers, const char *t
     user_event(&event);
 }
 
+void tti_input_keyboard(int window, int is_here)
+{
+    int focus = tti_windows[window].focus;
+
+    if (tti_windows[window].has_keyboard == is_here)
+        return;
+    tti_windows[window].has_keyboard = is_here;
+    if (focus >= 0)
+        tti_input_changed(focus);
+}
+
 int tti_key(int window, int what, int code, int key, int modifiers, const char *text,
             uint32_t time)
 {
+    if (what == TTI_KEY_DOWN) /* X without a window manager does not say it before */
+        tti_input_keyboard(window, 1);
     tti_event_time(time);
     if (what == TTI_KEY_AGAIN) {
         key_again(window, code, key, modifiers, text);
@@ -1807,6 +1820,7 @@ int tti_key(int window, int what, int code, int key, int modifiers, const char *
  * keyboard. If the user goes elsewhere, the server or the carrier closes it. */
 void tti_keyboard_left(int window)
 {
+    tti_input_keyboard(window, 0);
     alt_alone = 0;
     modifiers_down = 0;
     again.code = -1;

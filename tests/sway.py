@@ -16,6 +16,17 @@ def swaymsg(*words):
     return subprocess.run(["swaymsg", *words], capture_output=True, text=True).stdout
 
 
+def border(title):
+    """What Sway draws around this window."""
+    def walk(node):
+        if node.get("shell") and node["name"] == title:
+            return node["border"]
+        inner = node.get("nodes", []) + node.get("floating_nodes", [])
+        return next((found for found in map(walk, inner) if found), None)
+
+    return walk(json.loads(swaymsg("-t", "get_tree")))
+
+
 def windows():
     found = []
 

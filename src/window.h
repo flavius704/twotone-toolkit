@@ -28,6 +28,7 @@ typedef struct {
     int arrange;          /* items changed: work out the layout again */
     int focus;            /* the item that Tab goes on from, or -1 */
     int focus_shown;      /* only when the keyboard is used */
+    int has_keyboard;     /* what the user types arrives here: only then a cursor is shown */
     int colours;          /* TT_COLOURS_... */
     int coloured;         /* how many items may have colours of their own */
     int has_help;         /* a line at the bottom explains things: tt_set_help() */

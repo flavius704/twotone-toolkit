@@ -397,6 +397,34 @@ static void check_random(int rounds)
     }
 }
 
+/* Only the window that has the keyboard shows a cursor. */
+static void check_cursor(void)
+{
+    int at = tti_window_find(window);
+    int stride, height;
+    unsigned char *without;
+
+    CHECK(tt_set_text(area, "text") == 0 && tt_set_focus(area) == 0);
+    tti_keyboard_left(at);
+    settle();
+    stride = tti_windows[at].picture.stride;
+    height = tti_windows[at].picture.height;
+    without = malloc((size_t)stride * (size_t)height);
+    CHECK(without != NULL);
+    memcpy(without, tti_windows[at].picture.bits, (size_t)stride * (size_t)height);
+    tti_window_focused(at);
+    settle();
+    CHECK(memcmp(without, tti_windows[at].picture.bits, (size_t)stride * (size_t)height) != 0);
+    tti_keyboard_left(at);
+    settle();
+    CHECK(memcmp(without, tti_windows[at].picture.bits, (size_t)stride * (size_t)height) == 0);
+    tti_key(at, TTI_KEY_DOWN, 50, TT_KEY_HOME, 0, "", 0); /* it has it, even if nobody said so */
+    tti_key(at, TTI_KEY_UP, 50, TT_KEY_HOME, 0, "", 0);
+    settle();
+    CHECK(tti_windows[at].has_keyboard);
+    free(without);
+}
+
 int main(int count, char **arguments)
 {
     CHECK(tt_text_state(1, &now) == TT_ERROR_NOT_STARTED);
@@ -415,6 +443,7 @@ int main(int count, char **arguments)
     check_edit();
     check_number();
     check_look();
+    check_cursor();
     check_random(count > 1 ? atoi(arguments[1]) : 40);
     tt_quit();
     return CHECK_RESULT();

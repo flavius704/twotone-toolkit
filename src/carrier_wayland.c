@@ -54,6 +54,7 @@ typedef struct {
     int has_grab;    /* a menu that is no submenu */
     struct zxdg_toplevel_decoration_v1 *decoration;
     int kind, one_size;
+    int owner; /* of a toplevel: the window that it belongs to, or -1 */
     int first_width, first_height; /* it opens with this size, if we may decide */
     int width, height;               /* surface units */
     int offered_width, offered_height; /* by the configure event that is under way */
@@ -1833,6 +1834,7 @@ static void open_toplevel(int window, const tti_opening *opening)
     xdg_toplevel_add_listener(w->toplevel, &toplevel_listener, w);
     xdg_toplevel_set_title(w->toplevel, opening->title);
     xdg_toplevel_set_app_id(w->toplevel, opening->application);
+    w->owner = opening->owner;
     if (opening->owner >= 0)
         xdg_toplevel_set_parent(w->toplevel, windows[opening->owner].toplevel);
     if (decorations != NULL && (own_title == NULL || strcmp(own_title, "1") != 0)) {
@@ -1958,6 +1960,15 @@ static void put_in_colours(int window, wayland_buffer *buffer, const tti_picture
     }
 }
 
+/* A window can only belong to one that is seen already; before that, the server forgets it. So
+ * it is said again to those that were opened together with this one. */
+static void tell_owner_again(int owner)
+{
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        if (windows[i].toplevel != NULL && windows[i].owner == owner)
+            xdg_toplevel_set_parent(windows[i].toplevel, windows[owner].toplevel);
+}
+
 static int wayland_send(int window, const tti_picture *picture, tti_rect pixels)
 {
     wayland_window *w = &windows[window];
@@ -1987,6 +1998,8 @@ static int wayland_send(int window, const tti_picture *picture, tti_rect pixels)
     wl_surface_attach(w->surface, buffer->buffer, 0, 0);
     wl_surface_damage_buffer(w->surface, pixels.x, pixels.y, pixels.width, pixels.height);
     wl_surface_commit(w->surface);
+    if (w->sent_width == 0 && w->toplevel != NULL)
+        tell_owner_again(window);
     w->sent_width = picture->width;
     w->sent_height = picture->height;
     w->sent_density = w->density;

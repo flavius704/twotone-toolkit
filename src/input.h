@@ -51,6 +51,8 @@ void tti_input_resized(int window);
 void tti_input_opened(int window);
 /* Does the keyboard go to this item? */
 int tti_input_has_focus(int item);
+/* The window has got the keyboard, or lost it. */
+void tti_input_keyboard(int window, int is_here);
 /* The program disabled this item, or took its entries away: nobody holds it. */
 void tti_input_disabled(int item);
 
