@@ -6,8 +6,8 @@ import subprocess
 import sys
 import time
 
-from desktop import (at_rest, Program, Screen, User, wait_focused, wait_until, window,
-                     windows)
+from desktop import (at_rest, MANAGER, Program, Screen, server, User, wait_focused, wait_until,
+                     window, windows)
 
 NAME = "TwoTone Calculator (Sampler)"
 ABOUT = "About " + NAME
@@ -99,8 +99,13 @@ class Calculator:
 
     def about_open(self):
         wait_focused(ABOUT, NAME)
-        assert window(ABOUT).application == APPLICATION, window(ABOUT)
         at_rest()
+        box, main = window(ABOUT), window(NAME)
+        assert box.application == APPLICATION, box
+        if MANAGER != "sway":
+            assert server.is_dialog_of(box, main), "the hints for window managers"
+        if MANAGER == "twm": # it puts a dialog where the program asks for it
+            assert abs(box.x + box.width // 2 - main.x - main.width // 2) <= 4, (box, main)
 
     def about_closed(self):
         wait_until(lambda: not window(ABOUT), "the About box to close")
@@ -181,8 +186,10 @@ def mouse_alone(scale):
     box, (x, y) = window(ABOUT), c.spot(300, 8)
     assert not (box.x <= x < box.x + box.width and box.y <= y < box.y + box.height), "it is covered"
     c.click(300, 8)
-    wait_until(lambda: window(NAME).focused, "the Calculator to be in front")
+    wait_until(lambda: window(NAME).focused, "the keyboard in the Calculator")
     at_rest()
+    if MANAGER == "icewm": # it knows from our hints that the box belongs to the Calculator
+        assert windows()[-1].title == ABOUT, "the box has to stay in front"
     user.do("key 5", "key Escape")
     c.about_closed()
     c.shows("8")

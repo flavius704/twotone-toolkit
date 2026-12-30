@@ -58,6 +58,7 @@ def frame_with_keyboard():
 
 
 def windows():
+    """The one in front is the last."""
     found = []
     active = frame_with_keyboard()
     for frame in d.children(d.root):
@@ -70,6 +71,16 @@ def windows():
             found.append(Window(d.title(inside), x.value, y.value, about.width, about.height,
                                 active in (frame.value, inside.value), "x", kind, inside.value))
     return found
+
+
+def is_dialog_of(window, main):
+    """All three hints that say so. Not every window manager shows each of them."""
+    def has(name, value):
+        return value in (d.property(NUMBER(window.id), name) or [])
+
+    return has("WM_TRANSIENT_FOR", main.id) and \
+        has("_NET_WM_WINDOW_TYPE", d.atom("_NET_WM_WINDOW_TYPE_DIALOG").value) and \
+        has("_NET_WM_STATE", d.atom("_NET_WM_STATE_MODAL").value)
 
 
 def tell(window, to, message, *numbers):

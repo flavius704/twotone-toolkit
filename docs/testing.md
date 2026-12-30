@@ -1,8 +1,8 @@
 # Testing
 
 `tools/check-all.sh` runs everything that has to pass before a merge. It needs
-gcc, clang, fasm, Python 3, Xvfb and Sway, for pictures of Sway's screen `grim`, and for the
-desktops in X IceWM, twm, `setxkbmap`, `xclip` and `libXtst`. No program needs any of this.
+gcc, clang, fasm, Python 3, Xvfb and Sway, for Sway also `grim` and `wl-clipboard`, and for
+the desktops in X IceWM, twm, `setxkbmap`, `xclip` and `libXtst`. No program needs any of this.
 
 `ctest --test-dir build` (CMake 3.20 or newer) runs the tests of one build. Tests whose server is
 not installed are reported as skipped. `check-all.sh` does not accept that.

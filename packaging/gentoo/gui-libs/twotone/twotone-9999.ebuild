@@ -57,6 +57,7 @@ BDEPEND="
 		)
 		wayland? (
 			gui-apps/grim
+			gui-apps/wl-clipboard
 			gui-wm/sway
 			X? ( gui-wm/sway[X] )
 		)

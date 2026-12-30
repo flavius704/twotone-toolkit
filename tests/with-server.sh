@@ -98,6 +98,7 @@ wait_for() { # file
 
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK TT_SCALE TT_BACKEND TT_COLOURS || true
 unset TEST_MANAGER TEST_MANAGER_NAME || true
+unset SESSION_MANAGER || true # or our window managers register with the desktop of the user
 DISPLAY=
 if [ "$kind" = x ]; then
     # Some servers would all take the number 0, and each the place of the one before.

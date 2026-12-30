@@ -104,7 +104,8 @@ for size in ((900, 700), (720, 520)):
 
     def fits():
         now = coloured()
-        return set(now) == {LARGE, SMALL} and full(now[LARGE]) and \
+        return window("Colours")[3:5] == size and \
+            set(now) == {LARGE, SMALL} and full(now[LARGE]) and \
             check(now[LARGE])[1] == box(now[LARGE])[:2]
     wait_until(fits, f"the picture for {size}")
 
