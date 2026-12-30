@@ -396,12 +396,12 @@ int tti_field_log(int index, const char *text)
         error = tti_editor_append(&field->editor, &fresh);
     tti_pieces_free(&fresh);
     free(copy);
+    tti_input_changed(index); /* old lines may be gone, whatever happened then */
     if (error != 0)
         return error;
     field->kept += lines;
     tti_area_changed(index);
     tti_input_scroll_to(index, is_at_end ? item->content - item->seen : item->offset);
-    tti_input_changed(index);
     return 0;
 }
 

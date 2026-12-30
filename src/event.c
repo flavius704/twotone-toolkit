@@ -314,6 +314,7 @@ int tt_wait(tt_event *event, int timeout_ms)
         is_busy = has_time ? tti_areas_work() : 1;
         if (queue_length > 0 || queue_failed || tti_windows_waiting())
             continue;
+        left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms; /* it took some */
         /* While there is more of it, this only looks whether something else has happened. */
         result = sleep_until_readable(is_busy ? 0 : left);
         if (is_busy && left == 0 && (result == 0 || !has_time) && queue_length == 0) {

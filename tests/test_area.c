@@ -740,7 +740,8 @@ int main(int count, char **arguments)
 {
     int rounds = count > 1 ? atoi(arguments[1]) : 1;
     static void (*const checks[])(void) = {
-        check_reading, check_turns, check_slow_reading, check_reading_again, check_log, check_cut_letters,
+        check_reading, check_turns, check_slow_reading, check_reading_again, check_log,
+        check_cut_letters,
         check_quiet, check_keys, check_far, check_little_memory};
 
     check_letters();

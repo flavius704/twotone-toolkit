@@ -298,6 +298,12 @@ static tti_row start_in(tti_breaks *breaks, const char **bytes, const tti_editor
     return row;
 }
 
+static void pass_known(tti_breaks *breaks)
+{
+    while (breaks->next < breaks->count && breaks->parts[breaks->next].is_known)
+        breaks->next++;
+}
+
 int tti_breaks_count(tti_breaks *breaks, const tti_editor *editor, int part)
 {
     int before = breaks->parts[part].rows;
@@ -313,8 +319,7 @@ int tti_breaks_count(tti_breaks *breaks, const tti_editor *editor, int part)
     breaks->parts[part].is_known = 1;
     breaks->parts[part].rows = rows;
     breaks->rows += rows - before;
-    while (breaks->next < breaks->count && breaks->parts[breaks->next].is_known)
-        breaks->next++;
+    pass_known(breaks);
     return rows - before;
 }
 
@@ -414,7 +419,9 @@ static void drop_from_near(tti_breaks *breaks, int parts, int64_t length, int by
         breaks->near.start -= bytes;
         breaks->near.row -= rows;
     }
-    if (breaks->near.part < 0 || breaks->near.start <= 0)
+    /* What was guessed to go does not tell which row it is now. */
+    if (breaks->near.part < 0 || breaks->near.start <= 0 ||
+        (breaks->near.part == 0 && !breaks->parts[0].is_known))
         forget_near(breaks);
 }
 
@@ -434,6 +441,7 @@ int64_t tti_breaks_drop(tti_breaks *breaks, const tti_editor *editor, int64_t le
     breaks->count -= parts;
     memmove(breaks->parts, breaks->parts + parts, (size_t)breaks->count * sizeof(tti_part));
     breaks->next = breaks->next > parts ? breaks->next - parts : 0;
+    pass_known(breaks);
     part = &breaks->parts[0];
     if (left > 0) {
         gone = rows_before(breaks, editor, length - left, left);
