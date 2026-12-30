@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <time.h>
 
 enum { ROUNDS = 200 };
 
@@ -18,11 +19,15 @@ static int open_files(void)
     return count;
 }
 
-/* The most that was ever in use, in KB. */
+/* The most that was ever in use, in KB. FreeBSD looks only now and then, at a program that is
+ * just working, so there has to be some work first: or it can still be the number of the start. */
 static long memory(void)
 {
     struct rusage usage;
+    clock_t start = clock();
 
+    while (clock() - start < CLOCKS_PER_SEC / 10)
+        ;
     getrusage(RUSAGE_SELF, &usage);
     return usage.ru_maxrss;
 }
