@@ -294,6 +294,8 @@ if(TWOTONE_X AND PYTHON3)
     drive_everything(icewm)
     # A desktop that ignores all modern hints, and where the keyboard follows the pointer.
     drive_window(twm)
+    server_test(drive_cursor x ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_cursor.py
+        $<TARGET_FILE:document_program>)
     drive_calculator(twm calculator)
     foreach(calculator ${calculators})
         server_test(lose_server_idle_${calculator} x ${PYTHON3}

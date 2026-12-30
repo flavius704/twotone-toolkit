@@ -249,4 +249,5 @@ def wait_for_manager():
     wait_until(lambda: not windows(), "the end of the first windows")
 
 
-wait_for_manager()
+if MANAGER != "none":
+    wait_for_manager()

@@ -293,8 +293,7 @@ void tti_ask_forget(int window)
 /* The carriers call it. */
 void tti_window_focused(int window)
 {
-    tti_input_keyboard(window, 1);
-    if (questions[window].kind == FILE_CHOOSER)
+    if (tti_input_keyboard_came(window) && questions[window].kind == FILE_CHOOSER)
         tti_chooser_focused(questions[window].chooser);
 }
 

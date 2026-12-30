@@ -425,6 +425,38 @@ static void check_cursor(int item)
     free(without);
 }
 
+/* The keyboard is in one place only. */
+static void check_one_cursor(void)
+{
+    int at = tti_window_find(window);
+    int second = tt_window("Second", 2);
+    int question, other;
+
+    CHECK(tt_field(second, "") > 0 && tt_show(second) == 0);
+    settle();
+    other = tti_window_find(second);
+    /* X without a window manager does not say when a window loses it. */
+    tti_key(at, TTI_KEY_DOWN, 50, TT_KEY_HOME, 0, "", 0);
+    tti_key(at, TTI_KEY_UP, 50, TT_KEY_HOME, 0, "", 0);
+    tti_key(other, TTI_KEY_DOWN, 50, TT_KEY_HOME, 0, "", 0);
+    tti_key(other, TTI_KEY_UP, 50, TT_KEY_HOME, 0, "", 0);
+    settle();
+    CHECK(tti_windows[other].has_keyboard && !tti_windows[at].has_keyboard);
+    CHECK(tt_close(second) == 0);
+
+    /* What is written into a window arrives in the question in front of it. */
+    question = tt_ask_line(window, "Question", "");
+    CHECK(question > 0);
+    settle();
+    tti_window_focused(at);
+    settle();
+    CHECK(tti_windows[tti_window_find(question)].has_keyboard && !tti_windows[at].has_keyboard);
+    CHECK(tt_close(question) == 0);
+    tti_window_focused(at);
+    settle();
+    CHECK(tti_windows[at].has_keyboard);
+}
+
 int main(int count, char **arguments)
 {
     CHECK(tt_text_state(1, &now) == TT_ERROR_NOT_STARTED);
@@ -445,6 +477,7 @@ int main(int count, char **arguments)
     check_look();
     check_cursor(area);
     check_cursor(tt_field(window, ""));
+    check_one_cursor();
     check_random(count > 1 ? atoi(arguments[1]) : 40);
     tt_quit();
     return CHECK_RESULT();

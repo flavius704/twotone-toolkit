@@ -96,6 +96,9 @@ void tti_input_changed(int item)
     }
 }
 
+/* The window that the server gives the keyboard, or -1. */
+static int keyboard_at = -1;
+
 void tti_input_forget(int window)
 {
     if (held.item >= 0 && tti_items[held.item].window == window)
@@ -104,6 +107,8 @@ void tti_input_forget(int window)
         key_held.item = key_held.window = -1;
     if (closing.window == window)
         closing.window = -1;
+    if (keyboard_at == window)
+        keyboard_at = -1;
     tti_menu_forget(window);
     alt_alone = 0;
 }
@@ -1785,22 +1790,33 @@ static void key_down(int window, int code, int key, int modifiers, const char *t
     user_event(&event);
 }
 
-void tti_input_keyboard(int window, int is_here)
+int tti_input_keyboard_came(int window)
 {
-    int focus = tti_windows[window].focus;
+    int is_new = keyboard_at != window;
 
-    if (tti_windows[window].has_keyboard == is_here)
-        return;
-    tti_windows[window].has_keyboard = is_here;
-    if (focus >= 0)
-        tti_input_changed(focus);
+    keyboard_at = window;
+    return is_new;
+}
+
+void tti_input_show_keyboard(void)
+{
+    int holder = keyboard_at < 0 ? -1 : tti_window_with_keyboard(keyboard_at);
+
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++) {
+        tti_window *w = &tti_windows[i];
+        if (w->kind == 0 || w->has_keyboard == (i == holder))
+            continue;
+        w->has_keyboard = i == holder;
+        if (w->focus >= 0)
+            tti_input_changed(w->focus);
+    }
 }
 
 int tti_key(int window, int what, int code, int key, int modifiers, const char *text,
             uint32_t time)
 {
     if (what == TTI_KEY_DOWN) /* X without a window manager does not say it before */
-        tti_input_keyboard(window, 1);
+        keyboard_at = window;
     tti_event_time(time);
     if (what == TTI_KEY_AGAIN) {
         key_again(window, code, key, modifiers, text);
@@ -1820,7 +1836,8 @@ int tti_key(int window, int what, int code, int key, int modifiers, const char *
  * keyboard. If the user goes elsewhere, the server or the carrier closes it. */
 void tti_keyboard_left(int window)
 {
-    tti_input_keyboard(window, 0);
+    if (keyboard_at == window)
+        keyboard_at = -1;
     alt_alone = 0;
     modifiers_down = 0;
     again.code = -1;

@@ -55,6 +55,8 @@ static int lost;
 static Atom atoms[ATOMS];
 static x_window windows[TTI_WINDOWS_MOST];
 static unsigned char keys_down[256 / 8];
+/* 0 without a window manager: then the letters go where the pointer is. */
+static int focus_is_given;
 static int focus_is_new; /* it came from another window, not from a grab */
 static int presented = -1; /* this window waits for the time to come to the front with */
 static Time last_time; /* of the last key or click: the clipboard belongs to the newest */
@@ -292,6 +294,7 @@ static int x_connect(void)
     lost = 0;
     memset(windows, 0, sizeof windows);
     memset(keys_down, 0, sizeof keys_down);
+    focus_is_given = 0;
     focus_is_new = 0;
     last_time = CurrentTime;
     input_method = NULL;
@@ -558,7 +561,7 @@ static int x_open(int window, const tti_opening *opening)
     attributes.save_under = opening->kind == TTI_MENU;
     attributes.event_mask = ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask |
                             ButtonPressMask | ButtonReleaseMask | PointerMotionMask |
-                            LeaveWindowMask | FocusChangeMask | KeymapStateMask;
+                            EnterWindowMask | LeaveWindowMask | FocusChangeMask | KeymapStateMask;
     if (opening->kind != TTI_NORMAL)
         place(window, opening, w->width, w->height, &x, &y);
     w->id = XCreateWindow(display, DefaultRootWindow(display), x, y, (unsigned)w->width,
@@ -1498,15 +1501,25 @@ static void handle(XEvent *event)
         tti_pointer(window, TTI_MOVE, event->xmotion.x, event->xmotion.y,
                     (uint32_t)event->xmotion.time);
         break;
+    case EnterNotify:
+        if (event->xcrossing.focus)
+            tti_window_focused(window);
+        break;
     case LeaveNotify:
+        if (event->xcrossing.focus && !focus_is_given && event->xcrossing.mode == NotifyNormal)
+            tti_keyboard_left(window);
         /* Our own menus grab the pointer, and that is not leaving. When others
          * do, for instance to move the window with Alt and the pointer, it is. */
         if (event->xcrossing.mode == NotifyNormal || !menu_is_open())
             tti_pointer(window, TTI_LEAVE, event->xcrossing.x, event->xcrossing.y,
                         (uint32_t)event->xcrossing.time);
         break;
-    case FocusIn: tti_window_focused(window); break;
+    case FocusIn:
+        focus_is_given = event->xfocus.detail != NotifyPointer;
+        tti_window_focused(window);
+        break;
     case FocusOut:
+        focus_is_given = 0;
         tti_keyboard_left(window);
         close_menus(event->xfocus.mode);
         break;

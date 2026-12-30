@@ -51,8 +51,11 @@ void tti_input_resized(int window);
 void tti_input_opened(int window);
 /* Does the keyboard go to this item? */
 int tti_input_has_focus(int item);
-/* The window has got the keyboard, or lost it. */
-void tti_input_keyboard(int window, int is_here);
+/* The server gives this window the keyboard. 0 if it had it already. */
+int tti_input_keyboard_came(int window);
+/* Before drawing: finds the window where the letters arrive, which can be a question in front
+ * of the one that has the keyboard. Only this one shows a cursor. */
+void tti_input_show_keyboard(void);
 /* The program disabled this item, or took its entries away: nobody holds it. */
 void tti_input_disabled(int item);
 

@@ -528,6 +528,7 @@ static int update(int window)
 
 int tti_windows_update(void)
 {
+    tti_input_show_keyboard();
     for (int i = 0; i < TTI_WINDOWS_MOST; i++) {
         if (tti_windows[i].kind != 0 && tti_windows[i].open) {
             int error = update(i);
@@ -540,6 +541,7 @@ int tti_windows_update(void)
 
 int tti_windows_waiting(void)
 {
+    tti_input_show_keyboard(); /* a question can have been closed */
     for (int i = 0; i < TTI_WINDOWS_MOST; i++) {
         const tti_window *w = &tti_windows[i];
         if (w->kind == 0 || !w->open)
