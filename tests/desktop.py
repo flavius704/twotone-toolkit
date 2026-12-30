@@ -16,6 +16,7 @@ else:
 MANAGER = os.environ.get("TEST_MANAGER_NAME", "sway")
 IS_ALONE = server is None
 IS_X = "WAYLAND_DISPLAY" not in os.environ
+User = windows = None
 if server:
     User, picture, windows = server.User, server.picture, server.windows
     # What a user does with a window by means of the desktop.
