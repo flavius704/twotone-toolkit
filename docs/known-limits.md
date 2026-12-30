@@ -29,10 +29,15 @@ These are not our faults, but a program that uses TT/AT can meet them.
   it never returns: the program hears nothing any more. Repaired on 27 December 2026 in
   [hurdkit/glibc, pull request 22](https://github.com/hurdkit/glibc/pull/22), so it depends on
   the glibc of the system. Our test `test_closed` expects the fault there until then.
-- **The Hurd: Xvfb crashes,** the X server without a screen, now and then, in `writev()` of glibc,
-  with other programs, too: with IceWM, plain windows of Xlib and pictures of the screen, within a
-  minute. (Xvfb 21.1.26, glibc 2.44, December 2026.) So some of our tests with a window manager
-  fail there by chance, with "The connection to the display server was lost".
+- **The Hurd: a signal can clear registers.** After a signal, the SSE registers of the interrupted
+  program sometimes hold 0. A program of 40 lines without our toolkit shows it: it fills memory
+  while a timer interrupts it, and a part of the memory gets 0 instead of the value. Xvfb, the X
+  server without a screen, has such a timer. Probably that is why it crashes there within minutes,
+  or a few pixels of a row are black, and why some of our tests with a window manager fail there
+  by chance. With `Xvfb -dumbSched`, without a timer, a whole run of them passed. With glibc 2.44
+  and gnumach 1.8 of February 2026, 64 bits; a newer gnumach was not tried. One fault of this kind
+  was [repaired in glibc](https://www.mail-archive.com/bug-hurd@gnu.org/msg38116.html) in February
+  2026.
 - **X: a lost server.** A program can connect again as often as it likes. No open file stays
   behind. But if a text field had the keyboard, Xlib's input method keeps about 400 KB each
   time (35 KB in the language "C"): closing it would need an answer from the server that is
