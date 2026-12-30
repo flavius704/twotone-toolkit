@@ -12,6 +12,7 @@
 #include "paint.h"
 #include "tabs.h"
 #include "rows.h"
+#include "system_font.h"
 #include "toolkit.h"
 #include "twotone.h"
 
@@ -210,6 +211,8 @@ void tti_window_close(int window)
     if (w->kind != TTI_MENU && w->item >= 0) {
         tti_events_forget(tti_item_handle(w->item));
         tti_items_forget(window);
+        /* Who looks through fonts leaves many large letters behind. */
+        tti_system_fonts_tidy();
     }
     tti_picture_free(&w->picture);
     memset(w, 0, sizeof *w);

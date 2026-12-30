@@ -324,6 +324,25 @@ static void check_exact(void)
     free(normal);
 }
 
+/* Who looks through fonts leaves nothing behind: only what the program uses stays. */
+static void check_forgotten(void)
+{
+    const tti_font *font;
+    const struct tti_outlines *kept;
+    int question;
+
+    CHECK(tt_set_font(button, same_width, 30) == 0);
+    font = tti_items[tti_item_find(button)].font;
+    kept = font->outlines;
+    question = ask(same_width, 24, 0);
+    write_into(question, SIZE, "41");
+    CHECK(tti_system_font(same_width, 41, &font) == 0 && font->outlines != NULL);
+    CHECK(tt_close(question) == 0);
+    CHECK(font->outlines == NULL);
+    font = tti_items[tti_item_find(button)].font;
+    CHECK(font->outlines == kept && font->height == 30);
+}
+
 /* The built-in font has only two sizes. */
 static void check_built_in(void)
 {
@@ -520,6 +539,7 @@ int main(void)
     check_arguments();
     check_choosing();
     check_exact();
+    check_forgotten();
     check_built_in();
     check_beginning();
     check_search();

@@ -19,6 +19,9 @@ const tti_letter *tti_system_letter(const tti_font *font, int32_t code, int scal
 /* For the layout, in logical units: never less than at any scale. */
 int tti_system_letter_width(const tti_font *font, int32_t code);
 
+/* Forgets those that no item uses any more. */
+void tti_system_fonts_tidy(void);
+
 void tti_system_fonts_forget(void);
 
 /* Can this system tell which fonts it has? 1 or 0. */

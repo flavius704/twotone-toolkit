@@ -450,6 +450,13 @@ static int is_used(const tti_font *font)
     return 0;
 }
 
+void tti_system_fonts_tidy(void)
+{
+    for (int i = 0; i < FONTS_MOST; i++)
+        if (fonts[i].outlines != NULL && !is_used(&fonts[i]))
+            forget_font(&fonts[i]);
+}
+
 /* A place for one more font. If there is none, those that no item uses go. */
 static tti_font *free_font(void)
 {
@@ -457,9 +464,7 @@ static tti_font *free_font(void)
         for (int i = 0; i < FONTS_MOST; i++)
             if (fonts[i].outlines == NULL)
                 return &fonts[i];
-        for (int i = 0; i < FONTS_MOST; i++)
-            if (!is_used(&fonts[i]))
-                forget_font(&fonts[i]);
+        tti_system_fonts_tidy();
     }
     return NULL;
 }
@@ -702,6 +707,8 @@ const tti_letter *tti_system_letter(const tti_font *font, int32_t code, int scal
     (void)scale;
     return &nothing;
 }
+
+void tti_system_fonts_tidy(void) {}
 
 void tti_system_fonts_forget(void) {}
 
