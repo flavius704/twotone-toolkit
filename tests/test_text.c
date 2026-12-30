@@ -716,6 +716,7 @@ static void check_late_answer(void)
     static const int keys[][2] = {{TT_KEY_LEFT, 0}, {TT_KEY_END, 0}, {'x', TT_CTRL},
                                   {'z', TT_CTRL}, {'n', 0}, {TT_KEY_BACKSPACE, 0}};
     int field = tt_field(window, "text");
+    int other;
     char before[20];
     char after[20];
 
@@ -731,6 +732,24 @@ static void check_late_answer(void)
         CHECK(strcmp(before, after) == 0);
         settle();
     }
+    /* Nor does it follow the user to another field, or stay behind in the old one. */
+    tt_set_text(field, "text");
+    other = tt_field(window, "other");
+    key(window, 'v', TT_CTRL);
+    CHECK(tt_set_focus(other) == 0);
+    tti_clipboard_part("late", 4);
+    tti_clipboard_end(1);
+    CHECK(tt_text(field, after, sizeof after) == 4 && strcmp(after, "text") == 0);
+    CHECK(tt_text(other, after, sizeof after) == 5 && strcmp(after, "other") == 0);
+    /* But a field that never had the keyboard gets what the program asked for. Under Wayland
+     * nobody is asked here, because nobody has anything. */
+    settle();
+    if (strcmp(tti_server->name, "x") != 0)
+        return;
+    tt_edit(field, TT_EDIT_PASTE);
+    tti_clipboard_part("late", 4);
+    tti_clipboard_end(1);
+    CHECK(tt_text(field, after, sizeof after) == 8);
 }
 
 /* The library's own message in front of the window, or -1. Closes it. */

@@ -16,9 +16,23 @@
 
 static tt_event event;
 
+/* Is there a window for which the server has not asked for a picture yet? Until then, a menu
+ * under Wayland does not know its place either. */
+static inline int is_window_expected(void)
+{
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        if (tti_windows[i].kind != 0 && tti_windows[i].open && !tti_windows[i].seen)
+            return 1;
+    return 0;
+}
+
+/* Until nothing comes any more. A server that has much to do can be silent for a while, so a
+ * new window is waited for, however long that takes; at most some seconds. */
 static inline void settle(void)
 {
-    while (tt_wait(&event, 60) > 0)
+    int patience = 100;
+
+    while (tt_wait(&event, 60) > 0 || (is_window_expected() && patience-- > 0))
         ;
 }
 

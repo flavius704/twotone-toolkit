@@ -638,10 +638,26 @@ int tti_editor_replace(tti_editor *editor, const tt_range *ranges, int count,
     return error;
 }
 
+/* This place, or the end of its line if only \r of the line break are between them. */
+static int64_t before_break(const tti_pieces *text, int64_t place)
+{
+    int64_t end = place;
+    char byte = '\r';
+
+    while (tti_pieces_copy(text, end, &byte, 1) == 1 && byte == '\r')
+        end++;
+    if (byte != '\n')
+        return place;
+    while (place > 0 && tti_pieces_copy(text, place - 1, &byte, 1) == 1 && byte == '\r')
+        place--;
+    return place;
+}
+
 int tti_editor_set_breaks(tti_editor *editor, int with_return)
 {
     int before = editor->with_return;
-    int64_t places[] = {editor->mark, editor->cursor, editor->text.length};
+    int64_t places[] = {before_break(&editor->text, editor->mark),
+                        before_break(&editor->text, editor->cursor), editor->text.length};
     tti_pieces text = {0};
     int error = 0;
 

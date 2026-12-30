@@ -209,6 +209,19 @@ static void check_line_ending(void)
     CHECK(tt_set_line_ending(area, TT_LINES_LF) == 0 && is_text("a\nb\nc\rd\r"));
     look();
     CHECK(!now.mixed && now.lines == 3);
+    /* The cursor stays in its line, wherever it is in such a break. */
+    for (int at = 1; at < 6; at++) {
+        begin("x\r\r\r\r\r\nabc");
+        CHECK(tt_select(area, 8, at) == 0 && tt_set_line_ending(area, TT_LINES_LF) == 0);
+        CHECK(is_at(1, 3, 1) && now.line == 1);
+        begin("x\r\r\r\r\r\nabc");
+        CHECK(tt_select(area, at, 8) == 0 && tt_set_line_ending(area, TT_LINES_LF) == 0);
+        CHECK(is_at(1, 3, 3));
+        begin("x\r\r\r\r\r\nabc");
+        CHECK(tt_select(area, at, at) == 0 && tt_set_line_ending(area, TT_LINES_CRLF) == 0);
+        look();
+        CHECK(now.line == 1);
+    }
     /* What Enter writes from now on, also in an empty text. */
     begin("");
     CHECK(tt_set_line_ending(area, TT_LINES_CRLF) == 0 && tt_set_focus(area) == 0);
@@ -236,6 +249,32 @@ static void check_edit(void)
     look();
     CHECK(!(now.possible & (TT_EDIT_PASTE | TT_EDIT_CUT | TT_EDIT_UNDO)));
     CHECK(tt_edit(area, TT_EDIT_PASTE) == 0 && is_text("abbc") && tt_set_read_only(area, 0) == 0);
+}
+
+/* A number that nobody leaves takes it at once. */
+static void check_number(void)
+{
+    int number = tt_number(window, 0);
+    int value = 0;
+    int told = 0;
+
+    CHECK(tt_set_value(number, 5) == 0 && tt_set_focus(button) == 0);
+    begin("42");
+    CHECK(tt_edit(area, TT_EDIT_SELECT_ALL) == 0 && tt_edit(area, TT_EDIT_COPY) == 0);
+    CHECK(tt_edit(number, TT_EDIT_SELECT_ALL) == 0 && tt_edit(number, TT_EDIT_PASTE) == 0);
+    CHECK(tt_value(number, &value) == 0 && value == 42);
+    while (tt_wait(&event, 0) > 0)
+        told += event.type == TT_EVENT_CHANGE && event.item == number;
+    CHECK(told == 1);
+    /* Nothing at all is no number. */
+    CHECK(tt_edit(number, TT_EDIT_SELECT_ALL) == 0 && tt_edit(number, TT_EDIT_DELETE) == 0);
+    CHECK(tt_value(number, &value) == 0 && value == 42);
+    /* With the keyboard, it counts when it is complete. */
+    CHECK(tt_set_focus(number) == 0 && tt_edit(number, TT_EDIT_SELECT_ALL) == 0);
+    key(window, '7', 0);
+    CHECK(tt_value(number, &value) == 0 && value == 42);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(tt_value(number, &value) == 0 && value == 7);
 }
 
 static void check_look(void)
@@ -374,6 +413,7 @@ int main(int count, char **arguments)
     check_news();
     check_line_ending();
     check_edit();
+    check_number();
     check_look();
     check_random(count > 1 ? atoi(arguments[1]) : 40);
     tt_quit();

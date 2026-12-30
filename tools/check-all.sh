@@ -58,8 +58,10 @@ for compiler in gcc clang; do
     pids="$pids $!"
     builds="$builds $compiler-both $compiler-x $compiler-wayland $compiler-x-plain"
 done
+# Their manual advises -O1. Without it they mostly measure how slow the compiler's own code is,
+# and tests of "the program never stands still" would need longer limits.
 build_and_test sanitizers -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Debug \
-    "-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all" \
+    "-DCMAKE_C_FLAGS=-O1 -fsanitize=address,undefined -fno-sanitize-recover=all" \
     "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined" &
 pids="$pids $!"
 for pid in $pids; do wait "$pid" || true; done

@@ -11,10 +11,11 @@
 
 static tti_pieces offered[TTI_CLIPBOARDS]; /* empty: we offer nothing */
 
-/* One question at a time. The newest one counts. */
+/* One question at a time. The newest one counts. If the user goes on to another field, it is
+ * forgotten: a late answer would surprise. The field itself need not have the focus, because
+ * a button of the program can paste into it. */
 static struct {
     int item; /* a handle, or 0 */
-    int had_focus;
     int64_t most;
     tti_pieces text;
 } question;
@@ -92,7 +93,6 @@ void tti_clipboard_ask(int which, int item)
         return;
     }
     question.item = tti_item_handle(item);
-    question.had_focus = tti_input_has_focus(item);
     question.most = tti_field_paste_most(item);
     if (tti_server->ask(which, tti_items[item].window) != 0)
         tti_clipboard_forget_question();
@@ -119,15 +119,12 @@ int tti_clipboard_part(const char *bytes, int length)
 void tti_clipboard_end(int is_complete)
 {
     int item = question.item == 0 ? -1 : tti_item_find(question.item);
-    int had_focus = question.had_focus;
     tti_pieces text = question.text;
 
     if (question.item == 0)
         return;
     memset(&question, 0, sizeof question);
-    /* If the user has gone on to another field meanwhile, it would surprise. But a button of the
-     * program can paste into a field that never had the focus. */
-    if (is_complete && item >= 0 && (!had_focus || tti_input_has_focus(item)))
+    if (is_complete && item >= 0)
         answer(item, &text, 0);
     else
         tti_pieces_forget(&text);

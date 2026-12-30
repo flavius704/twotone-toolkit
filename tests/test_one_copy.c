@@ -231,17 +231,26 @@ static void check_moment(const char *path)
     static const char message[] = "\1\0\11\0\0\0\0/a file"; /* no token, and one file */
     struct pollfd answer;
     char byte = 0;
-    int page = tt_page(tt_pages(tt_window("Pages", 2)), "Page");
+    int pages = tt_pages(tt_window("Pages", 2));
+    int page = tt_page(pages, "Page");
+    int number = 0;
 
+    /* The next one gets the same number as the page, which must not matter. */
+    while (number < page - 1 || number == 0) {
+        int fd = knock(path, message, sizeof message);
+        number = next_handed(1000);
+        CHECK(number > 0 && tt_handed_done(number) == 0);
+        close(fd);
+        while (number >= page)
+            page = tt_page(pages, "Page");
+    }
     /* tt_wake() comes from the same look at all descriptors, and is before it in the queue. */
     answer = (struct pollfd){knock(path, message, sizeof message), POLLIN, 0};
     tt_wake();
     CHECK(tt_wait(&event, 1000) == 1 && event.type == TT_EVENT_WAKE);
     CHECK(poll(&answer, 1, 0) == 0);
-    /* All kinds of items go, and one of them may have the same number. */
-    for (int item = 1; item <= page; item++)
-        tt_remove_page(item);
-    CHECK(next_handed(1000) > 0 && event.value == 1);
+    CHECK(tt_remove_page(page) == 0);
+    CHECK(next_handed(1000) == page && event.value == 1);
     CHECK(poll(&answer, 1, 0) == 1 && read(answer.fd, &byte, 1) == 1 && byte == 'O');
     CHECK(tt_handed_done(event.item) == 0);
     close(answer.fd);

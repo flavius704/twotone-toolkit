@@ -167,6 +167,8 @@ END
     export SWAYSOCK TEST_WAYLAND
 fi
 export TEST_SERVER="$server"
+# Not that of the user, also with an X server.
+export XDG_RUNTIME_DIR="$work"
 export XDG_CONFIG_HOME="$work/settings" # nobody's: there are none
 export LC_ALL=C # or texts are sorted differently on each computer; some tests set their own
 result=0

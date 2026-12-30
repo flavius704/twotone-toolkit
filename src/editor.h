@@ -79,10 +79,10 @@ int tti_editor_undo(tti_editor *editor);
 int tti_editor_redo(tti_editor *editor);
 
 /* What is there now is saved. */
-/* What is there now is a new text: it is saved, and nothing can be undone. */
-void tti_editor_begin(tti_editor *editor);
 void tti_editor_set_saved(tti_editor *editor);
 int tti_editor_is_changed(const tti_editor *editor); /* since then */
+/* What is there now is a new text: it is saved, and nothing can be undone. */
+void tti_editor_begin(tti_editor *editor);
 
 int64_t tti_editor_from(const tti_editor *editor); /* the selection */
 int64_t tti_editor_to(const tti_editor *editor);

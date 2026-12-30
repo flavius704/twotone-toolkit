@@ -231,13 +231,18 @@ void tti_field_changed(int index)
     show_cursor(index);
 }
 
+static void take_number(int index);
+
 static void user_changed(int index)
 {
     tti_field_changed(index);
-    if (tti_items[index].kind == TTI_NUMBER)
-        tti_items[index].field->is_changed = 1; /* it counts when it is complete */
-    else
+    if (tti_items[index].kind != TTI_NUMBER) {
         tti_input_tell_change(index);
+        return;
+    }
+    tti_items[index].field->is_changed = 1; /* it counts when it is complete */
+    if (!tti_input_has_focus(index)) /* tt_edit(): nobody will leave it, or press Enter */
+        take_number(index);
 }
 
 int tti_field_is_fixed(int index)

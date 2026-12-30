@@ -445,7 +445,8 @@ typedef struct {
 TT_PUBLIC int tt_replace(int area, const tt_range *ranges, int count, const char *text);
 /* Does the same as the user's keys, for a menu of the program: one of TT_EDIT_UNDO and so on.
  * For fields and numbers, too. If it is not possible now, nothing happens. A paste comes
- * later, with TT_EVENT_CHANGE. */
+ * later, with TT_EVENT_CHANGE. A number that does not have the keyboard takes the change at
+ * once; if it is no number then, the old one comes back. */
 TT_PUBLIC int tt_edit(int item, int command);
 /* The text that is there now is saved. After tt_set_text() and tt_read_text() it is, too.
  * If the user goes back to it with Undo, it counts as unchanged again. */

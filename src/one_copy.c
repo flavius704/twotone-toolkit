@@ -265,8 +265,11 @@ static int receive(int fd, handed *one)
  * would never sleep. So that one is let in with the spare one, and sent away. */
 static int let_in(void)
 {
-    int fd = accept(door, NULL, NULL);
+    int fd;
 
+    if (spare < 0) /* there was no room for it either */
+        spare = fcntl(door, F_DUPFD_CLOEXEC, 0);
+    fd = accept(door, NULL, NULL);
     if (fd < 0 && (errno == EMFILE || errno == ENFILE) && spare >= 0) {
         close(spare);
         fd = accept(door, NULL, NULL);
