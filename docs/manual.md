@@ -398,6 +398,8 @@ numbers of those behind a page change when it is removed, but the handles stay a
 A command belongs to the page that was open when the user gave it. After your program was busy,
 several clicks and keys can wait, and `tt_value()` already knows the last of them. So remember
 `event.value` when `TT_EVENT_CHANGE` comes: it is the handle of the page that was opened then.
+If your program has opened a page itself in the meantime, or removed this one, another page is open
+now. So ask `tt_value()` again as soon as no event waits any more, when `tt_wait(&event, 0)` is 0.
 
 Long titles are shortened, and arrows appear at both ends of the row if there are too many tabs. The
 user can also change the page with Ctrl+Tab, or with Ctrl and Page Up or Page Down, and Alt+1 to
