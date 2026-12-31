@@ -40,7 +40,8 @@ enum {
     TT_EVENT_CHANGE = 6,     /* item: the user changed its value: read it with
                               * tt_value() or tt_text(). Several changes may arrive as
                               * one event. What the program does itself is not
-                              * reported */
+                              * reported. Of pages, the value is the page that was
+                              * opened. What tt_value() says may be newer */
     TT_EVENT_ACTIVATE = 7,   /* item: Enter was pressed in a field or on a row, and no
                               * button has that key; or a row was clicked twice */
     TT_EVENT_SORT = 8,       /* item: the user pressed the heading of a table.
@@ -286,8 +287,8 @@ TT_PUBLIC int tt_set_optional(int item, int optional);
  * height by themselves, and can also be lower, down to half of that. A button knows its size
  * better. 0: as needed. */
 TT_PUBLIC int tt_set_size(int item, int width, int height);
-/* How large a window is now, for tt_set_size() at the next start. 0 and 0 before it is
- * seen. */
+/* How large a window is now, for tt_set_size() at the next start. 0 and 0 as long
+ * as it has no size. */
 TT_PUBLIC int tt_window_size(int window, int *width, int *height);
 /* Of a window, this is the title. A number takes only tt_set_value(). */
 TT_PUBLIC int tt_set_text(int item, const char *text);

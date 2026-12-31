@@ -71,6 +71,8 @@ tti_rect tti_window_inside(const tti_window *window);
 
 /* Draws and sends everything that changed. 0, or an error. */
 int tti_windows_update(void);
+/* The size in logical units, 0 and 0 as long as there is none. */
+void tti_window_size(int window, int *width, int *height);
 /* Would tti_windows_update() do something? */
 int tti_windows_waiting(void);
 

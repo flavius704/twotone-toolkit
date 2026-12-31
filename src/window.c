@@ -493,6 +493,20 @@ static int new_size(const tti_window *w)
             w->wanted_scale != w->picture.scale);
 }
 
+/* The last row and column may be cut, but are never left blank. */
+static int in_units(int pixels, int scale) { return (pixels + scale - 1) / scale; }
+
+void tti_window_size(int window, int *width, int *height)
+{
+    const tti_window *w = &tti_windows[window];
+    int is_told = w->wanted_scale != 0;
+
+    /* The server may have named a size that is drawn only in the next round. A program that
+     * ends now would remember the old one. */
+    *width = is_told ? in_units(w->wanted_width, w->wanted_scale) : w->width;
+    *height = is_told ? in_units(w->wanted_height, w->wanted_scale) : w->height;
+}
+
 static int update(int window)
 {
     tti_window *w = &tti_windows[window];
@@ -518,9 +532,8 @@ static int update(int window)
             w->wanted_scale = 0;
             return error;
         }
-        /* The last row and column may be cut, but are never left blank. */
-        w->width = (w->picture.width + scale - 1) / scale;
-        w->height = (w->picture.height + scale - 1) / scale;
+        w->width = in_units(w->picture.width, scale);
+        w->height = in_units(w->picture.height, scale);
         w->unsent = nothing; /* those were pixels of the old size */
         tti_window_changed_all(window);
         /* Labels may need another height in the new width. A menu may have got less than it

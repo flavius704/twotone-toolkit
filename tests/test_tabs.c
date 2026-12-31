@@ -29,6 +29,15 @@ static int last(int type)
     return item;
 }
 
+/* The page that the next change of pages names, or 0. */
+static int next_page(void)
+{
+    while (tt_wait(&event, 0) > 0)
+        if (event.type == TT_EVENT_CHANGE && event.item == pages)
+            return event.value;
+    return 0;
+}
+
 /* A place in the row where this part is. */
 static tti_rect spot(int part, int page)
 {
@@ -161,6 +170,13 @@ static void check_documents(void)
     CHECK(last(TT_EVENT_CHANGE) == pages && value() == 1);
     key(window, '3', TT_ALT);
     CHECK(last(TT_EVENT_CHANGE) == pages && value() == 2);
+    /* Each event says which page it was, also when the next one is open already. */
+    key(window, '1', TT_ALT);
+    key(window, TT_KEY_F1 + 4, 0); /* or the two changes would be one */
+    key(window, '2', TT_ALT);
+    CHECK(next_page() == page[0] && value() == 1 && next_page() == page[1]);
+    key(window, '3', TT_ALT);
+    CHECK(next_page() == page[2]);
     click(TTI_TAB_CROSS, page[1]);
     CHECK(last(TT_EVENT_TAB_CLOSE) == page[1] && value() == 2);
     click(TTI_TAB_NEW, 0);

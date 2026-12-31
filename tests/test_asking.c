@@ -536,6 +536,9 @@ static void check_same_size(void)
     settle();
     CHECK(tt_window_size(second, &new_width, &new_height) == 0);
     CHECK(new_width == width && new_height == height);
+    /* A program that ends before the new size is drawn remembers it too. */
+    tti_window_resized(tti_window_find(second), 601, 399, 2);
+    CHECK(tt_window_size(second, &width, &height) == 0 && width == 301 && height == 200);
     CHECK(tt_close(second) == 0);
 }
 

@@ -216,6 +216,8 @@ void tti_input_tell(int type, int item)
     tt_event event = event_in(tti_items[item].window, type);
 
     event.item = tti_item_handle(item);
+    if (type == TT_EVENT_CHANGE && tti_items[item].kind == TTI_PAGES)
+        event.value = tti_item_handle(tti_item_page(item, tti_items[item].value));
     if (type == TT_EVENT_SIZE) /* that is not something the user says */
         tti_event_add(&event);
     else

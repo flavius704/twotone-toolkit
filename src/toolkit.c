@@ -425,8 +425,7 @@ int tt_window_size(int handle, int *width, int *height)
         return window;
     if (width == NULL || height == NULL)
         return TT_ERROR_VALUE;
-    *width = tti_windows[window].width;
-    *height = tti_windows[window].height;
+    tti_window_size(window, width, height);
     return 0;
 }
 

@@ -105,7 +105,7 @@ What happened stands in a `tt_event`. `event.type` says which of the other field
 | `event.type` | What happened | Fields |
 |---|---|---|
 | `TT_EVENT_PRESS` | a button or an entry of a menu was pressed | `item` |
-| `TT_EVENT_CHANGE` | the user changed a value or a text. Read it with `tt_value()` or `tt_text()` | `item` |
+| `TT_EVENT_CHANGE` | the user changed a value or a text. Read it with `tt_value()` or `tt_text()`. Of `tt_pages()`, `event.value` is the page | `item`, `value` |
 | `TT_EVENT_ACTIVATE` | Enter in a field or a number, or Enter or two clicks on a row. Not if a button has Enter as its key: then only that is pressed | `item` |
 | `TT_EVENT_CLOSE` | the user wants to close a window. It stays until you call `tt_close()` | `window` |
 | `TT_EVENT_KEY` | a key that nothing in the window uses | `window`, `key`, `modifiers` |
@@ -394,6 +394,10 @@ while (tt_wait(&event, -1) > 0) {
 
 `tt_value()` is the number of the open page, and `tt_page_at()` says which page that is. The
 numbers of those behind a page change when it is removed, but the handles stay as they are.
+
+A command belongs to the page that was open when the user gave it. After your program was busy,
+several clicks and keys can wait, and `tt_value()` already knows the last of them. So remember
+`event.value` when `TT_EVENT_CHANGE` comes: it is the handle of the page that was opened then.
 
 Long titles are shortened, and arrows appear at both ends of the row if there are too many tabs. The
 user can also change the page with Ctrl+Tab, or with Ctrl and Page Up or Page Down, and Alt+1 to
