@@ -169,7 +169,8 @@ def asking():
     rows = (x + 270, y + 130, 300, 300)
     shown = black_part(*rows)
     user.do("key a ctrl", "key slash", "key u", "key s", "key r", "key Return")
-    wait_until(lambda: black_part(*rows) != shown, "the folder")
+    # A slow one is announced by a message, which covers the rows, too.
+    wait_until(lambda: black_part(*rows) != shown and not window("Message"), "the folder")
     at_rest()
     answered("Choose a folder", "the folder", before, f"move {x + width - 51} {y + height - 36}",
              f"move {x + width - 50} {y + height - 36}", "down", "up")
