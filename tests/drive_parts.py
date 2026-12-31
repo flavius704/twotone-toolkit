@@ -108,7 +108,20 @@ def choices():
     changes((154, 511, 620, 26), "the progress", *click(816, 570))
 
 
-def printing(answers):
+ANSWERS = (232, 470, 600, 170)
+
+
+def answered(title, what, before, *actions):
+    """The actions end this window, and then there is another answer than before it opened. While
+    it closes, what is seen there changes too, so that alone says nothing."""
+    user.do(*actions)
+    wait_until(lambda: not window(title), f"the end of the window {title}")
+    wait_until(lambda: part(*ANSWERS) != before, what)
+    at_rest()
+
+
+def printing():
+    before = part(*ANSWERS)
     user.do(*click(100, 510))
     title = 'Print "Parts Sampler"'
     wait_until(lambda: window(title) and window(title)[5], "the print window")
@@ -121,7 +134,7 @@ def printing(answers):
         path = f"{folder}/p.pdf"
         names = {"/": "slash", ".": "period", "_": "underscore", "-": "minus"}
         user.do("key a ctrl", *(f"key {names.get(letter, letter)}" for letter in path))
-        changes(answers, "where it was printed", "key Return")
+        answered('Print "Parts Sampler"', "where it was printed", before, "key Return")
         assert os.listdir(folder) == ["p.pdf"]
         with open(path, "rb") as file:
             text = file.read()
@@ -129,22 +142,24 @@ def printing(answers):
         if len(sys.argv) > 2:
             with open(sys.argv[2], "wb") as file:
                 file.write(text)
-    wait_until(lambda: not window('Print "Parts Sampler"'), "the end of the print window")
 
 
 def asking():
-    answers = (232, 470, 600, 170)
     user.do(*click(462, 70))
     at_rest()
     for how in ("key Return", "key Escape"):
+        before = part(*ANSWERS)
         user.do(*click(100, 174))
         wait_until(lambda: window("Message") and window("Message")[5], "the message")
-        changes(answers, "its answer", how)
-        wait_until(lambda: not window("Message"), "the end of the message")
+        at_rest()
+        answered("Message", "its answer", before, how)
+    before = part(*ANSWERS)
     user.do(*click(100, 230))
     wait_until(lambda: window("Name of the copy") and window("Name of the copy")[5], "the line")
-    changes(answers, "the line that was typed", "key a", "key b", "key Return")
+    at_rest()
+    answered("Name of the copy", "the line that was typed", before, "key a", "key b", "key Return")
     # A folder that every system has. The chooser closes itself after the answer.
+    before = part(*ANSWERS)
     user.do(*click(100, 398))
     wait_until(lambda: window("Choose a folder") and window("Choose a folder")[5], "the chooser")
     at_rest()
@@ -152,15 +167,14 @@ def asking():
     user.click(x + 300, y + 34)
     user.do("key a ctrl", "key slash", "key u", "key s", "key r", "key Return")
     at_rest()
-    changes(answers, "the folder", f"move {x + width - 51} {y + height - 36}",
-            f"move {x + width - 50} {y + height - 36}", "down", "up")
-    wait_until(lambda: not window("Choose a folder"), "the end of the chooser")
+    answered("Choose a folder", "the folder", before, f"move {x + width - 51} {y + height - 36}",
+             f"move {x + width - 50} {y + height - 36}", "down", "up")
     with open("../include/twotone_options.h", encoding="utf-8") as options:
         if "TT_HAS_PRINT 1" in options.read():
-            printing(answers)
+            printing()
     # The context menu: the second row is chosen first, and "Play" is the first entry.
     opens((236, 200, 612, 210), "the context menu", f"move {left + 300} {top + 260}", "right")
-    changes(answers, "Play", *click(330, 278))
+    changes(ANSWERS, "Play", *click(330, 278))
 
 
 structure()
