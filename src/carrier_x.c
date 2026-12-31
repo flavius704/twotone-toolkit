@@ -1567,16 +1567,20 @@ static int x_receive(void)
 {
     XEvent event;
 
-    /* XPending() also sends what waits, and reads what has arrived. */
-    while (!lost && XPending(display) > 0) {
-        XNextEvent(display, &event);
-        if (!lost)
-            handle(&event);
-    }
-    if (!lost)
-        end_old_sends();
-    if (input_method_gone && !lost)
-        replace_input_method();
+    /* XPending() also sends what waits, and reads what has arrived. It has to be the last to
+     * speak with the server: Xlib keeps what comes during another question, and then the
+     * descriptor knows nothing of it. */
+    do {
+        if (input_method_gone && !lost)
+            replace_input_method();
+        while (!lost && XPending(display) > 0) {
+            XNextEvent(display, &event);
+            if (!lost)
+                handle(&event);
+        }
+        if (!lost) /* not before: if we were busy, their wish for more waits among the events */
+            end_old_sends();
+    } while (!lost && (input_method_gone || XPending(display) > 0));
     return lost ? TT_ERROR_SERVER_LOST : 0;
 }
 

@@ -1680,8 +1680,8 @@ static void key_up(int window, int code, int key)
         alt_alone = 0;
         if (tti_menu_window() >= 0)
             tti_menu_close();
-        else if (dialog_of(window) < 0)
-            tti_menu_open_for(window, 0);
+        else
+            tti_menu_open_for(tti_window_with_keyboard(window), 0);
     }
 }
 
@@ -1832,6 +1832,13 @@ static void key_down(int window, int code, int key, int modifiers, const char *t
     user_event(&event);
 }
 
+static void hide_and_let_go(int window)
+{
+    tti_input_hide_password(window);
+    if (key_held.window == window)
+        let_key_go();
+}
+
 int tti_input_keyboard_came(int window)
 {
     int is_new = keyboard_at != window;
@@ -1849,6 +1856,8 @@ void tti_input_show_keyboard(void)
         if (w->kind == 0 || w->has_keyboard == (i == holder))
             continue;
         w->has_keyboard = i == holder;
+        if (!w->has_keyboard)
+            hide_and_let_go(i);
         if (w->focus >= 0)
             tti_input_changed(w->focus);
     }
@@ -1886,7 +1895,5 @@ void tti_keyboard_left(int window)
     alt_alone = 0;
     modifiers_down = 0;
     again.code = -1;
-    tti_input_hide_password(window);
-    if (key_held.window == window)
-        let_key_go();
+    hide_and_let_go(window);
 }

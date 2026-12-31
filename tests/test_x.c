@@ -1,6 +1,11 @@
 /* The X carrier, seen from outside through a second connection: properties,
  * pixels, sizes and the messages of a window manager. */
 #include "check.h"
+#include "clipboard.h"
+#include "field.h"
+#include "input.h"
+#include "item.h"
+#include "paint.h"
 #include "twotone.h"
 #include "window.h"
 
@@ -377,19 +382,23 @@ static void press(Window window, Time time)
     settle();
 }
 
-static void type_key(Window window, int code)
+static void send_key(Window window, int type, int code)
 {
     XEvent event;
 
     memset(&event, 0, sizeof event);
-    event.xkey.type = KeyPress;
+    event.xkey.type = type;
     event.xkey.window = window;
     event.xkey.root = DefaultRootWindow(outside);
     event.xkey.same_screen = True;
     event.xkey.keycode = (unsigned)code;
-    XSendEvent(outside, window, False, KeyPressMask, &event);
-    event.xkey.type = KeyRelease;
-    XSendEvent(outside, window, False, KeyReleaseMask, &event);
+    XSendEvent(outside, window, False, type == KeyPress ? KeyPressMask : KeyReleaseMask, &event);
+}
+
+static void type_key(Window window, int code)
+{
+    send_key(window, KeyPress, code);
+    send_key(window, KeyRelease, code);
     settle();
 }
 
@@ -500,6 +509,132 @@ static void check_letters_for_question(void)
     XChangeKeyboardMapping(outside, code, 1, &before, 1);
     XSync(outside, False);
     setenv("LC_ALL", "C", 1);
+}
+
+static int is_down(int button)
+{
+    return (tti_input_state(tti_item_find(button)) & TTI_PRESSED) != 0;
+}
+
+/* A dialog does the same with its keys, whether it has the keyboard itself or X has left that
+ * with the window behind. */
+static void check_keys_for_dialog(void)
+{
+    static const char *const holders[] = {"Dialog", "Behind"};
+    int alt = XKeysymToKeycode(outside, XK_Alt_L);
+    int escape = XKeysymToKeycode(outside, XK_Escape);
+    int space = XKeysymToKeycode(outside, XK_space);
+    Window stranger = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 600, 400, 50, 50,
+                                          0, 0, 0);
+    int behind;
+    int dialog;
+    int button;
+
+    XMapWindow(outside, stranger);
+    CHECK(tt_init(TT_API_1) == 0);
+    behind = tt_window("Behind", 2);
+    tt_button(behind, "Button");
+    CHECK(tt_show(behind) == 0);
+    dialog = tt_dialog(behind, "Dialog");
+    tt_menu_item(tt_menu(dialog, "File"), "Quit");
+    button = tt_button(dialog, "Press");
+    CHECK(tt_show(dialog) == 0 && tt_set_focus(button) == 0);
+    settle();
+    for (int i = 0; i < 2; i++) {
+        Window holder = find_window(holders[i]);
+
+        XSetInputFocus(outside, holder, RevertToParent, CurrentTime);
+        settle();
+        type_key(holder, alt);
+        CHECK(is_menu_open());
+        type_key(holder, escape);
+        CHECK(!is_menu_open());
+        send_key(holder, KeyPress, space);
+        settle();
+        CHECK(is_down(button));
+        XSetInputFocus(outside, stranger, RevertToParent, CurrentTime);
+        settle();
+        CHECK(!is_down(button));
+    }
+    /* If the keyboard only goes from the window behind to the dialog, nothing changes for it. */
+    XSetInputFocus(outside, find_window("Behind"), RevertToParent, CurrentTime);
+    settle();
+    send_key(find_window("Behind"), KeyPress, space);
+    settle();
+    XSetInputFocus(outside, find_window("Dialog"), RevertToParent, CurrentTime);
+    settle();
+    CHECK(is_down(button));
+    send_key(find_window("Dialog"), KeyRelease, space);
+    settle();
+    CHECK(last.type == TT_EVENT_PRESS && last.item == button);
+    XDestroyWindow(outside, stranger);
+    XSync(outside, False);
+    tt_quit();
+}
+
+/* How many bytes another program finds in this property. It is deleted then, which asks for the
+ * next part. -1: nothing is there */
+static long take_part(Window taker, Atom property)
+{
+    Atom type;
+    int format;
+    unsigned long count;
+    unsigned long left;
+    unsigned char *part = NULL;
+
+    XGetWindowProperty(outside, taker, property, 0, 1 << 20, True, AnyPropertyType, &type,
+                       &format, &count, &left, &part);
+    if (part != NULL)
+        XFree(part);
+    XSync(outside, False);
+    if (type == None)
+        return -1;
+    return type == XInternAtom(outside, "INCR", False) ? 0 : (long)count;
+}
+
+/* A long text goes in parts. The program is busy for more than ten seconds, and the other one
+ * has asked for more meanwhile: it is not one of those that never take their text away. */
+static void check_busy_while_sending(void)
+{
+    enum { LENGTH = 2000000, BUSY_AFTER = 3, BUSY_SECONDS = 11 };
+    Window taker = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 0, 0, 1, 1, 0, 0, 0);
+    Atom property = XInternAtom(outside, "TAKEN", False);
+    char *text = malloc(LENGTH + 1);
+    long all = 0;
+    long count;
+    int area;
+
+    CHECK(text != NULL);
+    if (text == NULL)
+        return;
+    for (int i = 0; i < LENGTH; i++)
+        text[i] = i % 50 == 49 ? '\n' : 'a';
+    text[LENGTH] = '\0';
+    CHECK(tt_init(TT_API_1) == 0);
+    area = tt_area(tt_window("Sender", 2), text);
+    CHECK(area > 0);
+    free(text);
+    tti_clipboard_offer(TTI_CLIPBOARD, &tti_items[tti_item_find(area)].field->editor.text, 0,
+                        LENGTH);
+    settle();
+    XConvertSelection(outside, XInternAtom(outside, "CLIPBOARD", False),
+                      XInternAtom(outside, "UTF8_STRING", False), property, taker, CurrentTime);
+    XSync(outside, False);
+    settle();
+    CHECK(take_part(taker, property) == 0); /* it begins with an announcement */
+    for (int parts = 1;; parts++) {
+        settle();
+        count = take_part(taker, property);
+        if (count <= 0)
+            break;
+        all += count;
+        if (parts == BUSY_AFTER)
+            sleep(BUSY_SECONDS);
+    }
+    CHECK(count == 0 && all == LENGTH);
+    XDestroyWindow(outside, taker);
+    XSync(outside, False);
+    tt_quit();
 }
 
 /* The scale from the resource that desktops set. */
@@ -682,6 +817,8 @@ int main(int count, char **arguments)
     check_focus_and_menu();
     check_click_brings_keyboard();
     check_letters_for_question();
+    check_keys_for_dialog();
+    check_busy_while_sending();
     check_dpi("Xft.dpi:\t96\n", 1);
     check_dpi("a.b: c\nXft.dpi:\t143\nXft.x: 1\n", 1);
     check_dpi("Xft.dpi: 144", 2);

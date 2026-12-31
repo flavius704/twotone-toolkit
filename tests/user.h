@@ -47,10 +47,12 @@ static inline int is_counting(void)
 static inline void settle(void)
 {
     int patience = 100;
+    int result;
 
-    while (tt_wait(&event, 60) > 0 || is_counting() ||
-           (is_window_expected() && patience-- > 0))
-        ;
+    do
+        result = tt_wait(&event, 60);
+    while (result > 0 || (result == 0 && (is_counting() ||
+                                          (is_window_expected() && patience-- > 0))));
 }
 
 /* Sway may still answer an older question with a size of its own, so this one is set until it

@@ -10,7 +10,9 @@
 #include <dlfcn.h>
 #include <poll.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -103,6 +105,66 @@ Status XCloseIM(XIM method)
     return real(method);
 }
 
+/* What Xlib calls when the program for typing has ended. */
+static XIMCallback method_gone;
+
+char *XSetIMValues(XIM method, ...)
+{
+    va_list values;
+
+    (void)method;
+    va_start(values, method);
+    if (strcmp(va_arg(values, const char *), XNDestroyCallback) == 0)
+        method_gone = *va_arg(values, XIMCallback *);
+    va_end(values);
+    return NULL;
+}
+
+static Display *closes_window; /* as soon as the library asks the server something. NULL: no */
+
+Status XGetWindowAttributes(Display *display, Window window, XWindowAttributes *about)
+{
+    Status (*real)(Display *, Window, XWindowAttributes *);
+    Display *outside = closes_window;
+    XEvent message;
+
+    *(void **)&real = dlsym(RTLD_NEXT, "XGetWindowAttributes");
+    closes_window = NULL;
+    if (outside != NULL) {
+        memset(&message, 0, sizeof message);
+        message.xclient.type = ClientMessage;
+        message.xclient.window = window;
+        message.xclient.message_type = XInternAtom(outside, "WM_PROTOCOLS", False);
+        message.xclient.format = 32;
+        message.xclient.data.l[0] = (long)XInternAtom(outside, "WM_DELETE_WINDOW", False);
+        XSendEvent(outside, window, False, NoEventMask, &message);
+        XSync(outside, False);
+    }
+    return real(display, window, about);
+}
+
+/* The user closes the window while the library looks for another method. Xlib has the event in
+ * its memory then, and nothing more comes from the server. */
+static void check_event_meanwhile(Display *outside)
+{
+    tt_event event = {0};
+    int window;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Method", 2);
+    CHECK(tt_set_focus(tt_field(window, "Text")) == 0);
+    tt_show(window);
+    while (tt_wait(&event, 300) > 0)
+        ;
+    CHECK(method_gone.callback != NULL);
+    if (method_gone.callback != NULL)
+        method_gone.callback(NULL, method_gone.client_data, NULL);
+    closes_window = outside;
+    CHECK(tt_wait(&event, 5000) == 1 && event.type == TT_EVENT_CLOSE);
+    CHECK(closes_window == NULL); /* it was really there */
+    tt_quit();
+}
+
 static void check_place(int place)
 {
     tt_event event;
@@ -167,6 +229,7 @@ int main(void)
     setenv("XMODIFIERS", "@im=none", 1);
     for (int place = IN_FILTER; place < PLACES; place++)
         check_place(place);
+    check_event_meanwhile(outside);
     XCloseDisplay(outside);
     return CHECK_RESULT();
 }

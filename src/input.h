@@ -54,7 +54,8 @@ int tti_input_has_focus(int item);
 /* The server gives this window the keyboard. 0 if it had it already. */
 int tti_input_keyboard_came(int window);
 /* Before drawing: finds the window where the letters arrive, which can be a question in front
- * of the one that has the keyboard. Only this one shows a cursor. */
+ * of the one that has the keyboard. Only this one shows a cursor. The one that had it before lets
+ * its key go and hides its password. */
 void tti_input_show_keyboard(void);
 /* The program disabled this item, or took its entries away: nobody holds it. */
 void tti_input_disabled(int item);
