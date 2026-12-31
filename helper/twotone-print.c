@@ -54,7 +54,8 @@ static int is_sending, is_over;
  * time, not even if somebody has set it as the usual way for this printer, or for the whole
  * server: that only counts for what a job does not say itself. The direction is "none" (7),
  * because the pages have the shape of the paper: with "upright" (3), libcupsfilters 2.2 makes
- * them smaller, whatever "print-scaling" says. Older filters look at "landscape" first. */
+ * them smaller, whatever "print-scaling" says. Older ones do not know 7, say so in the log of
+ * CUPS, and leave the pages as they are; some of them look at "landscape" first. */
 static const cups_option_t done_already[] = {
     {"number-up", "1"},       {"page-border", "none"},   {"page-set", "all"},
     {"outputorder", "normal"}, {"print-scaling", "none"}, {"fit-to-page", "false"},
@@ -576,6 +577,12 @@ static const char *send_file(int job, const char *title, int count, cups_option_
                : NULL;
 }
 
+/* A queue without a driver: nothing filters the pages, and the printer itself gets the settings. */
+static int is_without_driver(void)
+{
+    return strstr(said(printer.dest, "printer-make-and-model"), "Raw Printer") != NULL;
+}
+
 static void print(question *asked)
 {
     const char *reason;
@@ -586,6 +593,9 @@ static void print(question *asked)
                                      &asked->settings);
     if (!open_printer(asked->printer) || !may_send(1))
         return;
+    /* A printer may not know the direction "none", and refuses the whole job then. */
+    if (is_without_driver())
+        asked->count = cupsAddOption("orientation-requested", "3", asked->count, &asked->settings);
     add_own_usual(asked);
     join_paper(asked);
     if (cupsCreateDestJob(printer.http, printer.dest, printer.info, &job, asked->title,

@@ -32,6 +32,24 @@ case $options in
     echo "An old setting wins against what was chosen"
     exit 1 ;;
 esac
+# A queue without a driver: the printer gets the settings itself, and has to know them.
+lpadmin -p plain -E -v ipp://localhost:9/ipp/print > /dev/null 2>&1 || exit 1
+mkfifo "$CUPS_ROOT/questions" || exit 1
+"$TT_PRINT_HELPER" < "$CUPS_ROOT/questions" 3< "$CUPS_ROOT/sent.pdf" > "$CUPS_ROOT/answers" &
+exec 4> "$CUPS_ROOT/questions"
+printf 'print\tplain\tPlain\nset\tmedia\tiso_a4_210x297mm\n\n' >&4
+patience=100
+until [ -s "$CUPS_ROOT/jobs/2.options" ]; do
+    patience=$((patience - 1))
+    [ $patience = 0 ] && { echo "The job without a driver did not come"; exit 1; }
+    sleep 0.1
+done
+exec 4>&-
+case " $(cat "$CUPS_ROOT/jobs/2.options") " in
+*" orientation-requested=3 "*) ;;
+*) cat "$CUPS_ROOT/jobs/2.options"; echo "A printer may not know this direction"; exit 1 ;;
+esac
+cmp "$CUPS_ROOT/sent.pdf" "$CUPS_ROOT/jobs/2.data" || exit 1
 command -v pdfinfo > /dev/null || { echo "Not tested: how many pages arrive"; exit 0; }
 pages=$(pdfinfo "$CUPS_ROOT/jobs/1.data" | awk '/^Pages:/ { print $2 }')
 size=$(pdfinfo "$CUPS_ROOT/jobs/1.data" | awk '/^Page size:/ { print int($3) "x" int($5) }')

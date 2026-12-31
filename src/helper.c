@@ -50,27 +50,30 @@ static void clean_up(tti_helper *helper)
 
 /* ---- In the thread ---- */
 
-/* 0 if it is too much. */
+/* 0 if it is too much. What waits is only moved when there is no more room behind it, and then
+ * there is much: while it moves, the caller cannot take a line. */
 static int keep(tti_helper *helper, const char *bytes, size_t length)
 {
     size_t left = helper->length - helper->start;
     char *more;
 
-    if (helper->start > 0)
-        memmove(helper->bytes, helper->bytes + helper->start, left);
-    helper->start = 0;
-    helper->length = left;
-    if (left + length > helper->room) {
-        if (left + length > BYTES_MOST)
-            return 0;
-        more = realloc(helper->bytes, 2 * (left + length));
-        if (more == NULL)
-            return 0;
-        helper->bytes = more;
-        helper->room = 2 * (left + length);
+    if (left + length > BYTES_MOST)
+        return 0;
+    if (helper->length + length > helper->room) {
+        if (helper->start > 0)
+            memmove(helper->bytes, helper->bytes + helper->start, left);
+        helper->start = 0;
+        helper->length = left;
+        if (helper->room < 2 * (left + length)) {
+            more = realloc(helper->bytes, 2 * (left + length));
+            if (more == NULL)
+                return 0;
+            helper->bytes = more;
+            helper->room = 2 * (left + length);
+        }
     }
-    memcpy(helper->bytes + left, bytes, length);
-    helper->length = left + length;
+    memcpy(helper->bytes + helper->length, bytes, length);
+    helper->length += length;
     return 1;
 }
 
