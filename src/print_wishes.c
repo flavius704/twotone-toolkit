@@ -99,6 +99,15 @@ int tti_wish_set(tti_wishes *wishes, const char *key, const char *value)
     return 0;
 }
 
+int tti_wish_choose(tti_wishes *wishes, const tti_abilities *now, const char *key,
+                    const char *value)
+{
+    const tti_option *option = tti_option_of(now, key);
+    int is_usual = option != NULL && strcmp(option->usual, value) == 0;
+
+    return tti_wish_set(wishes, key, is_usual ? NULL : value);
+}
+
 /* ---- What there is ---- */
 
 const tti_option *tti_option_of(const tti_abilities *now, const char *key)
@@ -127,6 +136,34 @@ static int is_offered(const tti_abilities *now, const tti_option *option, const 
             strncmp(now->offers[i].value, value, length) == 0)
             return 1;
     return 0;
+}
+
+int tti_is_offered(const tti_abilities *now, const char *key, const char *value)
+{
+    const tti_option *option = tti_option_of(now, key);
+
+    return option != NULL && is_offered(now, option, value, strlen(value));
+}
+
+int tti_wishes_turn(const tti_wishes *wishes, const tti_abilities *now)
+{
+    const tti_option *option = tti_option_of(now, "sides");
+
+    if (option == NULL)
+        return TTI_TURN_NONE;
+    if (wishes->turn != TTI_TURN_USUAL)
+        return wishes->turn;
+    return strcmp(option->usual, "two-sided-long-edge") == 0    ? TTI_TURN_BOOK
+           : strcmp(option->usual, "two-sided-short-edge") == 0 ? TTI_TURN_CALENDAR
+                                                                : TTI_TURN_NONE;
+}
+
+int tti_wishes_time_is_wrong(const tti_wishes *wishes, const tti_abilities *now)
+{
+    const char *wish = tti_wish_of(wishes, "job-hold-until");
+
+    return wish != NULL && tti_option_of(now, "job-hold-until") != NULL &&
+           !tti_is_offered(now, "job-hold-until", wish) && !tti_time_to_utc(wish, 0, NULL);
 }
 
 static int is_in_range(const tti_option *option, const char *value)
@@ -361,7 +398,7 @@ int tti_wishes_sheets(const tti_wishes *wishes, const tti_abilities *now, int co
     sheets->which = wishes->which;
     /* The last one is not known before everything is drawn. */
     sheets->is_reversed = wishes->is_reversed && count != TTI_PRINT_NOT_KNOWN;
-    sheets->has_both_sides = wishes->turn != TTI_TURN_NONE && tti_option_of(now, "sides") != NULL;
+    sheets->has_both_sides = tti_wishes_turn(wishes, now) != TTI_TURN_NONE;
     sheets->a_side = wishes->a_side;
     sheets->order = wishes->order;
     sheets->has_frames = wishes->has_frames;
@@ -474,7 +511,7 @@ int tti_wishes_settings(const tti_wishes *wishes, const tti_abilities *now,
         add_setting(settings, "media", tti_wishes_paper(wishes, now).name);
     }
     if (tti_option_of(now, "sides") != NULL)
-        add_setting(settings, "sides", sides_of(wishes->turn, sheets));
+        add_setting(settings, "sides", sides_of(tti_wishes_turn(wishes, now), sheets));
     for (int i = 0; i < wishes->count; i++) {
         const tti_wish *wish = &wishes->others[i];
         const char *value = wish->value;

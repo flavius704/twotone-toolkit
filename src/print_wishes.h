@@ -11,7 +11,8 @@
 #include <time.h>
 
 enum { TTI_WHAT_ALL, TTI_WHAT_CURRENT, TTI_WHAT_SELECTION, TTI_WHAT_THESE };
-enum { TTI_TURN_NONE, TTI_TURN_BOOK, TTI_TURN_CALENDAR }; /* both sides, and how to turn over */
+/* Both sides, and how to turn over. */
+enum { TTI_TURN_USUAL, TTI_TURN_NONE, TTI_TURN_BOOK, TTI_TURN_CALENDAR };
 enum { TTI_SIZE_AS_IS, TTI_SIZE_FITTED, TTI_SIZE_OTHER };
 enum { TTI_THESE_MOST = 300, TTI_JOB_NAME_MOST = 255 };
 
@@ -43,6 +44,9 @@ void tti_wishes_free(tti_wishes *wishes);
 const char *tti_wish_of(const tti_wishes *wishes, const char *key);
 /* 0, or an error. NULL takes it back. */
 int tti_wish_set(tti_wishes *wishes, const char *key, const char *value);
+/* The same, but what is usual there is no wish. */
+int tti_wish_choose(tti_wishes *wishes, const tti_abilities *now, const char *key,
+                    const char *value);
 /* Takes back what this printer does not offer. */
 void tti_wishes_fit(tti_wishes *wishes, const tti_abilities *now);
 
@@ -50,6 +54,12 @@ void tti_wishes_fit(tti_wishes *wishes, const tti_abilities *now);
 const tti_option *tti_option_of(const tti_abilities *now, const char *key);
 /* The wish, or what is usual. "" if that is not known. */
 const char *tti_wish_or_usual(const tti_wishes *wishes, const tti_abilities *now, const char *key);
+
+int tti_is_offered(const tti_abilities *now, const char *key, const char *value);
+/* How the paper is turned over: never TTI_TURN_USUAL. */
+int tti_wishes_turn(const tti_wishes *wishes, const tti_abilities *now);
+/* The job shall wait for a time that is none. */
+int tti_wishes_time_is_wrong(const tti_wishes *wishes, const tti_abilities *now);
 
 /* The papers there are, and the one that is wanted. Its texts belong to somebody else. */
 const tti_paper *tti_papers_of(const tti_abilities *now, int *count);
