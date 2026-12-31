@@ -577,10 +577,12 @@ static const char *send_file(int job, const char *title, int count, cups_option_
                : NULL;
 }
 
-/* A queue without a driver: nothing filters the pages, and the printer itself gets the settings. */
-static int is_without_driver(void)
+/* A queue without a driver: nothing filters the pages, and the printer itself gets the settings.
+ * One of a class can be such a queue, and nobody knows yet which one gets the job. */
+static int may_be_without_driver(void)
 {
-    return strstr(said(printer.dest, "printer-make-and-model"), "Raw Printer") != NULL;
+    return strstr(said(printer.dest, "printer-make-and-model"), "Raw Printer") != NULL ||
+           (strtoul(said(printer.dest, "printer-type"), NULL, 10) & CUPS_PRINTER_CLASS) != 0;
 }
 
 static void print(question *asked)
@@ -593,8 +595,9 @@ static void print(question *asked)
                                      &asked->settings);
     if (!open_printer(asked->printer) || !may_send(1))
         return;
-    /* A printer may not know the direction "none", and refuses the whole job then. */
-    if (is_without_driver())
+    /* A printer may not know the direction "none", and refuses the whole job then. That is worse
+     * than pages that some drivers make a little smaller without it. */
+    if (may_be_without_driver())
         asked->count = cupsAddOption("orientation-requested", "3", asked->count, &asked->settings);
     add_own_usual(asked);
     join_paper(asked);
