@@ -93,6 +93,52 @@ static void check_table(void)
     }
 }
 
+/* What the tabs ask for. A wish for what is usual is no wish: at another printer, something else
+ * may be usual. */
+static void check_offers(void)
+{
+    static char *const usual[] = {"one-sided", "two-sided-long-edge", "two-sided-short-edge"};
+    static const int turns[] = {TTI_TURN_NONE, TTI_TURN_BOOK, TTI_TURN_CALENDAR};
+    int least[2], most[2], count;
+
+    start();
+    CHECK(tti_wish_choose(&wishes, &printer, "job-sheets", "secret") == 0 && wishes.count == 1);
+    CHECK(tti_wish_choose(&wishes, &printer, "job-sheets", "none") == 0 && wishes.count == 0);
+    CHECK(tti_wish_choose(&wishes, NULL, "job-sheets", "none") == 0 && wishes.count == 1);
+    CHECK(tti_option_of(&printer, "copies") == &options[4]);
+    CHECK(tti_option_of(&printer, "copy") == NULL && tti_option_of(NULL, "copies") == NULL);
+    CHECK(tti_is_offered(&printer, "media-source", "tray-1"));
+    CHECK(!tti_is_offered(&printer, "media-source", "tray"));
+    CHECK(!tti_is_offered(&printer, "media-source", "secret")); /* of another option */
+    CHECK(!tti_is_offered(&poor, "media-source", "auto") && !tti_is_offered(NULL, "sides", ""));
+
+    CHECK(tti_papers_of(&printer, &count) == papers && count == 2);
+    CHECK(tti_papers_of(NULL, &count) != NULL && count > 2);
+    CHECK(tti_own_paper(&printer, least, most) && least[1] == 50000 && most[0] == 216000);
+    CHECK(tti_own_paper(NULL, least, most) && least[0] > 0 && least[0] < most[0]);
+    CHECK(!tti_own_paper(&poor, least, most));
+
+    for (int i = 0; i < 3; i++) {
+        options[0].usual = usual[i];
+        start();
+        CHECK(tti_wishes_turn(&wishes, &printer) == turns[i]);
+        wishes.turn = TTI_TURN_CALENDAR;
+        CHECK(tti_wishes_turn(&wishes, &printer) == TTI_TURN_CALENDAR);
+        CHECK(tti_wishes_turn(&wishes, &poor) == TTI_TURN_NONE); /* it prints one side only */
+    }
+    options[0].usual = usual[0];
+
+    start();
+    CHECK(!tti_wishes_time_is_wrong(&wishes, &printer));
+    CHECK(tti_wish_set(&wishes, "job-hold-until", "weekend") == 0);
+    CHECK(!tti_wishes_time_is_wrong(&wishes, &printer));
+    CHECK(tti_wish_set(&wishes, "job-hold-until", "22:30") == 0);
+    CHECK(!tti_wishes_time_is_wrong(&wishes, &printer));
+    CHECK(tti_wish_set(&wishes, "job-hold-until", "24:30") == 0);
+    CHECK(tti_wishes_time_is_wrong(&wishes, &printer));
+    CHECK(!tti_wishes_time_is_wrong(&wishes, NULL)); /* a file is never held back */
+}
+
 /* Another printer: what it does not have is taken back, and only that. */
 static void check_fit(void)
 {
@@ -285,6 +331,7 @@ int main(void)
     /* So that the numbers look the same everywhere. */
     setenv("LC_ALL", "C", 1);
     check_table();
+    check_offers();
     check_fit();
     check_papers();
     setenv("LC_ALL", "", 1);

@@ -2,8 +2,12 @@
  * it is there. And everything that can come between: the user gives up, the program closes
  * the window, a disk is full. */
 #define _XOPEN_SOURCE 700 /* as in saving.c: with it, NetBSD's fchown() has another name */
+#include "carrier.h"
 #include "event.h"
+#include "menu.h"
 #include "redraw.h"
+#include "rows.h"
+#include "tabs.h"
 #include "user.h"
 
 #include <errno.h>
@@ -97,6 +101,14 @@ static int says(int item, const char *wanted)
 
     tt_text(item, text, sizeof text);
     return strcmp(text, wanted) == 0;
+}
+
+static int value_of(int item)
+{
+    int value = -1;
+
+    CHECK(tt_value(item, &value) == 0);
+    return value;
 }
 
 /* Of the print window. */
@@ -1144,13 +1156,27 @@ static void answer(int job)
     }
 }
 
+/* To the item by keyboard alone: first to its tab, and then from one item to the next. Whoever
+ * is there already goes round once, so that a field begins anew. */
+static void go_to(int job, int tab, int item)
+{
+    int patience = 100;
+    int away = tab - value_of(part(job, TTI_PAGES, 0));
+
+    for (int i = 0; i < abs(away); i++)
+        key(job, away > 0 ? TT_KEY_PAGE_DOWN : TT_KEY_PAGE_UP, TT_CTRL);
+    settle();
+    do
+        key(job, TT_KEY_TAB, 0);
+    while (tti_windows[place_of(job)].focus != tti_item_find(item) && patience-- > 0);
+    CHECK(has_frame(item));
+}
+
 /* The user presses these keys there: v is down, > right, { left, ^ one more,
  * < backspace, ~ the first one, ! enter. */
 static void use(int job, int tab, int item, const char *keys)
 {
-    CHECK(tt_set_value(part(job, TTI_PAGES, 0), tab) == 0);
-    settle();
-    CHECK(tt_set_focus(item) == 0);
+    go_to(job, tab, item);
     for (; *keys != '\0'; keys++)
         key(job, *keys == 'v'   ? TT_KEY_DOWN
                  : *keys == '>' ? TT_KEY_RIGHT
@@ -1192,12 +1218,8 @@ static int start_office(void)
     return job;
 }
 
-/* Everything that was chosen arrives, and nothing else. */
-static void check_tabs(void)
+static void choose_by_keyboard(int job)
 {
-    int job = start_office();
-    const char *pdf;
-
     use(job, GENERAL, beside(job, "Copies", TTI_NUMBER), "^^");
     CHECK(is_line(job, "2 pages on 2 sheets of A4, 3 times, now."));
     use(job, GENERAL, check_box(job, "Sort copies: 1 2 3, 1 2 3"), " ");
@@ -1205,6 +1227,7 @@ static void check_tabs(void)
     use(job, PAPER, beside(job, "Tray", TTI_DROPDOWN), " v!");
     use(job, PAPER, beside(job, "Type", TTI_DROPDOWN), " v!");
     use(job, PAPER, beside(job, "Direction", TTI_OPTIONS), "> ");
+    use(job, PAPER, beside(job, "Left", TTI_NUMBER), "^");
     use(job, LAYOUT, beside(job, "Both sides", TTI_OPTIONS), ">> ");
     CHECK(is_line(job, "2 pages on 1 sheet of A4, both sides, 3 times, now."));
     use(job, JOB, beside(job, "Print", TTI_OPTIONS), ">> ");
@@ -1216,7 +1239,124 @@ static void check_tabs(void)
     use(job, PRINTER, beside(job, "Darkness", TTI_DROPDOWN), " v!");
     CHECK(is_drawn_completely());
     wait_until_ready(job);
+    key(job, TT_KEY_ENTER, 0);
+}
+
+static void click(int place, tti_rect rect)
+{
+    int x = rect.x + rect.width / 2;
+    int y = rect.y + rect.height / 2;
+
+    tti_pointer(place, TTI_MOVE, x, y, 0);
+    tti_pointer(place, TTI_PRESS, x, y, 0);
+    tti_pointer(place, TTI_RELEASE, x, y, 0);
+}
+
+static void click_tab(int job, int tab)
+{
+    int pages = tti_item_find(part(job, TTI_PAGES, 0));
+    tti_rect rect = tti_items[pages].rect;
+    int page = -1;
+
+    for (int i = tti_items[pages].first; i >= 0 && tab-- >= 0; i = tti_items[i].next)
+        page = i;
+    for (int x = rect.x; x < rect.x + rect.width; x++) {
+        int found;
+        if (tti_tabs_at(pages, x, rect.y + 10, &found) != TTI_NO_TAB && found == page) {
+            click(place_of(job), (tti_rect){x, rect.y, 20, 20});
+            break;
+        }
+    }
+    settle();
+}
+
+/* One of the options, a row of a list or of a table, or the end of a slider; or the item itself. */
+static void click_on(int job, int item, int number)
+{
+    const tti_item *it = &tti_items[tti_item_find(item)];
+    int place = place_of(job);
+
+    CHECK(item != 0 && !(state(item) & TTI_DISABLED) && it->rect.height > 0);
+    if (it->kind == TTI_OPTIONS) {
+        click(place, tti_layout_option(it, number));
+    } else if (it->kind == TTI_TABLE) {
+        click(place, tti_rows_rect(it, number));
+    } else if (it->kind == TTI_DROPDOWN) {
+        click(place, it->rect);
+        settle();
+        CHECK(tti_menu_window() >= 0);
+        click(tti_menu_window(), tti_layout_row(it, number));
+    } else {
+        click(place, it->rect);
+    }
+    answer(job);
+}
+
+/* How a number becomes one more: with its button, or with the wheel. */
+static void more(int job, int item)
+{
+    const tti_item *it = &tti_items[tti_item_find(item)];
+    tti_rect rect = it->rect;
+    int before = value_of(item);
+
+    if (it->is_plain) {
+        click(place_of(job), rect);
+        tti_wheel(place_of(job), rect.x + 5, rect.y + 5, -TTI_WHEEL_STEP, 0);
+    } else {
+        click(place_of(job), (tti_rect){rect.x + rect.width - 10, rect.y, 10, rect.height});
+    }
+    CHECK(value_of(item) > before);
+    answer(job);
+}
+
+/* Only the name of the account has to be typed. */
+static void choose_by_mouse(int job)
+{
+    int slider = beside(job, "Priority", TTI_SLIDER);
+    tti_rect rect;
+
+    click_tab(job, GENERAL);
+    more(job, beside(job, "Copies", TTI_NUMBER));
+    more(job, beside(job, "Copies", TTI_NUMBER));
+    press(check_box(job, "Sort copies: 1 2 3, 1 2 3"));
+    press(check_box(job, "Last page first"));
+    click_tab(job, PAPER);
+    click_on(job, beside(job, "Tray", TTI_DROPDOWN), 1);
+    click_on(job, beside(job, "Type", TTI_DROPDOWN), 1);
+    click_on(job, beside(job, "Direction", TTI_OPTIONS), 1);
+    more(job, beside(job, "Left", TTI_NUMBER));
+    click_tab(job, LAYOUT);
+    click_on(job, beside(job, "Both sides", TTI_OPTIONS), 2);
+    click_tab(job, JOB);
+    click_on(job, beside(job, "Print", TTI_OPTIONS), 2);
+    CHECK(is_line(job, "2 pages on 1 sheet of A4, both sides, 3 times, at the weekend."));
+    /* The handle, one pixel after the other, until it is one more. */
+    rect = tti_items[tti_item_find(slider)].rect;
+    rect = tti_slider_handle(rect, (tti_measure){1, 100, 50});
+    tti_pointer(place_of(job), TTI_PRESS, rect.x + 5, rect.y + 5, 0);
+    for (int x = rect.x + 5; value_of(slider) == 50 && x < rect.x + 100; x++)
+        tti_pointer(place_of(job), TTI_MOVE, x, rect.y + 5, 0);
+    tti_pointer(place_of(job), TTI_RELEASE, rect.x + 5, rect.y + 5, 0);
+    CHECK(value_of(slider) > 50);
+    click_on(job, beside(job, "Cover after", TTI_DROPDOWN), 2);
+    click_on(job, beside(job, "Account", TTI_FIELD), 0);
+    key(job, 'm', 0);
+    key(job, 'e', 0);
+    click_tab(job, PRINTER);
+    click_on(job, part(job, TTI_TABLE, 0), 2);
+    click_on(job, beside(job, "Darkness", TTI_DROPDOWN), 4);
+    CHECK(is_drawn_completely());
+    wait_until_ready(job);
     press(button(job, SAVE));
+}
+
+/* Everything that was chosen arrives, and nothing else. */
+static void check_tabs(void (*choose)(int job))
+{
+    int job = start_office();
+    const char *pdf;
+
+    choose(job);
     CHECK(wait_for(TT_EVENT_PAGE).value == 1); /* the last sheet first, and there is only one */
     draw(job, 1);
     CHECK(tt_page_done(job) == 0 && wait_for(TT_EVENT_PAGE).value == 2);
@@ -1242,6 +1382,47 @@ static void check_tabs(void)
     CHECK(strstr(pdf, "0 1 -1 0 595.276 0 cm") != NULL);
     unlink(in_root("job.pdf"));
     unlink(in_root("job"));
+    settle();
+}
+
+/* Which tab the item is in, or -1. */
+static int tab_of(int job, int item)
+{
+    int pages = tti_item_find(part(job, TTI_PAGES, 0));
+    int inside = tti_item_find(item);
+    int tab = 0;
+
+    while (inside >= 0 && tti_items[inside].parent != pages)
+        inside = tti_items[inside].parent;
+    for (int i = tti_items[pages].first; inside >= 0 && i != inside; i = tti_items[i].next)
+        tab++;
+    return inside < 0 ? -1 : tab;
+}
+
+/* Everything that can be used in any of the tabs is reached with the keyboard, and seen, so that
+ * the pointer finds it, too. */
+static void check_reach(void)
+{
+    static const int kinds[] = {TTI_CHECK, TTI_OPTIONS, TTI_DROPDOWN, TTI_FIELD,
+                                TTI_NUMBER, TTI_SLIDER, TTI_TABLE};
+    int job = start_office();
+    int count = 0;
+
+    for (size_t kind = 0; kind < sizeof kinds / sizeof *kinds; kind++)
+        for (int i = 0, item; (item = part(job, kinds[kind], i)) != 0; i++) {
+            const tti_item *it = &tti_items[tti_item_find(item)];
+            int tab = tab_of(job, item);
+            if (tab < 0 || (state(item) & TTI_DISABLED))
+                continue;
+            go_to(job, tab, item);
+            settle();
+            CHECK(tti_rect_contains(it->view, it->rect.x, it->rect.y));
+            CHECK(tti_rect_contains(it->view, it->rect.x + it->rect.width - 1,
+                                    it->rect.y + it->rect.height - 1));
+            count++;
+        }
+    CHECK(count > 25);
+    CHECK(tt_close(job) == 0);
     settle();
 }
 
@@ -1530,7 +1711,9 @@ static void check_printers(const char *helper)
     setenv("BAD_HELPER", "two", 1);
     setenv("HELPER_JOB", in_root("job"), 1);
     check_two_printers();
-    check_tabs();
+    check_reach();
+    check_tabs(choose_by_keyboard);
+    check_tabs(choose_by_mouse);
     check_small_screen();
     check_what_is_wrong();
     check_quick_press();
