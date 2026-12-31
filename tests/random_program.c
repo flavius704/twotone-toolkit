@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -553,6 +554,13 @@ static void invent_input(void)
     }
 }
 
+/* With handle_abort=1 the sanitizer then says where the program was. */
+static void on_alarm(int number)
+{
+    (void)number;
+    abort();
+}
+
 int main(int count, char **arguments)
 {
     static const char *const schemes[] = {"", "white on black", "green on black", "nonsense"};
@@ -571,6 +579,7 @@ int main(int count, char **arguments)
     memset(long_text, 'W', sizeof long_text - 1);
     end = time(NULL) + atoi(arguments[2]);
     own_file = open(arguments[0], O_RDONLY);
+    signal(SIGALRM, on_alarm);
     result = tt_init(TT_API_1);
     if (result != 0 || own_file < 0)
         return 1;

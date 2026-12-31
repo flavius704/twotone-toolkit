@@ -196,6 +196,8 @@ def still_listens():
     global checked, jumped, silent, program
     swaymsg(CALCULATOR, "focus")
     button(False)
+    # What the last keys have started may open a window later than Escape comes.
+    wait_for_program()
     user.do("key Escape", "key Escape", "key Escape")
     way = "mouse" if (checked + jumped + silent) % 2 else "keyboard"
     since = os.path.getsize(log) if wayland else 0

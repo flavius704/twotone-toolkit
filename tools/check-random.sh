@@ -16,7 +16,7 @@ TEST_INJECT=$work/tests/inject
 mkdir -p "$work/kept" # the traffic of failures
 KEEP_LOGS=$work/kept
 # A number of their own, to tell them from a program that lost its server.
-ASAN_OPTIONS=exitcode=86
+ASAN_OPTIONS=exitcode=86:handle_abort=1 # and where it was when it took too long
 UBSAN_OPTIONS=exitcode=86
 LSAN_OPTIONS=suppressions=$root/tests/leaks.txt
 export LSAN_OPTIONS TEST_INJECT KEEP_LOGS ASAN_OPTIONS UBSAN_OPTIONS
