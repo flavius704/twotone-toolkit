@@ -110,6 +110,10 @@ These are not our faults, but a program that uses TT/AT can meet them.
   (once in 34 cases), going to another window and back does. A program cannot ask for the
   keyboard. We have seen the same once with a single window, when one menu followed another at
   once. In KWin 6.6 the same test never lost it.
+- **Sway 1.11 under Wayland: a window that jumps between two sizes.** If the size of a window
+  changes several times quickly and the program answers later than Sway waits, Sway can ask for the
+  last two sizes by turns until the size changes again. KCalc has it as well. The program goes on
+  meanwhile, but uses the processor to draw both.
 - **Sway 1.11 and 1.12, programs that use X:** now and then, above all when the computer is busy,
   Sway does not show a window or a menu that is there, whichever program opened it. Escape closes
   such a menu. Two faults of wlroots, both repaired since, but not in every

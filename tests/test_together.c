@@ -1,5 +1,6 @@
 /* What only goes wrong when several things come together: the program changes something
  * while the user holds it, or many keys arrive before anything is drawn. */
+#include "event.h"
 #include "field.h"
 #include "menu.h"
 #include "redraw.h"
@@ -760,6 +761,51 @@ static void check_stop_comes_first(void)
     CHECK(tti_menu_window() < 0 && !is_pressed(stop));
 }
 
+static const tti_carrier *true_server;
+
+static int receive_another_size(void)
+{
+    static int turn;
+    int result = true_server->receive();
+
+    turn = !turn;
+    tti_window_resized(place_of(window), 300, turn ? 200 : 260, 1);
+    return result;
+}
+
+/* Sway can ask for two sizes by turns, for ever. Then something is left to draw all the time,
+ * and still a wait ends in time and hears what else happens. */
+static void check_two_sizes_by_turns(void)
+{
+    tti_carrier restless;
+    int ends[2];
+
+    tt_label(window, "Restless");
+    CHECK(tt_show(window) == 0);
+    settle();
+    true_server = tti_server;
+    restless = *tti_server;
+    restless.receive = receive_another_size;
+    tti_server = &restless;
+    alarm(20); /* it did not come back at all */
+    CHECK(tt_wait(&event, 0) == 0);
+    CHECK(tt_wait(&event, 30) == 0);
+    CHECK(tt_wake() == 0);
+    CHECK(tt_wait(&event, -1) == 1 && event.type == TT_EVENT_WAKE);
+    CHECK(pipe(ends) == 0 && write(ends[1], "x", 1) == 1);
+    CHECK(tt_watch(ends[0]) == 0);
+    CHECK(tt_wait(&event, -1) == 1 && event.type == TT_EVENT_DESCRIPTOR);
+    CHECK(tt_unwatch(ends[0]) == 0);
+    alarm(0);
+    close(ends[0]);
+    close(ends[1]);
+    tti_server = true_server;
+    settle();
+    /* Sway, after so many sizes, can still be about to name others of its own. */
+    if (getenv("TEST_WAYLAND") == NULL)
+        CHECK(is_drawn_completely());
+}
+
 int main(void)
 {
     static void (*const checks[])(void) = {
@@ -769,7 +815,7 @@ int main(void)
         check_long_words, check_frame_of_list, check_list_wider_than_screen, check_sizes,
         check_sight_in_both, check_too_small, check_frame_of_area, check_menu_too_wide,
         check_menu_cuts, check_menu_wider_than_screen, check_stop_comes_first,
-        check_full_field};
+        check_full_field, check_two_sizes_by_turns};
 
     setenv("TT_SCALE", "1", 1);
     for (size_t i = 0; i < sizeof checks / sizeof *checks; i++) {

@@ -277,14 +277,24 @@ static int sleep_until_readable(int timeout_ms)
     return ready > 0 || is_shorter;
 }
 
+/* The time is over, but not the work: a program with its own loop has to call again. */
+static int come_back(void)
+{
+    tti_ring(wake_pipe[1]);
+    return 0;
+}
+
 int tt_wait(tt_event *event, int timeout_ms)
 {
     /* A file can bring something all the time, and a program that does not want to wait gets
      * its turn nevertheless. With one step it would come back for ever: only the second one
      * sees that nothing is left. */
     enum { STEPS_LEAST = 2 };
+    /* One change can need a few drawings, but never so many. */
+    enum { DRAWINGS_LEAST = 8 };
     struct timespec start = {0, 0};
     int steps = 0;
+    int drawings = 0;
 
     if (tti_server == NULL)
         return TT_ERROR_NOT_STARTED;
@@ -317,9 +327,19 @@ int tt_wait(tt_event *event, int timeout_ms)
         if (result < 0)
             return result;
         tti_areas_tell();
-        /* Before sleeping, nothing may be left to do. */
-        if (queue_length > 0 || queue_failed || tti_windows_waiting())
+        if (queue_length > 0 || queue_failed)
             continue;
+        /* Before sleeping, nothing may be left to do. But a server can name another size after
+         * every picture, for ever, so the time counts here, too, and what else happens. */
+        if (tti_windows_waiting()) {
+            left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms;
+            result = sleep_until_readable(0);
+            if (result < 0)
+                return result;
+            if (left == 0 && ++drawings >= DRAWINGS_LEAST && queue_length == 0)
+                return come_back();
+            continue;
+        }
         /* Only now, so that the user can stop a print between two pages. */
         if (tti_ask_go_on())
             continue;
@@ -331,10 +351,8 @@ int tt_wait(tt_event *event, int timeout_ms)
         left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms; /* it took some */
         /* While there is more of it, this only looks whether something else has happened. */
         result = sleep_until_readable(is_busy ? 0 : left);
-        if (is_busy && left == 0 && (result == 0 || !has_time) && queue_length == 0) {
-            tti_ring(wake_pipe[1]); /* a program with its own loop has to come back */
-            return 0;
-        }
+        if (is_busy && left == 0 && (result == 0 || !has_time) && queue_length == 0)
+            return come_back();
         if (result == 0 && is_busy)
             continue;
         if (result <= 0)
