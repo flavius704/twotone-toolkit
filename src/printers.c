@@ -140,12 +140,16 @@ static void free_paper(tti_paper *paper)
     free(paper->label);
 }
 
-/* Something must be left between the margins. */
+int tti_paper_has_room(const tti_paper *paper)
+{
+    return paper->width - paper->left - paper->right >= TTI_ROOM_LEAST &&
+           paper->height - paper->above - paper->below >= TTI_ROOM_LEAST;
+}
+
 static int is_paper(const tti_paper *paper)
 {
-    return paper->width > 0 && paper->height > 0 && paper->left >= 0 && paper->right >= 0 &&
-           paper->above >= 0 && paper->below >= 0 && paper->left + paper->right < paper->width &&
-           paper->above + paper->below < paper->height;
+    return paper->left >= 0 && paper->right >= 0 && paper->above >= 0 && paper->below >= 0 &&
+           tti_paper_has_room(paper);
 }
 
 static void add_paper(tti_abilities *now, const fields *line)
@@ -189,10 +193,11 @@ static void set_own_sizes(tti_abilities *now, const fields *line)
         if (numbers[i] <= 0)
             return;
     }
-    if (numbers[2] < numbers[0] || numbers[3] < numbers[1])
+    if (numbers[2] < numbers[0] || numbers[3] < numbers[1] || 10 * numbers[2] < TTI_ROOM_LEAST ||
+        10 * numbers[3] < TTI_ROOM_LEAST)
         return;
     for (int i = 0; i < 2; i++) {
-        now->own_least[i] = 10 * numbers[i];
+        now->own_least[i] = 10 * numbers[i] < TTI_ROOM_LEAST ? TTI_ROOM_LEAST : 10 * numbers[i];
         now->own_most[i] = 10 * numbers[2 + i];
     }
 }

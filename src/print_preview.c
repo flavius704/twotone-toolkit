@@ -110,6 +110,9 @@ static void draw_margins(const tti_print_preview *preview, uint32_t *all, int x,
     if (preview->sheets.is_upside_down)
         at = (area){preview->width - at.right, preview->height - at.below,
                     preview->width - at.left, preview->height - at.above};
+    /* Because of rounding, it can be a little outside, on each side if it stands on its head. */
+    at.left = larger(at.left, 0);
+    at.above = larger(at.above, 0);
     at.right = smaller(at.right, preview->width);
     at.below = smaller(at.below, preview->height);
     for (int row = at.above; row < at.below; row++)

@@ -47,7 +47,7 @@ int tti_wish_set(tti_wishes *wishes, const char *key, const char *value);
 /* The same, but what is usual there is no wish. */
 int tti_wish_choose(tti_wishes *wishes, const tti_abilities *now, const char *key,
                     const char *value);
-/* Takes back what this printer does not offer. */
+/* Takes back what this printer does not offer. For a file, that is only a size of paper. */
 void tti_wishes_fit(tti_wishes *wishes, const tti_abilities *now);
 
 /* What a printer offers under this name, or NULL. now can be NULL everywhere: a PDF file. */
@@ -56,7 +56,9 @@ const tti_option *tti_option_of(const tti_abilities *now, const char *key);
 const char *tti_wish_or_usual(const tti_wishes *wishes, const tti_abilities *now, const char *key);
 
 int tti_is_offered(const tti_abilities *now, const char *key, const char *value);
-/* How the paper is turned over: never TTI_TURN_USUAL. */
+/* Can the printer do that with these pages? */
+int tti_wishes_can_turn(const tti_wishes *wishes, const tti_abilities *now, int turn);
+/* How the paper is turned over: never TTI_TURN_USUAL, and only what the printer can do. */
 int tti_wishes_turn(const tti_wishes *wishes, const tti_abilities *now);
 /* The job shall wait for a time that is none. */
 int tti_wishes_time_is_wrong(const tti_wishes *wishes, const tti_abilities *now);
@@ -79,12 +81,13 @@ typedef struct {
     int count;
     char media[130], until[8];
 } tti_job_settings;
-/* 0, or an error. Its texts belong to the wishes and to the abilities. Free all. */
-int tti_wishes_settings(const tti_wishes *wishes, const tti_abilities *now,
-                        const tti_sheets *sheets, time_t at, tti_job_settings *settings);
-/* "22:30" here, as "20:30" in Greenwich, for the next time that it is so late. 0 if it is no
- * time. result can be NULL. */
-int tti_time_to_utc(const char *text, time_t now, char result[8]);
+/* 0, or an error. Its texts belong to the wishes and to the abilities. Free all. A time to print
+ * at is the next one after "pressed". If it is over now, the job does not wait any more. */
+int tti_wishes_settings(const tti_wishes *wishes, const tti_abilities *now, time_t pressed,
+                        time_t at, tti_job_settings *settings);
+/* "22:30" here, as "20:30" in Greenwich, for the next time that it is so late. Returns that
+ * time, or 0 if the text is none. result can be NULL: then it returns only 1 or 0. */
+time_t tti_time_to_utc(const char *text, time_t now, char result[8]);
 
 /* "3 pages on 2 sheets of A4, both sides, now." */
 void tti_wishes_say(const tti_wishes *wishes, const tti_abilities *now, const tti_sheets *sheets,

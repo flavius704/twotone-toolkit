@@ -16,6 +16,10 @@ typedef struct {
     int left, right, above, below; /* where nothing can be printed */
 } tti_paper;
 
+/* So much is always left between them: a millimetre. No label is smaller. */
+enum { TTI_ROOM_LEAST = 1000 };
+int tti_paper_has_room(const tti_paper *paper);
+
 typedef struct {
     char *value, *label;
 } tti_offer;

@@ -145,17 +145,37 @@ int tti_is_offered(const tti_abilities *now, const char *key, const char *value)
     return option != NULL && is_offered(now, option, value, strlen(value));
 }
 
+/* A book is turned over at an edge beside the text, a calendar at the one above it. Which of
+ * them is the long one depends on how the side stands. */
+static const char *sides_of(const tti_wishes *wishes, const tti_abilities *now, int turn)
+{
+    tti_paper paper = tti_wishes_paper(wishes, now);
+    tti_sheets sheets = {.a_side = wishes->a_side, .is_landscape = wishes->is_landscape,
+                         .paper_width = paper.width, .paper_height = paper.height};
+    int width, height;
+
+    if (turn == TTI_TURN_NONE)
+        return "one-sided";
+    tti_sheets_side_size(&sheets, &width, &height);
+    return (turn == TTI_TURN_BOOK) == (height >= width) ? "two-sided-long-edge"
+                                                        : "two-sided-short-edge";
+}
+
+int tti_wishes_can_turn(const tti_wishes *wishes, const tti_abilities *now, int turn)
+{
+    return tti_is_offered(now, "sides", sides_of(wishes, now, turn));
+}
+
 int tti_wishes_turn(const tti_wishes *wishes, const tti_abilities *now)
 {
     const tti_option *option = tti_option_of(now, "sides");
+    const char *usual = option == NULL ? "" : option->usual;
+    int turn = wishes->turn != TTI_TURN_USUAL                 ? wishes->turn
+               : strcmp(usual, "two-sided-long-edge") == 0    ? TTI_TURN_BOOK
+               : strcmp(usual, "two-sided-short-edge") == 0   ? TTI_TURN_CALENDAR
+                                                              : TTI_TURN_NONE;
 
-    if (option == NULL)
-        return TTI_TURN_NONE;
-    if (wishes->turn != TTI_TURN_USUAL)
-        return wishes->turn;
-    return strcmp(option->usual, "two-sided-long-edge") == 0    ? TTI_TURN_BOOK
-           : strcmp(option->usual, "two-sided-short-edge") == 0 ? TTI_TURN_CALENDAR
-                                                                : TTI_TURN_NONE;
+    return tti_wishes_can_turn(wishes, now, turn) ? turn : TTI_TURN_NONE;
 }
 
 int tti_wishes_time_is_wrong(const tti_wishes *wishes, const tti_abilities *now)
@@ -208,9 +228,11 @@ void tti_wishes_fit(tti_wishes *wishes, const tti_abilities *now)
 {
     int least[2], most[2];
 
-    for (int i = wishes->count - 1; i >= 0; i--)
+    for (int i = wishes->count - 1; now != NULL && i >= 0; i--)
         if (!is_possible(now, &wishes->others[i]))
             remove_wish(wishes, i);
+    if (now != NULL && tti_wishes_turn(wishes, now) != wishes->turn)
+        wishes->turn = TTI_TURN_USUAL;
     if (!tti_own_paper(now, least, most) || wishes->own_width < least[0] ||
         wishes->own_width > most[0] || wishes->own_height < least[1] ||
         wishes->own_height > most[1])
@@ -309,7 +331,7 @@ static tti_paper own_paper(const tti_wishes *wishes, const tti_abilities *now)
         paper.above = larger(paper.above, now->papers[i].above);
         paper.below = larger(paper.below, now->papers[i].below);
     }
-    if (paper.left + paper.right >= paper.width || paper.above + paper.below >= paper.height)
+    if (!tti_paper_has_room(&paper))
         paper.left = paper.right = paper.above = paper.below = 0;
     return paper;
 }
@@ -429,9 +451,32 @@ static int read_digits(const char **text, int most)
     return count == 0 || count > 2 || value > most ? -1 : value;
 }
 
-int tti_time_to_utc(const char *text, time_t now, char result[8])
+/* The next time that it is so late, or -1. */
+static time_t next_time(int hours, int minutes, time_t now)
 {
-    struct tm here, there;
+    struct tm here;
+    time_t then;
+
+    if (localtime_r(&now, &here) == NULL)
+        return -1;
+    here.tm_hour = hours;
+    here.tm_min = minutes;
+    here.tm_sec = 0;
+    here.tm_isdst = -1; /* it can be summer time tomorrow, and not today */
+    then = mktime(&here);
+    if (then != (time_t)-1 && then <= now) {
+        here.tm_mday++; /* a day has not always 24 hours */
+        here.tm_hour = hours;
+        here.tm_min = minutes;
+        here.tm_isdst = -1;
+        then = mktime(&here);
+    }
+    return then;
+}
+
+time_t tti_time_to_utc(const char *text, time_t now, char result[8])
+{
+    struct tm there;
     int hours, minutes;
     time_t then;
 
@@ -445,37 +490,11 @@ int tti_time_to_utc(const char *text, time_t now, char result[8])
         return 0;
     if (result == NULL)
         return 1;
-    if (localtime_r(&now, &here) == NULL)
-        return 0;
-    here.tm_hour = hours;
-    here.tm_min = minutes;
-    here.tm_sec = 0;
-    here.tm_isdst = -1; /* it can be summer time tomorrow, and not today */
-    then = mktime(&here);
-    if (then != (time_t)-1 && then <= now) {
-        here.tm_mday++; /* a day has not always 24 hours */
-        here.tm_hour = hours;
-        here.tm_min = minutes;
-        here.tm_isdst = -1;
-        then = mktime(&here);
-    }
+    then = next_time(hours, minutes, now);
     if (then == (time_t)-1 || gmtime_r(&then, &there) == NULL)
         return 0;
     snprintf(result, 8, "%02d:%02d", there.tm_hour % 24, there.tm_min % 60);
-    return 1;
-}
-
-/* A book is turned over at an edge beside the text, a calendar at the one above it. Which of
- * them is the long one depends on how the side stands. */
-static const char *sides_of(int turn, const tti_sheets *sheets)
-{
-    int width, height;
-
-    if (turn == TTI_TURN_NONE)
-        return "one-sided";
-    tti_sheets_side_size(sheets, &width, &height);
-    return (turn == TTI_TURN_BOOK) == (height >= width) ? "two-sided-long-edge"
-                                                        : "two-sided-short-edge";
+    return then;
 }
 
 /* As CUPS wants the name of a paper that has none, in hundredths of a millimetre. */
@@ -494,8 +513,18 @@ static void add_setting(tti_job_settings *settings, const char *key, const char 
         settings->all[settings->count++] = (tti_setting){key, value};
 }
 
-int tti_wishes_settings(const tti_wishes *wishes, const tti_abilities *now,
-                        const tti_sheets *sheets, time_t at, tti_job_settings *settings)
+/* CUPS takes a time that is over for the one of tomorrow. So if making the pages has taken until
+ * then, or almost, the job must not wait. */
+static const char *time_for_cups(const char *until, time_t pressed, time_t at, char utc[8])
+{
+    enum { ALMOST = 5 }; /* seconds: handing it over takes a moment, too */
+    time_t then = tti_time_to_utc(until, pressed, utc);
+
+    return then == 0 ? until : then <= at + ALMOST ? "no-hold" : utc;
+}
+
+int tti_wishes_settings(const tti_wishes *wishes, const tti_abilities *now, time_t pressed,
+                        time_t at, tti_job_settings *settings)
 {
     enum { OF_OUR_OWN = 2 };
 
@@ -511,16 +540,16 @@ int tti_wishes_settings(const tti_wishes *wishes, const tti_abilities *now,
         add_setting(settings, "media", tti_wishes_paper(wishes, now).name);
     }
     if (tti_option_of(now, "sides") != NULL)
-        add_setting(settings, "sides", sides_of(tti_wishes_turn(wishes, now), sheets));
+        add_setting(settings, "sides", sides_of(wishes, now, tti_wishes_turn(wishes, now)));
     for (int i = 0; i < wishes->count; i++) {
         const tti_wish *wish = &wishes->others[i];
         const char *value = wish->value;
         if (strcmp(wish->key, "media") == 0 || strcmp(wish->key, "sides") == 0)
             continue;
-        if (strcmp(wish->key, "job-hold-until") == 0 &&
-            tti_time_to_utc(value, at, settings->until))
-            value = settings->until;
-        add_setting(settings, wish->key, value);
+        if (strcmp(wish->key, "job-hold-until") == 0)
+            value = time_for_cups(value, pressed, at, settings->until);
+        /* Also if it is empty: an account that is as usual was taken away then. */
+        settings->all[settings->count++] = (tti_setting){wish->key, value};
     }
     return 0;
 }

@@ -28,6 +28,11 @@ static const tti_abilities printer = {
     .state = 3, .takes_jobs = 1, .papers = papers, .paper_count = 2, .usual_paper = -1,
     .own_least = {50000, 50000}, .own_most = {216000, 1000000},
     .options = options, .option_count = 6, .offers = offers, .offer_count = 11};
+/* It says that it prints on one side only, or that it can turn the paper over at one edge. */
+static tti_option one_edge = {.key = "sides", .label = "Sides", .usual = "one-sided", .count = 1};
+static const tti_abilities simple = {.takes_jobs = 1, .papers = papers, .paper_count = 1,
+                                     .options = &one_edge, .option_count = 1,
+                                     .offers = offers, .offer_count = 11};
 static const tti_abilities poor = {.takes_jobs = 1, .papers = papers, .paper_count = 1};
 
 static tti_wishes wishes;
@@ -49,24 +54,29 @@ static int says(const char *text, const char *wanted)
     return strcmp(text, wanted) == 0;
 }
 
-/* What CUPS would get, or "". */
-static const char *sent(const tti_abilities *now, const char *key)
+/* What CUPS would get, or "nothing". */
+static const char *sent_at(const tti_abilities *now, const char *key, time_t pressed, time_t at)
 {
     static char value[100];
     char words[100];
     tti_sheets sheets;
     tti_job_settings settings;
 
-    *value = '\0';
+    strcpy(value, "nothing");
     CHECK(tti_wishes_sheets(&wishes, now, 3, 0, &sheets, words, sizeof words));
-    CHECK(tti_wishes_settings(&wishes, now, &sheets, 0, &settings) == 0);
+    CHECK(tti_wishes_settings(&wishes, now, pressed, at, &settings) == 0);
     for (int i = 0; i < settings.count; i++)
         if (strcmp(settings.all[i].key, key) == 0) {
-            CHECK(*value == '\0'); /* once */
+            CHECK(strcmp(value, "nothing") == 0); /* once */
             snprintf(value, sizeof value, "%s", settings.all[i].value);
         }
     free(settings.all);
     return value;
+}
+
+static const char *sent(const tti_abilities *now, const char *key)
+{
+    return sent_at(now, key, 0, 0);
 }
 
 static void start(void)
@@ -158,6 +168,13 @@ static void check_fit(void)
         tti_wishes_fit(&wishes, &printer);
         CHECK(tti_wish_of(&wishes, good[i][0]) != NULL);
     }
+    /* For a file, only the size of the paper counts. */
+    wishes.own_width = wishes.own_height = 100000;
+    tti_wishes_fit(&wishes, NULL);
+    CHECK(wishes.own_width == 100000 && wishes.count == 1);
+    wishes.own_width = 10000;
+    tti_wishes_fit(&wishes, NULL);
+    CHECK(wishes.own_width == 0 && wishes.count == 1);
     start();
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
         CHECK(tti_wish_set(&wishes, bad[i][0], bad[i][1]) == 0);
@@ -199,10 +216,17 @@ static void check_papers(void)
     CHECK(paper.left == 4000 && paper.above == 5000 && paper.below == 6000);
     tti_paper_say(&paper, text, sizeof text);
     CHECK(says(text, "your own size, 100.5 x 60 mm"));
+    /* The user empties the account that is usual there: that is not the same as saying nothing. */
+    start();
+    options[5].usual = "mine";
+    CHECK(says(sent(&printer, "job-account-id"), "nothing"));
+    CHECK(tti_wish_choose(&wishes, &printer, "job-account-id", "") == 0);
+    CHECK(says(sent(&printer, "job-account-id"), ""));
+    options[5].usual = "";
     /* A printer that knows no paper at all is no reason to stop. */
     start();
     CHECK(says(tti_wishes_paper(&wishes, &(tti_abilities){.usual_paper = -1}).label, "A4"));
-    CHECK(says(sent(&(tti_abilities){.usual_paper = -1}, "media"), ""));
+    CHECK(says(sent(&(tti_abilities){.usual_paper = -1}, "media"), "nothing"));
     CHECK(tti_wishes_sheets(&wishes, &printer, 3, 0, &sheets, text, sizeof text));
     CHECK(sheets.margins[TTI_EDGE_LEFT] == 20000 && sheets.margins[TTI_EDGE_RIGHT] == 10000);
     CHECK(sheets.needs[TTI_EDGE_BELOW] == 6000 && sheets.paper_height == 297000);
@@ -234,6 +258,33 @@ static void check_country(void)
     unsetenv("LC_MEASUREMENT");
 }
 
+/* A printer that cannot do it is not asked for it, and nothing else is promised. */
+static void check_one_side(void)
+{
+    start();
+    wishes.turn = TTI_TURN_BOOK;
+    CHECK(says(sent(&simple, "sides"), "one-sided"));
+    CHECK(says(line(&simple, 3, 0), "3 pages on 3 sheets of A5, now."));
+    CHECK(!tti_wishes_can_turn(&wishes, &simple, TTI_TURN_BOOK) &&
+          !tti_wishes_can_turn(&wishes, &simple, TTI_TURN_CALENDAR));
+    tti_wishes_fit(&wishes, &printer);
+    CHECK(wishes.turn == TTI_TURN_BOOK);
+    tti_wishes_fit(&wishes, NULL);
+    CHECK(wishes.turn == TTI_TURN_BOOK);
+    tti_wishes_fit(&wishes, &simple);
+    CHECK(wishes.turn == TTI_TURN_USUAL);
+
+    one_edge.count = 2; /* the long one */
+    CHECK(tti_wishes_can_turn(&wishes, &simple, TTI_TURN_BOOK) &&
+          !tti_wishes_can_turn(&wishes, &simple, TTI_TURN_CALENDAR));
+    wishes.turn = TTI_TURN_BOOK;
+    wishes.is_landscape = 1;
+    CHECK(says(sent(&simple, "sides"), "one-sided"));
+    wishes.is_landscape = 0;
+    CHECK(says(sent(&simple, "sides"), "two-sided-long-edge"));
+    one_edge.count = 1;
+}
+
 /* Which edge a sheet is turned at. */
 static void check_sides(void)
 {
@@ -260,7 +311,7 @@ static void check_sides(void)
                           .own_height = 100000};
     CHECK(says(sent(&printer, "sides"), "two-sided-short-edge"));
     wishes.own_width = 0;
-    CHECK(says(sent(&poor, "sides"), ""));
+    CHECK(says(sent(&poor, "sides"), "nothing"));
 }
 
 static const char *utc(const char *text, time_t now)
@@ -290,11 +341,24 @@ static void check_times(void)
     CHECK(tti_wish_set(&wishes, "job-hold-until", "2:00") == 0);
     CHECK(says(sent(&printer, "job-hold-until"), "00:00"));
     CHECK(says(line(&printer, 1, 0), "1 page on 1 sheet of A4, at 2:00."));
+
+    /* It is pressed ten seconds before that time, and the pages take a while. */
+    CHECK(tti_wish_set(&wishes, "job-hold-until", "13:00") == 0);
+    CHECK(says(sent_at(&printer, "job-hold-until", NOON - 10, NOON - 10), "11:00"));
+    CHECK(says(sent_at(&printer, "job-hold-until", NOON - 10, NOON - 6), "11:00"));
+    CHECK(says(sent_at(&printer, "job-hold-until", NOON - 10, NOON - 5), "no-hold"));
+    CHECK(says(sent_at(&printer, "job-hold-until", NOON - 10, NOON + 3600), "no-hold"));
+    CHECK(says(sent_at(&printer, "job-hold-until", NOON, NOON + 3600), "11:00")); /* tomorrow */
+    CHECK(tti_wish_set(&wishes, "job-hold-until", "weekend") == 0);
+    CHECK(says(sent_at(&printer, "job-hold-until", NOON, NOON + 3600), "weekend"));
     unsetenv("TZ");
 }
 
 static void check_line(void)
 {
+    tti_sheets sheets;
+    char words[100];
+
     start();
     CHECK(says(line(&printer, 3, 0), "3 pages on 3 sheets of A4, now."));
     wishes.turn = TTI_TURN_BOOK;
@@ -302,6 +366,11 @@ static void check_line(void)
     CHECK(says(line(&printer, TTI_PRINT_NOT_KNOWN, 0),
                "On A4, both sides, now. How many pages it will be is not known yet."));
     CHECK(says(line(NULL, 3, 0), "3 pages of A4."));
+    wishes.is_reversed = 1; /* nobody knows which one is the last */
+    CHECK(tti_wishes_sheets(&wishes, NULL, TTI_PRINT_NOT_KNOWN, 0, &sheets, words, sizeof words));
+    CHECK(!sheets.is_reversed);
+    CHECK(tti_wishes_sheets(&wishes, NULL, 3, 0, &sheets, words, sizeof words));
+    CHECK(sheets.is_reversed);
     wishes.a_side = 4;
     CHECK(says(line(NULL, 5, 0), "5 pages on 2 sides of A4."));
     wishes.a_side = 1;
@@ -339,6 +408,7 @@ int main(void)
     unsetenv("LC_PAPER");
     unsetenv("LC_MEASUREMENT");
     check_country();
+    check_one_side();
     check_sides();
     check_times();
     check_line();

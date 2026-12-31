@@ -1525,6 +1525,39 @@ static void check_quick_press(void)
     settle();
 }
 
+/* A printer that never says whether the settings go together: the window says what it waits for.
+ * It prints on one side only, and does not offer more. */
+static void check_slow_printer(void)
+{
+    int job;
+
+    setenv("BAD_HELPER", "slow", 1);
+    job = start_with_printer("notes.txt");
+    CHECK(is_line(job, "2 pages on 2 sheets of A4, now."));
+    CHECK(state(beside(job, "Both sides", TTI_OPTIONS)) & TTI_DISABLED);
+    press(button(job, SAVE));
+    CHECK(is_line(job, "Asking the printer...") && count_of(TT_EVENT_PAGE, 300) == 0);
+    use(job, GENERAL, beside(job, "Pages", TTI_FIELD), "1");
+    CHECK(is_line(job, "1 page on 1 sheet of A4, now."));
+    CHECK(tt_close(job) == 0);
+    settle();
+}
+
+/* A paper of a millimetre, on its head: nothing is drawn beside it. */
+static void check_tiny_paper(void)
+{
+    int job;
+
+    setenv("BAD_HELPER", "label", 1);
+    job = start_with_printer("notes.txt");
+    CHECK(is_line(job, "2 pages on 2 sheets of Dot, now."));
+    use(job, PAPER, check_box(job, "Upside down"), " ");
+    use(job, LAYOUT, beside(job, "Pages a sheet", TTI_OPTIONS), "> ");
+    CHECK(is_line(job, "2 pages on 1 sheet of Dot, now."));
+    CHECK(tt_close(job) == 0);
+    settle();
+}
+
 /* A box on a tab, switched after "Print" or "Save..." was pressed: too late, and it does not claim
  * otherwise. */
 static void check_late_box(int is_file)
@@ -1726,6 +1759,8 @@ static void check_printers(const char *helper)
     check_small_screen();
     check_what_is_wrong();
     check_quick_press();
+    check_slow_printer();
+    check_tiny_paper();
     check_late_box(1);
     check_late_box(0);
     check_wide_file();

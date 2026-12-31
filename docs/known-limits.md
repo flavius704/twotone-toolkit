@@ -78,6 +78,11 @@ These are not our faults, but a program that uses TT/AT can meet them.
   `PageSize-default=Letter` or `Duplex-default=None`, wins against what the user chooses in the
   print window. The usual `lpadmin -p NAME -o PageSize=A4` and everything that `lpoptions` has set
   for a user do no harm.
+- **Printing: "At 22:30" on the day when summer time ends.** CUPS knows only times of day, so it
+  takes the next 22:30 after now. If that is more than 24 hours away, which is possible only on this
+  one day, it prints a day too early.
+- **Printing: a few options of a printer are not in its table:** those that want a text, and
+  numbers with 1000 values or more. They stay as the printer has them.
 - **X: an input method that hangs, or ends in the middle of a question.** Xlib waits for its
   answer without a limit, and the program with it, like every program that uses Xlib for
   this. If the X server is lost meanwhile, the wait ends.

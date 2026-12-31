@@ -146,7 +146,10 @@ static void show_general(const tti_print_tabs *tabs, const tti_print_facts *fact
 
     tt_set_entry_enabled(tabs->what, TTI_WHAT_CURRENT, facts->current > 0);
     tt_set_entry_enabled(tabs->what, TTI_WHAT_SELECTION, facts->has_selection);
-    tt_set_value(tabs->what, wishes->what);
+    /* If there is no current page any more, all of them are printed. */
+    tt_set_value(tabs->what, wishes->what == TTI_WHAT_CURRENT && facts->current <= 0
+                                 ? TTI_WHAT_ALL
+                                 : wishes->what);
     tti_print_show_field(tabs->these, wishes->these);
     tt_set_valid(tabs->these, !facts->are_pages_wrong);
     tt_set_value(tabs->which, wishes->which);
@@ -428,7 +431,12 @@ static void show_layout(const tti_print_tabs *tabs, const tti_print_facts *facts
 {
     const tti_wishes *wishes = facts->wishes;
 
-    tt_set_enabled(tabs->turn, tti_option_of(facts->now, "sides") != NULL);
+    int can_be_book = tti_wishes_can_turn(wishes, facts->now, TTI_TURN_BOOK);
+    int can_be_calendar = tti_wishes_can_turn(wishes, facts->now, TTI_TURN_CALENDAR);
+
+    tt_set_enabled(tabs->turn, can_be_book || can_be_calendar);
+    tt_set_entry_enabled(tabs->turn, TTI_TURN_BOOK - TTI_TURN_NONE, can_be_book);
+    tt_set_entry_enabled(tabs->turn, TTI_TURN_CALENDAR - TTI_TURN_NONE, can_be_calendar);
     tt_set_value(tabs->turn, tti_wishes_turn(wishes, facts->now) - TTI_TURN_NONE);
     for (int i = 0; i < A_SIDE_VALUES; i++)
         if (a_side_values[i] == wishes->a_side)

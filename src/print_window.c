@@ -12,6 +12,7 @@
 #include <time.h>
 
 static const char LOOKING[] = "Looking for printers...";
+static const char ASKING[] = "Asking the printer...";
 static const char SAVE_AS[] = "Save as PDF file...";
 
 struct tti_print_window {
@@ -25,6 +26,7 @@ struct tti_print_window {
     int has_selection; /* the program can print only that */
     int is_ready;      /* it can begin at once */
     int is_waited_for; /* "Print" was pressed, and it begins as soon as it is ready */
+    time_t pressed;    /* when that was: "at 22:30" means the next one after it */
     int was_ready;     /* it could begin, at least once */
     int is_busy;       /* the pages are being made */
     int is_handed;     /* the printer has them */
@@ -119,6 +121,8 @@ static void add_reasons(char *text, size_t size, const char *reasons)
     tti_text_repair(text); /* it can be cut off in the middle of a letter */
 }
 
+enum { ENDING = 60 }; /* bytes for the last sentence, however long the names before it are */
+
 static void describe_printer(const tti_abilities *now, char *text, size_t size)
 {
     size_t length;
@@ -127,7 +131,7 @@ static void describe_printer(const tti_abilities *now, char *text, size_t size)
                                : now->state == 4 ? "Printing"
                                : now->state == 5 ? "Stopped"
                                                  : "State not known");
-    add_reasons(text, size, now->reasons);
+    add_reasons(text, size - ENDING, now->reasons);
     length = strlen(text);
     if (!now->takes_jobs)
         snprintf(text + length, size - length, ". It takes no jobs now.");
@@ -151,7 +155,7 @@ static void show_state(tti_print_window *window)
     else
         snprintf(text, sizeof text, "%s",
                  window->is_answered ? tti_printers_words(window->printers)
-                                     : "Asking the printer...");
+                                     : ASKING);
     tt_set_text(window->state, text);
 }
 
@@ -165,7 +169,7 @@ static void say_conflicts(const tti_print_window *window, char *text, size_t siz
     for (int i = 0; i < count; i++) {
         const tti_option *option = tti_option_of(abilities_of(window), keys[i]);
         size_t length = strlen(text);
-        snprintf(text + length, size - length, "%s%s",
+        snprintf(text + length, size - ENDING - length, "%s%s",
                  i == 0           ? ""
                  : i == count - 1 ? " and "
                                   : ", ",
@@ -214,7 +218,9 @@ static void show_line(tti_print_window *window)
 
     is_possible = is_possible && (window->is_file || (window->is_known &&
                                                       abilities_of(window)->takes_jobs));
-    tt_set_text(window->line, text);
+    tt_set_text(window->line, is_possible && window->is_checking && window->is_waited_for
+                                  ? ASKING
+                                  : text);
     tt_set_text(window->go, window->is_file ? "Save..." : "Print");
     window->is_ready = is_possible && !window->is_checking;
     if (!is_possible && window->count != TTI_PRINT_NOT_SAID)
@@ -265,7 +271,7 @@ static void check_settings(tti_print_window *window)
     char *text;
 
     if (now == NULL || window->is_checking || tti_wishes_time_is_wrong(&window->wishes, now) ||
-        tti_wishes_settings(&window->wishes, now, &window->sheets, time(NULL), &settings) != 0)
+        tti_wishes_settings(&window->wishes, now, time(NULL), time(NULL), &settings) != 0)
         return;
     text = write_settings(&settings);
     if (text != NULL && (window->checked == NULL || strcmp(text, window->checked) != 0)) {
@@ -395,6 +401,7 @@ static void choose_file(tti_print_window *window)
     tti_printers_forget(window->printers);
     forget_chosen(window);
     window->is_file = 1;
+    tti_wishes_fit(&window->wishes, NULL);
     show_abilities(window);
 }
 
@@ -520,6 +527,8 @@ int tti_print_window_event(tti_print_window *window, const tt_event *event, int 
         /* It was possible, a moment ago. If the user has changed a number just before, the
          * printer is looking at it now, or the program is counting. */
         window->is_waited_for = window->is_file || window->is_known;
+        window->pressed = time(NULL);
+        show_line(window);
         return TTI_PRINT_NOTHING;
     }
     if (event->type == TT_EVENT_CHANGE)
@@ -548,7 +557,7 @@ int tti_print_window_hand_over(tti_print_window *window)
 {
     const char *name = window->wishes.name;
     tti_job_settings settings;
-    int error = tti_wishes_settings(&window->wishes, abilities_of(window), &window->sheets,
+    int error = tti_wishes_settings(&window->wishes, abilities_of(window), window->pressed,
                                     time(NULL), &settings);
 
     if (error == 0)

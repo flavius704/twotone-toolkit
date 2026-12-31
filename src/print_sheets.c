@@ -1,5 +1,6 @@
 #include "print_sheets.h"
 #include "item.h"
+#include "printers.h"
 
 #include <limits.h>
 #include <stdint.h>
@@ -265,8 +266,8 @@ static place inside(const tti_sheets *sheets, int with_margins)
                                tti_sheets_margin_most(sheets, i));
     }
     return (place){edges[TTI_EDGE_LEFT], edges[TTI_EDGE_ABOVE],
-                   larger(1000, width - edges[TTI_EDGE_LEFT] - edges[TTI_EDGE_RIGHT]),
-                   larger(1000, height - edges[TTI_EDGE_ABOVE] - edges[TTI_EDGE_BELOW])};
+                   larger(TTI_ROOM_LEAST, width - edges[TTI_EDGE_LEFT] - edges[TTI_EDGE_RIGHT]),
+                   larger(TTI_ROOM_LEAST, height - edges[TTI_EDGE_ABOVE] - edges[TTI_EDGE_BELOW])};
 }
 
 /* A page has the room that it would have alone, however many share a side: so a text has the
