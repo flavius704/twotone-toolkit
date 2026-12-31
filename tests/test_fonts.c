@@ -316,8 +316,12 @@ static void check_choosing(void)
     CHECK(value(list(question, 2)) == -1);
     if (bold[0] != '\0') {
         write_into(question, STYLE, "nothing");
-        CHECK(strcmp(chosen(question, 1), strrchr(same_width, ':') + 1) == 0);
+        CHECK(value(list(question, 1)) == -1);
         CHECK(!is_enabled(part(question, TTI_BUTTON, CONFIRM)));
+        write_into(question, STYLE, ""); /* back to the one before */
+        CHECK(strcmp(chosen(question, 1), strrchr(same_width, ':') + 1) == 0);
+        CHECK(is_enabled(part(question, TTI_BUTTON, CONFIRM)));
+        write_into(question, STYLE, "nothing");
         write_into(question, STYLE, "bold");
         CHECK(is_enabled(part(question, TTI_BUTTON, CONFIRM)));
         CHECK(strcmp(chosen(question, 1), strrchr(bold, ':') + 1) == 0);
@@ -386,6 +390,18 @@ static void check_forgotten(void)
     CHECK(font->outlines != NULL && font->height == 24);
     CHECK(tt_close(second) == 0 && tt_set_font(button, "", 16) == 0);
     CHECK(font->outlines == NULL);
+}
+
+/* The built-in letters are bold on buttons, and only there. */
+static void check_boldness(void)
+{
+    int second = tt_window("Label", 2);
+    int label = tt_label(second, "Letters");
+
+    CHECK(tt_set_font(label, "", 16) == 0 && tt_set_font(button, "", 16) == 0);
+    CHECK(tti_items[tti_item_find(label)].font == &tti_font_normal);
+    CHECK(tti_items[tti_item_find(button)].font == &tti_font_bold);
+    CHECK(tt_close(second) == 0);
 }
 
 /* The built-in font has only two sizes. */
@@ -529,7 +545,8 @@ static void open_window(void)
     settle();
 }
 
-/* Fonts that a system can have, but that nobody has here: fontconfig says what we want of copies. */
+/* Fonts that a system can have, but that nobody has here. They are copies of others, and
+ * fontconfig says of them what we want. */
 static const struct {
     const char *family, *style;
     int spacing, slant, width, weight, version;
@@ -548,6 +565,8 @@ static const struct {
     {"Twin", "Regular", 100, 0, 100, 80, 1, 0},
     {"Twin", "Regular", 0, 0, 100, 80, 2, 2}, /* the newer one */
     {"Twice", "Regular", 90, 0, 100, 80, 1, 0}, /* some letters twice as wide */
+    {"Vardas", "Regular", 100, 0, 100, 80, 1, 0}, /* and an English name, see below */
+    {"Foreign", "Regular", 100, 0, 100, 80, 1, 0}, /* no plain letters */
     {"Bad", "Reg:ular", 100, 0, 100, 80, 1, 0},
     {"Bad&#9;tab", "Regular", 100, 0, 100, 80, 1, 0},
 };
@@ -577,7 +596,13 @@ static void write_strange(void)
                 "<edit name=\"fontversion\"><int>%d</int></edit></match>\n",
                 place, i, strange[i].family, strange[i].style, strange[i].spacing,
                 strange[i].slant, strange[i].width, strange[i].weight, strange[i].version);
-    fprintf(file, "</fontconfig>\n");
+    fprintf(file, "<match target=\"scan\"><test name=\"family\"><string>Vardas</string></test>"
+                  "<edit name=\"family\" mode=\"append\"><string>Name</string></edit>"
+                  "<edit name=\"familylang\"><string>lt</string></edit>"
+                  "<edit name=\"familylang\" mode=\"append\"><string>en</string></edit></match>\n"
+                  "<match target=\"scan\"><test name=\"family\"><string>Foreign</string></test>"
+                  "<edit name=\"charset\"><charset><int>0x105</int></charset></edit></match>\n"
+                  "</fontconfig>\n");
     CHECK(fclose(file) == 0);
 }
 
@@ -608,7 +633,7 @@ static void check_wishes(void)
     char name[1000] = "?";
     int question = ask("exact:Mix:Bold Italic", 20, 0);
 
-    CHECK(shows(list(question, 0), "Terminus (built in)|Mix|Plain|Twice|Twin|"));
+    CHECK(shows(list(question, 0), "Terminus (built in)|Mix|Name|Plain|Twice|Twin|"));
     CHECK(shows(list(question, 1), "Regular|Semibold|Bold|Italic|Bold Italic|"));
     /* The letters of "built in" are found, too: there the size is 16, and the style Normal. */
     write_into(question, SEARCH, "i");
@@ -650,7 +675,7 @@ static void check_styles(void)
     CHECK(strcmp(chosen(question, 1), "Bold") == 0);
     /* Now only those of the same width: Bold is none of them. */
     click(part(question, TTI_CHECK, 0));
-    CHECK(shows(list(question, 0), "Terminus (built in)|Mix|Plain|Twice|"));
+    CHECK(shows(list(question, 0), "Terminus (built in)|Mix|Name|Plain|Twice|"));
     write_into(question, SEARCH, "twice");
     write_into(question, SEARCH, "mix");
     CHECK(shows(list(question, 1), "Regular|Semibold|Italic|Bold Italic|"));
@@ -822,6 +847,7 @@ int main(void)
     check_choosing();
     check_exact();
     check_forgotten();
+    check_boldness();
     check_built_in();
     check_beginning();
     check_search();

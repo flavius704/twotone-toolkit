@@ -311,7 +311,7 @@ int tt_set_optional(int item, int optional);
 - `tt_span()` lets an item cover several cells.
 - `tt_set_size()` gives a least size to lists, tables, logs, text areas, scrolled areas and
   pictures, with their frame. A scrolled area takes about 140 by itself, if there is more in it, and
-  can also be told to take less. For a window it is the size that it opens with, but it never opens
+  can also be told to take less, down to about half of that. For a window it is the size that it opens with, but it never opens
   smaller than what is in it needs. Later the user, or the desktop, can make it smaller than that.
   Then something is cut off, or lies over something else.
 - `tt_set_optional()`: this item goes away while the window is too narrow for all.

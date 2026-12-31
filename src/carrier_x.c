@@ -1442,6 +1442,8 @@ static void handle(XEvent *event)
         focus_is_new = event->xfocus.mode == NotifyNormal ||
                        event->xfocus.mode == NotifyWhileGrabbed;
     /* Also for a window that is closed by now. */
+    if (event->type == FocusOut)
+        focus_is_given = 0;
     if (event->type == KeyPress || event->type == KeyRelease)
         is_repeat = !note_key(&event->xkey);
     if (is_repeat && is_followed_by_repeat(&event->xkey))
@@ -1519,7 +1521,6 @@ static void handle(XEvent *event)
         tti_window_focused(window);
         break;
     case FocusOut:
-        focus_is_given = 0;
         tti_keyboard_left(window);
         close_menus(event->xfocus.mode);
         break;

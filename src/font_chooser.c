@@ -521,7 +521,7 @@ static void style_typed(tti_font_chooser *chooser)
     int is_first = 0;
 
     tt_text(chooser->style, part, sizeof part);
-    for (int row = 0; row < tt_count(chooser->styles) && !is_first; row++) {
+    for (int row = 0; part[0] != '\0' && row < tt_count(chooser->styles) && !is_first; row++) {
         tt_cell(chooser->styles, row, 0, style, sizeof style);
         is_first = has_start(style, part);
         if (is_first || (found < 0 && has_part(style, part)))
@@ -529,11 +529,14 @@ static void style_typed(tti_font_chooser *chooser)
     }
     chooser->is_style_wrong = found < 0 && part[0] != '\0';
     tt_set_valid(chooser->style, !chooser->is_style_wrong);
-    if (found > 0) {
-        chooser->is_style_typed = 1;
+    chooser->is_style_typed = 1;
+    if (found > 0)
         choose_style(chooser, found - 1);
-        chooser->is_style_typed = 0;
-    }
+    else
+        fill_styles(chooser);
+    chooser->is_style_typed = 0;
+    if (chooser->is_style_wrong)
+        tt_set_value(chooser->styles, -1); /* then a click on any of them chooses it */
     show_sample(chooser);
 }
 
