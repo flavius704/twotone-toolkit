@@ -20,7 +20,7 @@ class Clock:
     def __init__(self):
         self.last = time.monotonic()
         self.seconds = 0.0
-        self.waited = {}
+        self.known = {}  # process: see waited()
         self.servers = []
         self.looked = 0.0
 
@@ -32,20 +32,36 @@ class Clock:
             self.servers = subprocess.run(["pgrep", "-P", server], capture_output=True,
                                           text=True).stdout.split() + \
                 [server, os.environ.get("TEST_MANAGER", "")]
-        return ["self", *self.servers, *(str(process.pid) for process in started)]
+        return ["self", *filter(None, self.servers),
+                *(str(process.pid) for process in started)]
+
+    def waited(self, process, passed):
+        """How many of the seconds that have passed this process had to wait. The system counts
+        a wait only when it is over. So a process that is ready to work, but has not worked
+        since the last time, has waited all the while."""
+        try:
+            with open(f"/proc/{process}/schedstat") as file:
+                worked, waited = (int(number) for number in file.read().split()[:2])
+            with open(f"/proc/{process}/stat", "rb") as file:
+                state = file.read().rsplit(b")", 1)[1].split()[0]
+        except (OSError, ValueError, IndexError):  # it has ended, or this system does not say
+            return 0.0
+        before = self.known.get(process)
+        if not before:
+            self.known[process] = worked, waited, 0.0
+            return 0.0
+        told = before[2]  # so much of this wait has been returned already
+        if state == b"R" and before[:2] == (worked, waited):
+            self.known[process] = worked, waited, told + passed
+            return passed
+        self.known[process] = worked, waited, 0.0
+        return max(0.0, (waited - before[1]) / 1e9 - told)
 
     def __call__(self):
-        longest = 0
-        for process in self.processes():
-            try:
-                with open(f"/proc/{process}/schedstat") as file:
-                    waited = int(file.read().split()[1])
-            except (OSError, IndexError):  # it has ended, or this system does not say
-                continue
-            longest = max(longest, waited - self.waited.get(process, waited))
-            self.waited[process] = waited
         now = time.monotonic()
-        self.seconds += max(0.0, now - self.last - longest / 1e9)
+        passed = now - self.last
+        lost = max(self.waited(process, passed) for process in self.processes())
+        self.seconds += max(0.0, passed - lost)
         self.last = now
         return self.seconds
 

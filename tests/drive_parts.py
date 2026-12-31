@@ -25,7 +25,7 @@ def changes(area, what, *actions):
     before = part(*area)
     user.do(*actions)
     wait_until(lambda: part(*area) != before, what)
-    at_rest()
+    at_rest(lambda: part(*area))
 
 
 def opens(area, what, *actions):
@@ -34,7 +34,7 @@ def opens(area, what, *actions):
     before = part(*area)
     open_menu(user, lambda: part(*area) != before,
               (left + area[0], top + area[1], area[2], area[3]), what, *actions)
-    at_rest()
+    at_rest(lambda: part(*area))
 
 
 def click(x, y):

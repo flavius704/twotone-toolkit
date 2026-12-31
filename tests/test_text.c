@@ -417,11 +417,17 @@ static void check_area(void)
     CHECK(cursor(area) == 8);
     key(window, TT_KEY_TAB, 0);
     CHECK(!has_frame(area) && has(area, "one\ntwo\nthree\nfour"));
+}
 
-    random_state = 6;
+static void press_many_keys(unsigned seed)
+{
+    int area = tt_area(window, "one\ntwo\nthree\nfour");
+
+    random_state = seed;
+    settle();
     point(TTI_PRESS, area);
     point(TTI_RELEASE, area);
-    for (int i = 0; i < 3000; i++) {
+    for (int i = 0; i < 1500; i++) {
         static const int keys[] = {'a', 'b', ' ', ' ', TT_KEY_ENTER, 0x10D, TT_KEY_BACKSPACE,
                                    TT_KEY_DELETE, TT_KEY_LEFT, TT_KEY_UP, TT_KEY_DOWN, 'v'};
         int symbol = keys[next_number() % 12];
@@ -432,6 +438,17 @@ static void check_area(void)
         key(window, symbol, symbol == 'v' ? TT_CTRL : next_number() % 9 == 0 ? TT_SHIFT : 0);
         CHECK(is_broken_right(tti_item_find(area)));
     }
+}
+
+/* Two checks, because they take long and can run side by side. */
+static void check_many_keys(void)
+{
+    press_many_keys(6);
+}
+
+static void check_more_keys(void)
+{
+    press_many_keys(7);
 }
 
 /* A key that is held. */
@@ -1024,7 +1041,8 @@ int main(int argc, char **argv)
                                            check_cursor_at_end, check_eye,
                                            check_late_answer, check_bar,
                                            check_number, check_plain_number,
-                                           check_area, check_repeats,
+                                           check_area, check_many_keys, check_more_keys,
+                                           check_repeats,
                                            check_repeats_in_menu, check_alt_and_mouse,
                                            check_own_menu, check_too_long};
 

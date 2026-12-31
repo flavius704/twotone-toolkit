@@ -16,9 +16,10 @@ STEPS = (("the start",), ("a number", "key 1", "key 2", "key period", "key 5"),
 user = User()
 
 
-def next_picture(before):
-    """Waits until the screen changes, and then until it stays the same."""
-    wait_until(lambda: Screen().pixels != before, "something to change")
+def next_picture(earlier):
+    """Waits until the screen shows none of the earlier pictures, and then until it stays the same.
+    The last one alone is not enough: between two menus there is a moment without any."""
+    wait_until(lambda: Screen().pixels not in earlier, "something to change")
     return at_rest(lambda: Screen().pixels)
 
 
@@ -32,7 +33,6 @@ def pictures(command, scale):
     main = windows()[0].title
     about = "About " + main
     found = []
-    picture = None
     for name, *lines in STEPS:
         user.do(*lines)
         # The menu goes a moment before the box comes. A picture from between them stays the same,
@@ -43,10 +43,11 @@ def pictures(command, scale):
         elif name == "the box closed":
             wait_until(lambda: len(windows()) == 1, name)
             wait_focused(main)
-        picture = next_picture(picture)
-        found.append((name, picture))
+        # Only this one may look like an earlier one, but not like the box.
+        earlier = found[-1:] if name == "the box closed" else found
+        found.append((name, next_picture([picture for _, picture in earlier])))
     resize(windows()[0], 900, 790)
-    found.append(("a larger window", next_picture(picture)))
+    found.append(("a larger window", next_picture([found[-1][1]])))
     title = windows()[0][:-1] # without its number
     user.do("key q ctrl")
     if program.end() != 0:

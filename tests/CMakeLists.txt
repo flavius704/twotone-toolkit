@@ -208,8 +208,8 @@ foreach(server ${servers})
                  test_widths test_questions test_fonts)
         server_test(${name} ${server} $<TARGET_FILE:${name}>)
     endforeach()
-    # These calculate for long: in two halves, side by side.
-    foreach(part 1 2)
+    # These calculate for long: in four parts, side by side.
+    foreach(part 1 2 3 4)
         server_test(test_text_${part} ${server} $<TARGET_FILE:test_text> ${part})
         server_test(test_area_${part} ${server} $<TARGET_FILE:test_area> ${part})
     endforeach()
