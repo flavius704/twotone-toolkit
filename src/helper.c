@@ -4,12 +4,14 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -84,13 +86,16 @@ static int hand_over(tti_helper *helper, const char *bytes, size_t length)
     return goes_on;
 }
 
+/* Our end never waits by itself, because a question must not. So this waits. */
 static ssize_t read_some(int fd, char *bytes, size_t size)
 {
+    struct pollfd end = {.fd = fd, .events = POLLIN};
     ssize_t count;
 
-    do
+    do {
+        poll(&end, 1, -1);
         count = read(fd, bytes, size);
-    while (count < 0 && errno == EINTR);
+    } while (count < 0 && (errno == EINTR || errno == EAGAIN));
     return count;
 }
 
@@ -179,6 +184,15 @@ static int give_pages(posix_spawn_file_actions_t *actions, int pdf)
                     : posix_spawn_file_actions_addopen(actions, PDF, "/dev/null", O_RDONLY, 0);
 }
 
+/* The Hurd forgets to clean up after a program that cannot be started, so we do not try it with
+ * what is certainly none. */
+static int is_program(const char *path)
+{
+    struct stat about;
+
+    return stat(path, &about) == 0 && S_ISREG(about.st_mode) && access(path, X_OK) == 0;
+}
+
 /* NULL, or why not. */
 static const char *start_program(tti_helper *helper, int its, int pdf)
 {
@@ -189,7 +203,7 @@ static const char *start_program(tti_helper *helper, int its, int pdf)
     posix_spawnattr_t attributes;
     int is_started = 0;
 
-    if (access(path, X_OK) != 0)
+    if (!is_program(path))
         return MISSING;
     if (posix_spawn_file_actions_init(&actions) != 0)
         return BROKEN;
@@ -231,7 +245,8 @@ static const char *start(tti_helper *helper, int pdf)
         pdf = fcntl(pdf, F_DUPFD_CLOEXEC, ABOVE);
     close(ends[0]);
     close(ends[1]);
-    if (helper->own >= 0 && its >= 0 && (pdf >= 0) == has_pages) {
+    if (helper->own >= 0 && its >= 0 && (pdf >= 0) == has_pages &&
+        fcntl(helper->own, F_SETFL, O_NONBLOCK) == 0) {
         make_room(helper->own);
         make_room(its);
         fault = start_program(helper, its, pdf);
@@ -289,7 +304,7 @@ int tti_helper_ask(tti_helper *helper, const char *question)
     if (tti_helper_fault(helper) != NULL)
         return TT_ERROR_SYSTEM;
     do
-        sent = send(helper->own, question, length, MSG_NOSIGNAL | MSG_DONTWAIT);
+        sent = send(helper->own, question, length, MSG_NOSIGNAL);
     while (sent < 0 && errno == EINTR);
     if (sent == (ssize_t)length)
         return 0;

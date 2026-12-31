@@ -310,8 +310,11 @@ int tti_print_window_event(tti_print_window *window, const tt_event *event, int 
     if (event->type == TT_EVENT_CLOSE ||
         (event->type == TT_EVENT_PRESS && event->item == window->cancel))
         return TTI_PRINT_CANCEL;
-    if (!is_choosing)
+    if (!is_choosing) {
+        if (event->type == TT_EVENT_CHANGE && event->item == window->printer)
+            show_list(window); /* it has moved already, but another one was chosen */
         return TTI_PRINT_NOTHING;
+    }
     if (event->type == TT_EVENT_PRESS && event->item == window->go)
         return window->is_ready ? TTI_PRINT_GO : TTI_PRINT_NOTHING; /* it was, a moment ago */
     if (event->type != TT_EVENT_CHANGE || event->item != window->printer ||

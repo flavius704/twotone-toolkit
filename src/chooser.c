@@ -745,10 +745,11 @@ static void say(tti_chooser *chooser, int means, const char *before, const char 
     char *text = visible == NULL ? NULL : joined(before, visible, after);
     const char *button = means == REPLACE_IT ? "Replace" : means == WAITING ? "Cancel" : "OK";
 
-    /* Without memory for the text there will be none for the window. */
-    if (text != NULL)
-        chooser->message = tt_ask(chooser->dialog, "Message", text, button,
-                                  means == REPLACE_IT ? "Cancel" : NULL, NULL);
+    /* Without memory for the text there will be none for the window. Then there is no message
+     * that somebody could wait for. */
+    chooser->message = text == NULL ? TT_ERROR_MEMORY
+                                    : tt_ask(chooser->dialog, "Message", text, button,
+                                             means == REPLACE_IT ? "Cancel" : NULL, NULL);
     chooser->message_means = means;
     free(text);
     free(visible);

@@ -16,7 +16,7 @@ elif [ -z "$INSIDE" ] && [ "$TEST_CUPS" != 1 ]; then
     exit 77
 fi
 unset INSIDE IDS DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
-PATH=$PATH:/usr/sbin:/usr/local/sbin
+PATH=$PATH:/usr/sbin:/usr/local/sbin:/usr/pkg/sbin
 for program in cupsd ippeveprinter lpadmin; do
     command -v $program > /dev/null || { echo "$program is not here"; exit 77; }
 done

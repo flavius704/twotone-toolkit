@@ -922,6 +922,29 @@ static void check_double_press(void)
     settle();
 }
 
+/* Another printer, chosen just before the window for the file opens: that comes too late, and the
+ * list does not claim otherwise. */
+static void check_late_choice(void)
+{
+    int job, list, value;
+
+    setenv("BAD_HELPER", "two", 1);
+    job = start_ready("Ready. Nothing is waiting.");
+    list = part(job, TTI_DROPDOWN, 0);
+    choose_printer(job, TT_KEY_END);
+    settle();
+    press(button(job, SAVE));
+    CHECK(tt_set_focus(list) == 0); /* and all of this before anybody looks at the press */
+    key(job, ' ', 0);
+    key(job, TT_KEY_HOME, 0);
+    key(job, TT_KEY_ENTER, 0);
+    settle();
+    CHECK(tt_value(list, &value) == 0 && value == tt_count(list) - 1);
+    CHECK(says(button(job, SAVE), "Save..."));
+    CHECK(tt_close(job) == 0);
+    settle();
+}
+
 /* A printer that stops answering at the worst moment, and one that never begins to. */
 static void check_no_answers(void)
 {
@@ -994,6 +1017,7 @@ static void check_printers(const char *helper)
     check_late_answer("gone");
     check_early_press();
     check_double_press();
+    check_late_choice();
     check_no_answers();
 }
 
