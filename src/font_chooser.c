@@ -44,10 +44,8 @@ struct tti_font_chooser {
 
 static const char built_in[] = "Terminus (built in)";
 
-/* It has Lithuanian letters, and those that are easily mixed up. */
-static const char sample_text[] = "Ąžuolas, šėpa, žąsis\n"
-                                  "0O 1lI| 5S 8B {} [] ()\n"
-                                  "The quick brown fox, 1992";
+static const char sample_text[] = "The Quick Wood Elf Jumps Over\n"
+                                  "a Lazy Battleaxeman Guard";
 
 /* ---- The fonts ---- */
 
@@ -652,7 +650,7 @@ static int make_lists(tti_font_chooser *chooser)
     if (error < 0)
         return error;
     tt_set_size(chooser->dialog, WIDTH, HEIGHT);
-    tt_weight(grid, 1, 1);
+    tt_weight(grid, 1, 4);
     tt_set_size(chooser->families, 250, LEAST_HEIGHT);
     tt_set_size(chooser->styles, 160, LEAST_HEIGHT);
     tt_set_size(chooser->sizes, 120, LEAST_HEIGHT);
@@ -682,7 +680,8 @@ static int make_few(tti_font_chooser *chooser)
 
 static int make_lower(tti_font_chooser *chooser)
 {
-    /* Three lines of 16 pixels, or of 32. For larger ones it does not grow: the user scrolls. */
+    /* Two lines of 20 pixels, and in a window that is large enough of 28. Where there is only
+     * the built-in font: of 32. For larger ones it does not grow: the user scrolls. */
     enum { LEAST_HEIGHT = 104, HEIGHT = 140 };
     int box, line, middle, error;
 
@@ -700,6 +699,7 @@ static int make_lower(tti_font_chooser *chooser)
         return error;
     tt_weight(middle, 1, 0);
     tt_set_size(box, 0, chooser->search != 0 ? LEAST_HEIGHT : HEIGHT);
+    tt_weight(box, 1, 1);
     return tt_set_key(chooser->confirm, TT_KEY_ENTER, 0);
 }
 

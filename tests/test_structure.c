@@ -378,6 +378,44 @@ static void check_low_scroll(void)
     CHECK(height[0] > TTI_SCROLL_LEAST && height[2] > TTI_SCROLL_LEAST / 2 && height[2] < 120);
 }
 
+/* How many rows can be seen completely before the chosen one, or -1 if it cannot itself. */
+static int rows_before(int list)
+{
+    const tti_item *item = item_of(list);
+    int64_t top = (int64_t)item->value * TTI_ROW_HEIGHT - item->offset;
+
+    return top >= 0 && top + TTI_ROW_HEIGHT <= item->seen ? (int)(top / TTI_ROW_HEIGHT) : -1;
+}
+
+static void check_chosen_row(void)
+{
+    int window = tt_window("Rows", 2);
+    int list = tt_list(window);
+
+    for (int i = 0; i < 40; i++)
+        tt_add(list, "Row");
+    CHECK(tt_weight(list, 1, 1) == 0 && tt_set_value(list, 20) == 0 && tt_show(window) == 0);
+    settle();
+    resize(window, 300, 7 * TTI_ROW_HEIGHT + 2 * TTI_MARGIN + 10);
+    CHECK(rows_before(list) == 3);
+    /* One that is in view stays where it is. */
+    CHECK(tt_set_value(list, 22) == 0 && rows_before(list) == 5);
+    CHECK(tt_set_value(list, 23) == 0 && rows_before(list) == 6);
+    for (int height = 7 * TTI_ROW_HEIGHT; height > TTI_ROW_HEIGHT; height -= 7) {
+        resize(window, 300, height + 2 * TTI_MARGIN + 10);
+        CHECK(rows_before(list) >= 0);
+    }
+    resize(window, 300, 5 * TTI_ROW_HEIGHT + 2 * TTI_MARGIN + 10);
+    CHECK(tt_set_value(list, 10) == 0 && rows_before(list) == 2);
+    CHECK(tt_set_value(list, 39) == 0 && rows_before(list) == 4);
+    CHECK(tt_set_value(list, 0) == 0 && rows_before(list) == 0);
+    /* Who has scrolled away is left there. */
+    tti_input_scroll_to(tti_item_find(list), 20 * TTI_ROW_HEIGHT);
+    resize(window, 300, 3 * TTI_ROW_HEIGHT + 2 * TTI_MARGIN + 10);
+    CHECK(item_of(list)->offset == 20 * TTI_ROW_HEIGHT);
+    CHECK(tt_close(window) == 0);
+}
+
 static void check_sizes(void)
 {
     int window = tt_window("Sizes", 2);
@@ -574,6 +612,7 @@ int main(void)
     check_scrolling();
     check_sizes();
     check_low_scroll();
+    check_chosen_row();
     check_first_size();
     check_dialogs();
     check_tools();

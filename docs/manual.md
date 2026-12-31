@@ -665,7 +665,8 @@ tt_set_size(table, 300, 200);
 tt_weight(table, 0, 1);
 ```
 
-`tt_set_value()` chooses a row and scrolls to it. A click or the arrow keys choose one, too:
+`tt_set_value()` chooses a row and scrolls to it, with the rows before and after it if there is
+room. A click or the arrow keys choose one, too:
 `TT_EVENT_CHANGE`, and `tt_value()` says which row. Enter or two clicks send `TT_EVENT_ACTIVATE`:
 that is the moment to open something. After `tt_clear()` or when the chosen row was removed, the
 value is -1.

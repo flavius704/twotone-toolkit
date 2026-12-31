@@ -138,51 +138,84 @@ static void fit_columns(tti_entries *entries, int width)
     }
 }
 
-static void show(int index, int row)
+static int is_in_view(const tti_item *item, int row)
+{
+    int64_t top = (int64_t)tti_entries_place(item->entries, row) * row_height(item);
+
+    return top >= item->offset && top + row_height(item) <= item->offset + item->seen;
+}
+
+/* So that one sees what comes before and after. */
+static void show_in_middle(int index, int row)
+{
+    tti_item *item = &tti_items[index];
+    int height = row_height(item);
+    int64_t offset = (int64_t)tti_entries_place(item->entries, row) * height;
+
+    offset -= (item->seen - height) / 2;
+    if (item->seen >= 2 * height) /* the first row in view is a whole one, too */
+        offset = (offset + height / 2) / height * height;
+    tti_input_scroll_to(index, offset);
+}
+
+static void show_row(int index, int row, int in_middle)
 {
     tti_item *item = &tti_items[index];
     int height = row_height(item);
     int place = tti_entries_place(item->entries, row);
     int first = place;
 
-    /* Without room for a row, the window is still being arranged. */
-    item->entries->wanted = item->seen < height ? row : -1;
-    if (item->seen < height)
-        return;
+    item->entries->wanted = -1;
     /* The heading above it says what it belongs to. */
     if (place > 0 && item->seen >= 2 * height &&
         item->entries->table[tti_entries_at(item->entries, place - 1)].heading)
         first--;
-    if (first * height < item->offset)
+    if (in_middle)
+        show_in_middle(index, row);
+    else if (first * height < item->offset)
         tti_input_scroll_to(index, first * height);
     else if ((place + 1) * height > item->offset + item->seen)
         tti_input_scroll_to(index, (place + 1) * height - item->seen);
+    item->entries->in_middle = in_middle;
 }
 
-/* Now, or as soon as the window has its size. */
-static void show_later(int index, int row)
+/* Now, or as soon as the window has its size, and with it room for a row. */
+static void show(int index, int row, int in_middle)
 {
-    const tti_window *w = &tti_windows[tti_items[index].window];
+    const tti_item *item = &tti_items[index];
+    const tti_window *w = &tti_windows[item->window];
 
-    if (w->arrange || w->picture.bits == NULL)
-        tti_items[index].entries->wanted = row;
-    else
-        show(index, row);
+    if (w->arrange || w->picture.bits == NULL || item->seen < row_height(item)) {
+        item->entries->wanted = row;
+        item->entries->in_middle = in_middle;
+    } else {
+        show_row(index, row, in_middle);
+    }
 }
 
 void tti_rows_fit(int index)
 {
     tti_item *item = &tti_items[index];
     int64_t height = (int64_t)item->entries->count * row_height(item);
+    int64_t seen = item->seen;
+    int was_in_view;
 
     tti_entries_settle(item->entries);
+    was_in_view = item->value >= 0 && is_in_view(item, item->value);
     item->has_bar = 0;
     item->content = (int)height;
     item->seen = room_of(item).height;
     item->has_bar = item->content > item->seen;
     fit_columns(item->entries, tti_layout_body(item).width);
-    if (item->entries->wanted >= 0)
-        show(index, item->entries->wanted);
+    /* With another height, the chosen row stays in the middle until the user moves something,
+     * and in any case in view. */
+    if (item->value >= 0 && item->entries->wanted < 0 && item->seen != seen &&
+        (item->entries->in_middle || (was_in_view && !is_in_view(item, item->value)))) {
+        item->entries->wanted = item->value;
+        item->entries->in_middle = 1;
+    }
+    if (item->entries->wanted >= 0 && item->seen >= row_height(item))
+        show_row(index, item->entries->wanted, item->entries->in_middle);
     tti_input_scroll_to(index, item->offset); /* it may be too far now */
 }
 
@@ -357,8 +390,10 @@ void tti_rows_choose(int index, int row)
     }
     item->value = item->cursor = item->entries->anchor = row;
     tti_input_changed(index);
-    if (row >= 0)
-        show_later(index, row);
+    if (row < 0)
+        return;
+    /* The user did not choose it, so it can be anywhere. */
+    show(index, row, item->offset == 0 || !is_in_view(item, row));
 }
 
 void tti_rows_set_selected(int index, int row, int selected)
@@ -473,7 +508,7 @@ static void sort_by(int index, int column)
     if (item->value >= 0 && (entries->headings[column].flags & TT_COLUMN_SORT_OWN))
         entries->wanted = item->value; /* its place is known after tt_set_order() */
     else if (item->value >= 0)
-        show_later(index, item->value);
+        show(index, item->value, 0);
     tti_input_tell(TT_EVENT_SORT, index);
 }
 
@@ -513,7 +548,7 @@ int tti_rows_point_with_key(int index)
         return -1;
     if (!tti_rows_selected(item, item->cursor) && !item->entries->table[item->cursor].disabled)
         go_to(index, item->cursor, 0);
-    show(index, item->cursor); /* the wheel may have moved it away */
+    show(index, item->cursor, 0); /* the wheel may have moved it away */
     return item->cursor;
 }
 
@@ -655,7 +690,7 @@ static int heading_key(int index, int key)
     entries->at_heading = -1;
     if (key != TT_KEY_DOWN || tti_items[index].cursor < 0)
         return 0;
-    show_later(index, tti_items[index].cursor); /* sorting may have moved it away */
+    show(index, tti_items[index].cursor, 0); /* sorting may have moved it away */
     return 1;
 }
 
@@ -724,7 +759,7 @@ int tti_rows_key(int index, int key, int modifiers)
         } else {
             go_to(index, row, modifiers);
         }
-        show_later(index, row);
+        show(index, row, 0);
         return 1;
     }
     if ((modifiers & TT_CTRL) || key <= ' ' || key >= TT_KEY_LEFT ||
@@ -736,6 +771,6 @@ int tti_rows_key(int index, int key, int modifiers)
     } else {
         go_to(index, row, 0);
     }
-    show_later(index, row);
+    show(index, row, 0);
     return 1;
 }

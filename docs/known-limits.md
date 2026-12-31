@@ -14,6 +14,8 @@ Faults and limits that we know of, as of December 2026.
 - **Letters.** The built-in font has Latin, Greek and Cyrillic letters. Others are shown as boxes,
   except on buttons, which can use a font of the system. Text is always drawn from left to right,
   and letters are not joined.
+- **Fonts without Latin letters are not offered** in the font window, because the sample could not
+  be read in them. A program can still use such a font by its name.
 - **A line of more than 32 KB in a text area** can have a row that ends early, about every 64 KB.
   That is only on the screen: the text itself stays as it is.
 - **A menu that is higher than the screen** does not scroll. With 800 pixels, that is about 19

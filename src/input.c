@@ -328,8 +328,10 @@ void tti_input_scroll_to(int item, int64_t offset)
     if (offset == it->offset)
         return;
     it->offset = offset;
-    if (tti_rows_are(item))
-        it->entries->wanted = -1; /* the user looks elsewhere now */
+    if (tti_rows_are(item)) { /* the user looks elsewhere now */
+        it->entries->wanted = -1;
+        it->entries->in_middle = 0;
+    }
     if (it->kind == TTI_AREA || it->kind == TTI_LOG)
         tti_area_scrolled(item);
     if (it->kind == TTI_SCROLL)
