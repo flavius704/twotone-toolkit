@@ -74,6 +74,10 @@ These are not our faults, but a program that uses TT/AT can meet them.
 - **A program that ends while a disk does not answer.** An unfinished PDF is removed. If the disk
   takes longer than about a second only to make the empty file, or to give the finished one its
   name, that one can stay, with a name like `print.part0`.
+- **Printing: what is set for a whole CUPS server under the names of a PPD file,** such as
+  `PageSize-default=Letter` or `Duplex-default=None`, wins against what the user chooses in the
+  print window. The usual `lpadmin -p NAME -o PageSize=A4` and everything that `lpoptions` has set
+  for a user do no harm.
 - **X: an input method that hangs, or ends in the middle of a question.** Xlib waits for its
   answer without a limit, and the program with it, like every program that uses Xlib for
   this. If the X server is lost meanwhile, the wait ends.
