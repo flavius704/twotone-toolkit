@@ -126,15 +126,37 @@ static void check_sides(void)
     CHECK(tti_sheets_sides(&sheets, 0) == 0 && tti_sheets_sheets(&sheets, 0) == 0);
 }
 
+/* The box of the line around a page, as {left, above, right, below} on the side. */
+typedef struct {
+    int left, above, right, below;
+} frame;
+
+static frame frame_of(const tti_sheets *sheets, int number)
+{
+    tti_drawing drawing = {0};
+    tti_drawn box = {.what = 0};
+    size_t at = 0;
+
+    tti_sheets_add_frame(sheets, number, &drawing);
+    CHECK(tti_drawing_next(&drawing, &at, &box) && box.what == TTI_DRAWN_UNITS);
+    CHECK(tti_drawing_next(&drawing, &at, &box) && box.what == TTI_DRAWN_BOX);
+    tti_drawing_free(&drawing);
+    return (frame){box.numbers[0], box.numbers[1], box.numbers[0] + box.numbers[2],
+                   box.numbers[1] + box.numbers[3]};
+}
+
 /* As large as it says, with the margins that it says. */
 static void check_one(void)
 {
     tti_sheets sheets = plain();
     tti_placed placed = tti_sheets_place(&sheets, 0);
     int width, height;
+    frame at;
 
     CHECK(placed.width == 180000 && placed.height == 267000 && placed.shown_width == 180000);
     CHECK(placed.x == 20000 && placed.y == 15000);
+    at = frame_of(&sheets, 0);
+    CHECK(at.left == 19000 && at.above == 14000 && at.right == 201000 && at.below == 283000);
     sheets.percent = 200;
     placed = tti_sheets_place(&sheets, 0);
     CHECK(placed.width == 90000 && placed.shown_width == 180000 && placed.x == 20000);
@@ -168,6 +190,34 @@ static int is_apart(const tti_placed *a, const tti_placed *b)
 {
     return a->x + a->shown_width <= b->x || b->x + b->shown_width <= a->x ||
            a->y + shown_height(a) <= b->y || b->y + shown_height(b) <= a->y;
+}
+
+/* Each around its page and at most a millimetre away, where the printer can still print, and none
+ * across another one. */
+static void check_frames(const tti_sheets *sheets)
+{
+    enum { MOST = 1000 };
+    frame all[TTI_A_SIDE_MOST];
+    int width, height;
+
+    tti_sheets_side_size(sheets, &width, &height);
+    for (int i = 0; i < sheets->a_side; i++) {
+        tti_placed page = tti_sheets_place(sheets, i);
+        const frame *f = &all[i];
+        int right = page.x + page.shown_width, below = page.y + shown_height(&page);
+        all[i] = frame_of(sheets, i);
+        CHECK(f->left <= page.x && f->left >= page.x - MOST);
+        CHECK(f->above <= page.y && f->above >= page.y - MOST);
+        CHECK(f->right >= right && f->right <= right + MOST);
+        CHECK(f->below >= below && f->below <= below + MOST);
+        CHECK(f->left >= tti_sheets_margin_least(sheets, TTI_EDGE_LEFT));
+        CHECK(f->above >= tti_sheets_margin_least(sheets, TTI_EDGE_ABOVE));
+        CHECK(f->right <= width - tti_sheets_margin_least(sheets, TTI_EDGE_RIGHT));
+        CHECK(f->below <= height - tti_sheets_margin_least(sheets, TTI_EDGE_BELOW));
+        for (int j = 0; j < i; j++)
+            CHECK(f->right <= all[j].left || all[j].right <= f->left ||
+                  f->below <= all[j].above || all[j].below <= f->above);
+    }
 }
 
 /* Whatever is chosen: on the paper, outside of what the printer cannot reach, and none of them
@@ -211,6 +261,7 @@ static void check_all(void)
             sheets.needs[edge] = rand() % 20000;
         }
         check_any(&sheets);
+        check_frames(&sheets);
     }
 }
 

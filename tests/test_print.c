@@ -4,6 +4,7 @@
 #define _XOPEN_SOURCE 700 /* as in saving.c: with it, NetBSD's fchown() has another name */
 #include "carrier.h"
 #include "event.h"
+#include "image.h"
 #include "menu.h"
 #include "redraw.h"
 #include "rows.h"
@@ -1204,6 +1205,43 @@ static int is_line(int job, const char *wanted)
 
 enum { GENERAL, PAPER, LAYOUT, JOB, PRINTER }; /* the tabs */
 
+/* Draws the page that the preview wants: a red box in its upper left corner. Then: 0 if that is
+ * in the upper left quarter of the picture, 1 if it is in the lower right one, or -1. */
+static int corner_of_red(int job)
+{
+    const tti_image *image = tti_items[tti_item_find(part(job, TTI_PICTURE, 0))].image;
+    int first = 0, last = 0;
+
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    CHECK(tt_draw_colour(job, 0xFF0000) == 0);
+    CHECK(tt_draw_box(job, 0, 0, 100, 100, TT_DRAW_FILLED) == 0 && tt_page_done(job) == 0);
+    settle();
+    for (int y = 0; y < image->height; y++)
+        for (int x = 0; x < image->width; x++)
+            if ((image->pixels[y * image->width + x] & 0xFFFFFF) == 0xFF0000) {
+                first += x < image->width / 2 && y < image->height / 2;
+                last += x >= image->width / 2 && y >= image->height / 2;
+            }
+    return first > 100 && last == 0 ? 0 : last > 100 && first == 0 ? 1 : -1;
+}
+
+/* The paper on its head, and back. */
+static void check_turned_preview(void)
+{
+    int job = tt_print(window, "notes.txt", 0);
+
+    wait_for(TT_EVENT_PAPER);
+    CHECK(tt_set_pages(job, 1, 0) == 0);
+    CHECK(corner_of_red(job) == 0);
+    go_to(job, PAPER, check_box(job, "Upside down"));
+    key(job, ' ', 0);
+    CHECK(corner_of_red(job) == 1);
+    key(job, ' ', 0);
+    CHECK(corner_of_red(job) == 0);
+    CHECK(tt_close(job) == 0);
+    settle();
+}
+
 /* A print of 2 pages. The paper is told at once, and again if the printer has another one, however
  * long it takes to say so. */
 static int start_with_printer(const char *name)
@@ -1808,6 +1846,7 @@ int main(int argc, char **argv)
     check_preview(window);
     check_preview(plain);
     check_unknown_preview();
+    check_turned_preview();
     check_nothing();
     check_styles();
     check_first_font();
