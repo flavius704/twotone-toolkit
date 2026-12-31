@@ -27,6 +27,8 @@ Faults and limits that we know of, as of December 2026.
   entries.
 - **A number that is out of range** stays, with a sign, until the user goes elsewhere. Then the old
   number comes back, and the program is not told.
+- **At most 8 programs at the same moment can take a large copied text.** The others get nothing, and
+  have to ask again. A text of some KB has no such limit.
 - **No emergency stop.** A stop button is an ordinary button that is found quickly.
 
 ## In what TT/AT stands on
