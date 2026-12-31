@@ -575,15 +575,27 @@ static const char *send_file(int job, const char *title, int count, cups_option_
                : NULL;
 }
 
-/* Whether the pages are filtered on this computer for certain. A queue without a driver, or one
- * on another computer, hands our settings on. A class does, too, if it has such a queue in it. */
+/* Another CUPS gets the job, with our settings, and what it does with them is not known here. If
+ * the queue has a driver, CUPS does not say so any more, but the address does. "implicitclass" is
+ * what cups-browsed makes. */
+static int goes_to_another_cups(void)
+{
+    const char *address = said(printer.dest, "device-uri");
+
+    return (strtoul(said(printer.dest, "printer-type"), NULL, 10) & CUPS_PRINTER_REMOTE) != 0 ||
+           strstr(address, "/printers/") != NULL || strstr(address, "/classes/") != NULL ||
+           strncmp(address, "implicitclass:", 14) == 0;
+}
+
+/* Whether our own filters are the last ones that see our settings. Without a driver the printer
+ * gets them, and in a class there can be a queue without one. */
 static int has_driver_here(void)
 {
     const char *model = said(printer.dest, "printer-make-and-model");
     unsigned long type = strtoul(said(printer.dest, "printer-type"), NULL, 10);
 
     return *model != '\0' && strstr(model, "Raw Printer") == NULL &&
-           (type & (CUPS_PRINTER_CLASS | CUPS_PRINTER_REMOTE)) == 0;
+           (type & CUPS_PRINTER_CLASS) == 0 && !goes_to_another_cups();
 }
 
 static void print(question *asked)
