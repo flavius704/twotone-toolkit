@@ -27,16 +27,19 @@ def window(title):
     return next((w for w in windows() if w.title == title), None)
 
 
-def at_rest(seconds=0.2):
-    """Waits until no window has moved for a moment. While Sway rearranges
-    windows, it can lose a click that no person would be fast enough to make."""
-    last = windows()
+def at_rest(look=windows, seconds=0.2):
+    """Waits until what is seen has been the same for a moment, and returns it. Without look, until
+    no window has moved: while Sway rearranges windows, it can lose a click that no person would be
+    fast enough to make. A program that waits for a busy processor is not at rest: see Clock."""
+    last = look()
     since = clock()
     while clock() - since < seconds:
         time.sleep(0.02)
-        if windows() != last:
-            last = windows()
+        now = look()
+        if now != last:
+            last = now
             since = clock()
+    return last
 
 
 class Screen:

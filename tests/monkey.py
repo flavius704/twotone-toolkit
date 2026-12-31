@@ -17,7 +17,7 @@ import sys
 import tempfile
 import time
 
-from desktop import at_rest, processor_time, Program, User, wait_until, window, windows
+from desktop import at_rest, clock, processor_time, Program, User, wait_until, window, windows
 from sway import swaymsg
 import traffic
 
@@ -147,14 +147,14 @@ def file_menu():
 def wait_for_program():
     """Until it has drawn everything and sleeps. A person does not click on a menu
     that is not on the screen yet. With the sanitizers that can take long."""
-    limit = time.monotonic() + 20
-    last, since = None, time.monotonic()
-    while time.monotonic() < limit and time.monotonic() - since < 0.3:
+    limit = clock() + 20
+    last, since = None, clock()
+    while clock() < limit and clock() - since < 0.3: # waiting for a processor is not sleeping
         now = processor_time(program.process.pid)
         if now is None:
             return
         if now != last:
-            last, since = now, time.monotonic()
+            last, since = now, clock()
         time.sleep(0.02)
 
 

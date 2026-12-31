@@ -24,13 +24,7 @@ def picture():
 def changed(before, what):
     """Waits for another picture, and then until it stays."""
     wait_until(lambda: picture() != before, what)
-    last = picture()
-    while True:
-        time.sleep(0.1)
-        now = picture()
-        if now == last:
-            return now
-        last = now
+    return at_rest(picture)
 
 
 def write(word):
