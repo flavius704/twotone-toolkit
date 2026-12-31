@@ -157,8 +157,14 @@ Without enough memory for the keys it takes as long as before, with the same res
 `tools/measure-large.sh BUILD x|wayland` on the owner's PC. The window has 900 x 700 pixels.
 Milliseconds from the action until everything is drawn and sent; with two numbers, the usual and the
 longest of 30 to 60 times. The computer also had other work, so each number is the smallest of three
-runs. "One line" is a text without a single line break. Nothing but empty lines takes about as
-long as ordinary ones, only until all of the file is there it is twice as long.
+runs. "One line" is a text without a single line break. Of nothing but empty lines, until all of the file
+is there it takes twice as long as with ordinary ones.
+
+After a file has loaded, its lines are still being counted in small portions, which takes up to
+three seconds with 100 MB. A letter that is typed meanwhile can wait for one of them. With nothing
+but empty lines that usually makes 12 to 19 ms instead of 5 to 9: more than the goal of 16 ms. It
+does not grow with the file. While the computer had much other work, single letters took up to
+31 ms, in ordinary texts of 10 MB, too.
 
 | X | 1 MB, lines | 10 MB, lines | 100 MB, lines | 100 MB, one line |
 |---|---|---|---|---|
@@ -226,3 +232,57 @@ letter takes 8 to 9 ms, usually, and the memory is 1,002 MB. Counting its rows t
 it is one line: 22 ms, 2.3 s, 10 to 12 ms, and pasting it takes 0.4 s.
 
 The own memory of the Calculator, which has no text area, is as before: 348 KB.
+
+One line of 1 and 10 MB, measured on 2026-12-31 in the same way:
+
+| One line | X, 1 MB | X, 10 MB | Wayland, 1 MB | Wayland, 10 MB |
+|---|---|---|---|---|
+| First screen of a file | 9 | 11 | 6 | 9 |
+| All of the file is there | 27 | 61 | 17 | 62 |
+| To the end (Ctrl+End) | 6 | 6 | 4 | 7 |
+| A letter at the end | 5 / 9 | 9 / 10 | 3 / 5 | 9 / 12 |
+| A letter at the start | 4 / 6 | 4 / 6 | 4 / 6 | 5 / 7 |
+| A letter in the middle | 5 / 7 | 6 / 6 | 5 / 7 | 7 / 9 |
+| Scrolling by three rows | 3 / 7 | 3 / 7 | 5 / 6 | 5 / 8 |
+| Another width of the window | 12 / 15 | 9 / 14 | | |
+| Cutting everything | 1 | 1 | 2 | 2 |
+| Pasting it again | 11 | 20 | 12 | 20 |
+| Memory of the program, MB | 1.8 | 10.8 | 1.7 | 10.7 |
+
+| One line, no word wrap | X, 1 MB | X, 10 MB | Wayland, 1 MB | Wayland, 10 MB |
+|---|---|---|---|---|
+| First screen of a file | 3 | 5 | 4 | 4 |
+| All of the file is there | 4 | 14 | 4 | 15 |
+| To the end (Ctrl+End) | 2 | 6 | 3 | 6 |
+| A letter at the end | 2 / 3 | 2 / 3 | 3 / 3 | 3 / 4 |
+| A letter at the start | 1 / 2 | 1 / 2 | 2 / 2 | 2 / 2 |
+| A letter in the middle | 2 / 4 | 2 / 4 | 3 / 3 | 3 / 3 |
+| Another width of the window | 2 / 3 | 2 / 4 | | |
+| Cutting everything | 1 | 1 | 1 | 1 |
+| Pasting it again | 3 | 17 | 4 | 16 |
+| Memory of the program, MB | 1.8 | 10.8 | 1.7 | 10.7 |
+
+## M9, 2026-12-31
+
+`tools/measure.sh 60`: X only, type Release, Xvfb, two running. The computer also had other work.
+
+| | Goal | Calculator | Parts Sampler |
+|---|---|---|---|
+| Own memory | under 2 MB, under 3 MB | 344 KB | 1,100 KB |
+| Shared code | | 3,368 KB | 3,380 KB |
+| Start to visible window (middle of 11) | under 100 ms | 8.4 ms, at most 11.1 ms | 27.6 ms, at most 29.3 ms |
+| Wake-ups in 60 seconds idle | 0 | 0 | 0 |
+
+The Calculator needs no library that it did not need before: only the C library and libX11 with
+what that one brings.
+
+`libtwotone.so`, stripped, without its 138 KB of font data. M9 has added large texts, the Font
+window and printing, and its goal was still the one of M6, 250 KB:
+
+| Build type | X | X, no printing | X and Wayland | X and Wayland, no printing |
+|---|---|---|---|---|
+| MinSizeRel | 372 KB | 278 KB | 414 KB | 315 KB |
+| RelWithDebInfo (`-O2`) | 475 KB | 356 KB | 524 KB | 401 KB |
+| Release (`-O3`) | 565 KB | 421 KB | 619 KB | 475 KB |
+
+All of them are over that goal. 35,109 lines without font data and tests.
