@@ -36,11 +36,13 @@ esac
 lpadmin -p plain -E -v ipp://localhost:9/ipp/print > /dev/null 2>&1 || exit 1
 # A class with that one in it.
 lpadmin -p plain -c club > /dev/null 2>&1 && cupsenable club && cupsaccept club || exit 1
+# The same on another computer, as far as CUPS can tell from its address.
+lpadmin -p far -E -v ipp://localhost:9/printers/plain > /dev/null 2>&1 || exit 1
 mkfifo "$CUPS_ROOT/questions" || exit 1
 "$TT_PRINT_HELPER" < "$CUPS_ROOT/questions" 3< "$CUPS_ROOT/sent.pdf" > "$CUPS_ROOT/answers" &
 exec 4> "$CUPS_ROOT/questions"
 job=1
-for name in plain club; do
+for name in plain club far; do
     job=$((job + 1))
     printf 'print\t%s\tPlain\nset\tmedia\tiso_a4_210x297mm\n\n' $name >&4
     patience=100

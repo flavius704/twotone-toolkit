@@ -52,15 +52,13 @@ static int is_sending, is_over;
 
 /* What the library has already done with the pages, or would do. CUPS must not do it a second
  * time, not even if somebody has set it as the usual way for this printer, or for the whole
- * server: that only counts for what a job does not say itself. The direction is "none" (7),
- * because the pages have the shape of the paper: with "upright" (3), libcupsfilters 2.2 makes
- * them smaller, whatever "print-scaling" says. Older ones do not know 7, say so in the log of
- * CUPS, and leave the pages as they are; some of them look at "landscape" first. */
+ * server: that only counts for what a job does not say itself. The direction is "upright" (3),
+ * which every printer knows; some filters look at "landscape" first. */
 static const cups_option_t done_already[] = {
     {"number-up", "1"},       {"page-border", "none"},   {"page-set", "all"},
     {"outputorder", "normal"}, {"print-scaling", "none"}, {"fit-to-page", "false"},
     {"mirror", "false"},      {"booklet", "none"},       {"page-delivery", "same-order-face-down"},
-    {"page-ranges", "1-2147483647"}, {"orientation-requested", "7"},
+    {"page-ranges", "1-2147483647"}, {"orientation-requested", "3"},
     {"landscape", "false"},
 };
 enum { DONE_ALREADY = sizeof done_already / sizeof *done_already };
@@ -577,12 +575,15 @@ static const char *send_file(int job, const char *title, int count, cups_option_
                : NULL;
 }
 
-/* A queue without a driver: nothing filters the pages, and the printer itself gets the settings.
- * One of a class can be such a queue, and nobody knows yet which one gets the job. */
-static int may_be_without_driver(void)
+/* Whether the pages are filtered on this computer for certain. A queue without a driver, or one
+ * on another computer, hands our settings on. A class does, too, if it has such a queue in it. */
+static int has_driver_here(void)
 {
-    return strstr(said(printer.dest, "printer-make-and-model"), "Raw Printer") != NULL ||
-           (strtoul(said(printer.dest, "printer-type"), NULL, 10) & CUPS_PRINTER_CLASS) != 0;
+    const char *model = said(printer.dest, "printer-make-and-model");
+    unsigned long type = strtoul(said(printer.dest, "printer-type"), NULL, 10);
+
+    return *model != '\0' && strstr(model, "Raw Printer") == NULL &&
+           (type & (CUPS_PRINTER_CLASS | CUPS_PRINTER_REMOTE)) == 0;
 }
 
 static void print(question *asked)
@@ -595,10 +596,12 @@ static void print(question *asked)
                                      &asked->settings);
     if (!open_printer(asked->printer) || !may_send(1))
         return;
-    /* A printer may not know the direction "none", and refuses the whole job then. That is worse
-     * than pages that some drivers make a little smaller without it. */
-    if (may_be_without_driver())
-        asked->count = cupsAddOption("orientation-requested", "3", asked->count, &asked->settings);
+    /* The pages have the shape of the paper already. With any direction but "none" (7),
+     * libcupsfilters 2.2 makes them a little smaller, whatever "print-scaling" says. Older ones do
+     * not know 7, say so in the log of CUPS, and leave the pages as they are. But a printer that
+     * does not know it refuses the whole job, and nobody is told: so only for our own filters. */
+    if (has_driver_here())
+        asked->count = cupsAddOption("orientation-requested", "7", asked->count, &asked->settings);
     add_own_usual(asked);
     join_paper(asked);
     if (cupsCreateDestJob(printer.http, printer.dest, printer.info, &job, asked->title,
