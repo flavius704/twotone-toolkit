@@ -6,6 +6,8 @@
 #include "redraw.h"
 #include "user.h"
 
+#include <poll.h>
+#include <stdio.h>
 #include <unistd.h>
 
 static int window;
@@ -762,6 +764,7 @@ static void check_stop_comes_first(void)
 }
 
 static const tti_carrier *true_server;
+static int restless; /* the window */
 
 static int receive_another_size(void)
 {
@@ -769,26 +772,34 @@ static int receive_another_size(void)
     int result = true_server->receive();
 
     turn = !turn;
-    tti_window_resized(place_of(window), 300, turn ? 200 : 260, 1);
+    tti_window_resized(restless, 700, turn ? 600 : 660, 1);
     return result;
+}
+
+/* A program with its own loop looks at the descriptors to know whether it is needed again. */
+static int is_bell_ringing(void)
+{
+    struct pollfd found[8];
+    int descriptors[8];
+    int count = tt_descriptors(descriptors, 8);
+    int rings = 0;
+
+    for (int i = 0; i < count; i++)
+        found[i] = (struct pollfd){descriptors[i], POLLIN, 0};
+    CHECK(count > 0 && count <= 8 && poll(found, (nfds_t)count, 0) >= 0);
+    for (int i = 0; i < count; i++)
+        rings |= descriptors[i] != true_server->descriptor() && found[i].revents != 0;
+    return rings;
 }
 
 /* Sway can ask for two sizes by turns, for ever. Then something is left to draw all the time,
  * and still a wait ends in time and hears what else happens. */
-static void check_two_sizes_by_turns(void)
+static void check_waits(void)
 {
-    tti_carrier restless;
     int ends[2];
 
-    tt_label(window, "Restless");
-    CHECK(tt_show(window) == 0);
-    settle();
-    true_server = tti_server;
-    restless = *tti_server;
-    restless.receive = receive_another_size;
-    tti_server = &restless;
-    alarm(20); /* it did not come back at all */
     CHECK(tt_wait(&event, 0) == 0);
+    CHECK(is_bell_ringing());
     CHECK(tt_wait(&event, 30) == 0);
     CHECK(tt_wake() == 0);
     CHECK(tt_wait(&event, -1) == 1 && event.type == TT_EVENT_WAKE);
@@ -796,9 +807,54 @@ static void check_two_sizes_by_turns(void)
     CHECK(tt_watch(ends[0]) == 0);
     CHECK(tt_wait(&event, -1) == 1 && event.type == TT_EVENT_DESCRIPTOR);
     CHECK(tt_unwatch(ends[0]) == 0);
-    alarm(0);
     close(ends[0]);
     close(ends[1]);
+}
+
+/* A file is read meanwhile. */
+static void check_file_comes(int area)
+{
+    static const char line[] = "some words in a line\n";
+    FILE *file = tmpfile();
+
+    CHECK(file != NULL);
+    if (file == NULL)
+        return;
+    for (int i = 0; i < 20000; i++)
+        CHECK(fputs(line, file) >= 0);
+    CHECK(fflush(file) == 0 && fseek(file, 0, SEEK_SET) == 0);
+    CHECK(tt_read_text(area, dup(fileno(file))) == 0);
+    while (tt_wait(&event, -1) == 1 && event.type != TT_EVENT_LOADED)
+        ;
+    CHECK(event.type == TT_EVENT_LOADED && event.item == area);
+    fclose(file);
+}
+
+/* The preview in the window for printing hears of every new size. Those events are only for the
+ * library: the program gets none of them. */
+static void check_two_sizes_by_turns(void)
+{
+    int area = tt_area(window, "");
+    tti_carrier carrier;
+
+    CHECK(tt_show(window) == 0);
+    settle();
+    true_server = tti_server;
+    carrier = *tti_server;
+    carrier.receive = receive_another_size;
+    alarm(60); /* it did not come back at all */
+    restless = place_of(window);
+    tti_server = &carrier;
+    check_waits();
+    check_file_comes(area);
+    tti_server = true_server;
+    settle();
+    restless = place_of(tt_print(window, "notes", 0));
+    CHECK(restless >= 0);
+    settle();
+    tti_server = &carrier;
+    check_waits();
+    alarm(0);
     tti_server = true_server;
     settle();
     /* Sway, after so many sizes, can still be about to name others of its own. */

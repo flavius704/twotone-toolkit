@@ -241,23 +241,26 @@ static void check_keys_that_are_down(void)
 }
 
 /* Menus are the only windows that the window manager is not asked about. */
-static int is_menu_open(void)
+static Window find_menu(void)
 {
     Window root;
     Window parent;
     Window *children;
     unsigned count;
-    int result = 0;
+    Window result = None;
 
     XQueryTree(outside, DefaultRootWindow(outside), &root, &parent, &children, &count);
     for (unsigned i = 0; i < count; i++) {
         XWindowAttributes about;
-        if (XGetWindowAttributes(outside, children[i], &about))
-            result |= about.override_redirect && about.map_state == IsViewable;
+        if (XGetWindowAttributes(outside, children[i], &about) && about.override_redirect &&
+            about.map_state == IsViewable)
+            result = children[i];
     }
     XFree(children);
     return result;
 }
+
+static int is_menu_open(void) { return find_menu() != None; }
 
 /* On the screen, from the left or from above. */
 static int middle_of(Window window, int is_down)
@@ -357,8 +360,8 @@ static void check_focus_and_menu(void)
     tt_quit();
 }
 
-/* The scale from the resource that desktops set. */
-static void press(Window window)
+/* Time 0 is now. */
+static void press(Window window, Time time)
 {
     XEvent event;
 
@@ -366,9 +369,26 @@ static void press(Window window)
     event.xbutton.type = ButtonPress;
     event.xbutton.window = window;
     event.xbutton.button = Button1;
+    event.xbutton.time = time;
     XSendEvent(outside, window, False, ButtonPressMask, &event);
     event.xbutton.type = ButtonRelease;
     XSendEvent(outside, window, False, ButtonReleaseMask, &event);
+    settle();
+}
+
+static void type_key(Window window, int code)
+{
+    XEvent event;
+
+    memset(&event, 0, sizeof event);
+    event.xkey.type = KeyPress;
+    event.xkey.window = window;
+    event.xkey.root = DefaultRootWindow(outside);
+    event.xkey.same_screen = True;
+    event.xkey.keycode = (unsigned)code;
+    XSendEvent(outside, window, False, KeyPressMask, &event);
+    event.xkey.type = KeyRelease;
+    XSendEvent(outside, window, False, KeyReleaseMask, &event);
     settle();
 }
 
@@ -391,9 +411,12 @@ static void check_click_brings_keyboard(void)
     Window stranger = XCreateSimpleWindow(outside, root, 600, 400, 50, 50, 0, 0, 0);
     Window first;
     Window second;
+    int handle;
 
     CHECK(tt_init(TT_API_1) == 0);
-    CHECK(tt_show(tt_window("First", 2)) == 0);
+    handle = tt_window("First", 2);
+    tt_menu_item(tt_menu(handle, "File"), "Quit");
+    CHECK(tt_show(handle) == 0);
     CHECK(tt_show(tt_window("Second", 2)) == 0);
     XMapWindow(outside, stranger);
     settle();
@@ -401,24 +424,68 @@ static void check_click_brings_keyboard(void)
     second = find_window("Second");
     XSetInputFocus(outside, first, RevertToParent, CurrentTime);
     settle();
-    press(first);
+    press(first, CurrentTime);
     CHECK(has_keyboard(first));
-    press(second);
+    press(second, 1); /* long before the keyboard came here */
+    CHECK(has_keyboard(first));
+    press(second, CurrentTime);
     CHECK(has_keyboard(second));
     XSetInputFocus(outside, stranger, RevertToParent, CurrentTime);
-    press(first);
+    press(first, CurrentTime);
     CHECK(has_keyboard(stranger));
+    XSetInputFocus(outside, first, RevertToParent, CurrentTime);
+    settle();
+    type_key(first, XKeysymToKeycode(outside, XK_F10));
+    CHECK(is_menu_open());
+    press(find_menu(), CurrentTime); /* a menu gets the keys of its window */
+    CHECK(has_keyboard(first));
     XSetInputFocus(outside, first, RevertToParent, CurrentTime);
     XChangeProperty(outside, root, supported, XA_ATOM, 32, PropModeReplace,
                     (unsigned char *)&active, 1);
     settle();
-    press(second);
+    press(second, CurrentTime);
     CHECK(has_keyboard(first));
     XDeleteProperty(outside, root, supported);
     XDestroyWindow(outside, stranger);
     tt_quit();
 }
 
+/* A question gets the letters of the window behind it, also those that only an input method
+ * knows: a click on the window behind can leave the keyboard there. */
+static void check_letters_for_question(void)
+{
+    int code = XKeysymToKeycode(outside, XK_F12); /* any that is there on every keyboard */
+    KeySym before = XK_F12;
+    KeySym e_acute = XK_eacute;
+    char answer[20] = "";
+    int behind;
+    int question;
+
+    setenv("LC_ALL", "C.UTF-8", 1);
+    XChangeKeyboardMapping(outside, code, 1, &e_acute, 1);
+    XSync(outside, False);
+    CHECK(tt_init(TT_API_1) == 0);
+    behind = tt_window("Behind", 2);
+    tt_button(behind, "Button");
+    CHECK(tt_show(behind) == 0);
+    question = tt_ask_line(behind, "Question", "");
+    settle();
+    XSetInputFocus(outside, find_window("Question"), RevertToParent, CurrentTime);
+    settle();
+    type_key(find_window("Question"), code);
+    press(find_window("Behind"), CurrentTime);
+    CHECK(has_keyboard(find_window("Behind")));
+    type_key(find_window("Behind"), code);
+    type_key(find_window("Behind"), XKeysymToKeycode(outside, XK_a));
+    tt_answer(question, answer, sizeof answer);
+    CHECK(strcmp(answer, "\303\251\303\251a") == 0);
+    tt_quit();
+    XChangeKeyboardMapping(outside, code, 1, &before, 1);
+    XSync(outside, False);
+    setenv("LC_ALL", "C", 1);
+}
+
+/* The scale from the resource that desktops set. */
 static void check_dpi(const char *resource, int scale)
 {
     Window window;
@@ -597,6 +664,7 @@ int main(int count, char **arguments)
     check_keys_that_are_down();
     check_focus_and_menu();
     check_click_brings_keyboard();
+    check_letters_for_question();
     check_dpi("Xft.dpi:\t96\n", 1);
     check_dpi("a.b: c\nXft.dpi:\t143\nXft.x: 1\n", 1);
     check_dpi("Xft.dpi: 144", 2);

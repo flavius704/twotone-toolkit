@@ -1288,6 +1288,16 @@ static void note_all_keys(const unsigned char *down)
     focus_is_new = 0;
 }
 
+/* While a question is open, it gets the keys of the window behind it. An old window manager can
+ * leave the keyboard there, and a click brings it back there. Only the window that gets the key
+ * knows how to make a letter of it. */
+static Window typed_into(Window id)
+{
+    int window = find_window(id);
+
+    return window < 0 ? id : windows[tti_window_with_keyboard(window)].id;
+}
+
 /* A program that was busy finds many repeats waiting. The cursor would run on after the
  * key was let go. So only the last one counts. */
 static int is_followed_by_repeat(const XKeyEvent *event)
@@ -1298,7 +1308,7 @@ static int is_followed_by_repeat(const XKeyEvent *event)
         return 0;
     XPeekEvent(display, &next);
     return next.type == KeyPress && next.xkey.keycode == event->keycode &&
-           next.xkey.window == event->window;
+           typed_into(next.xkey.window) == event->window;
 }
 
 static int modifiers_in(unsigned state)
@@ -1446,6 +1456,8 @@ static void handle(XEvent *event)
     int is_repeat = 0;
 
     note_time(event);
+    if (event->type == KeyPress || event->type == KeyRelease)
+        event->xkey.window = typed_into(event->xkey.window);
     if (is_filtered(event) || handle_clipboard(event))
         return;
 

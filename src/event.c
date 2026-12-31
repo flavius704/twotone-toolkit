@@ -290,11 +290,14 @@ int tt_wait(tt_event *event, int timeout_ms)
      * its turn nevertheless. With one step it would come back for ever: only the second one
      * sees that nothing is left. */
     enum { STEPS_LEAST = 2 };
-    /* One change can need a few drawings, but never so many. */
-    enum { DRAWINGS_LEAST = 8 };
+    /* One change can need a few rounds until all is drawn, but never so many. A server can also
+     * name another size after every picture, for ever: then the work goes on between two of
+     * them, and the time counts as if a file brought something all the time. */
+    enum { ROUNDS_LEAST = 8 };
     struct timespec start = {0, 0};
     int steps = 0;
-    int drawings = 0;
+    int rounds = 0;
+    int is_over = 0;
 
     if (tti_server == NULL)
         return TT_ERROR_NOT_STARTED;
@@ -305,6 +308,7 @@ int tt_wait(tt_event *event, int timeout_ms)
     tti_ask_tidy();
     for (;;) {
         int result;
+        int is_restless;
         int is_busy;
         int has_time;
         int left;
@@ -321,42 +325,36 @@ int tt_wait(tt_event *event, int timeout_ms)
             queue_failed = 0;
             return TT_ERROR_MEMORY;
         }
+        if (is_over)
+            return come_back();
         result = tti_windows_update();
         if (result == 0)
             result = tti_server->receive();
         if (result < 0)
             return result;
         tti_areas_tell();
-        if (queue_length > 0 || queue_failed)
+        /* Before sleeping, nothing may be left to do. */
+        is_restless = queue_length > 0 || tti_windows_waiting();
+        if (queue_failed || (is_restless && rounds++ < ROUNDS_LEAST))
             continue;
-        /* Before sleeping, nothing may be left to do. But a server can name another size after
-         * every picture, for ever, so the time counts here, too, and what else happens. */
-        if (tti_windows_waiting()) {
-            left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms;
-            result = sleep_until_readable(0);
-            if (result < 0)
-                return result;
-            if (left == 0 && ++drawings >= DRAWINGS_LEAST && queue_length == 0)
-                return come_back();
-            continue;
-        }
         /* Only now, so that the user can stop a print between two pages. */
         if (tti_ask_go_on())
             continue;
         left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms;
         has_time = left != 0 || steps++ < STEPS_LEAST;
         is_busy = has_time ? tti_areas_work() : 1;
-        if (queue_length > 0 || queue_failed || tti_windows_waiting())
+        if (!is_restless && (queue_length > 0 || queue_failed || tti_windows_waiting()))
             continue;
+        is_busy |= is_restless;
         left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms; /* it took some */
         /* While there is more of it, this only looks whether something else has happened. */
         result = sleep_until_readable(is_busy ? 0 : left);
-        if (is_busy && left == 0 && (result == 0 || !has_time) && queue_length == 0)
-            return come_back();
-        if (result == 0 && is_busy)
-            continue;
-        if (result <= 0)
+        if (result < 0)
             return result;
+        /* What has happened comes first, also if it is only for us. */
+        is_over = is_busy && left == 0 && (result == 0 || !has_time);
+        if (result == 0 && !is_busy)
+            return 0;
     }
 }
 
