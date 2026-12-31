@@ -1145,7 +1145,7 @@ static void answer(int job)
 }
 
 /* The user presses these keys there: v is down, > right, { left, ^ one more,
- * < backspace, ! enter. */
+ * < backspace, ~ the first one, ! enter. */
 static void use(int job, int tab, int item, const char *keys)
 {
     CHECK(tt_set_value(part(job, TTI_PAGES, 0), tab) == 0);
@@ -1157,6 +1157,7 @@ static void use(int job, int tab, int item, const char *keys)
                  : *keys == '{' ? TT_KEY_LEFT
                  : *keys == '^' ? TT_KEY_UP
                  : *keys == '<' ? TT_KEY_BACKSPACE
+                 : *keys == '~' ? TT_KEY_HOME
                  : *keys == '!' ? TT_KEY_ENTER
                                 : *keys,
             *keys == '^' ? TT_CTRL : 0);
@@ -1374,18 +1375,101 @@ static void check_wide_file(void)
     settle();
 }
 
+/* Opens this list and takes the first one that begins like that. */
+static void take(int job, int tab, int list, const char *wanted)
+{
+    char keys[100] = " ~";
+    char text[200] = "";
+    int count = tt_count(list);
+
+    for (int i = 0; i < count && i < 90; i++) {
+        tt_cell(list, i, 0, text, sizeof text);
+        if (strncmp(text, wanted, strlen(wanted)) == 0) {
+            use(job, tab, list, strcat(keys, "!"));
+            return;
+        }
+        strcat(keys, "v");
+    }
+    fprintf(stderr, "There is no \"%s\"\n", wanted);
+    CHECK(!"it is in the list");
+}
+
+static void take_printer(int job, const char *name)
+{
+    take(job, GENERAL, part(job, TTI_DROPDOWN, 0), name);
+}
+
+/* What the user chooses, one after the other. What a file does not have is left out for one. */
+static void choose_things(int job, const char *how, int is_file)
+{
+    for (; *how != '\0'; how++) {
+        if (*how == 'A')
+            take(job, PAPER, beside(job, "Paper", TTI_DROPDOWN), "A4");
+        if (*how == 'O') {
+            take(job, PAPER, beside(job, "Paper", TTI_DROPDOWN), "Own size");
+            use(job, PAPER, beside(job, "Own size, mm", TTI_NUMBER), "123");
+            use(job, PAPER, beside(job, "x", TTI_NUMBER), "234");
+            use(job, PAPER, beside(job, "Paper", TTI_DROPDOWN), ""); /* now that counts, too */
+        }
+        if (*how == '-')
+            use(job, PAPER, beside(job, "Direction", TTI_OPTIONS), "> ");
+        if (*how == '2')
+            use(job, LAYOUT, beside(job, "Pages a sheet", TTI_OPTIONS), "> ");
+        if (is_file)
+            continue;
+        if (*how == 'B' || *how == 'C')
+            use(job, LAYOUT, beside(job, "Both sides", TTI_OPTIONS), *how == 'B' ? "> " : ">> ");
+        if (*how == 'T') {
+            take(job, PAPER, beside(job, "Tray", TTI_DROPDOWN), "Manual");
+            take(job, PAPER, beside(job, "Type", TTI_DROPDOWN), "Labels");
+            use(job, GENERAL, beside(job, "Copies", TTI_NUMBER), "^");
+        }
+    }
+}
+
+/* Once on the printer and once into a file, for check_printed.py. */
+static void print_twice(const char *how, const char *printer, const char *name)
+{
+    char path[1000];
+    int job;
+
+    for (int is_file = 0; is_file < 2; is_file++) {
+        job = tt_print(window, name, 0);
+        answer(job);
+        CHECK(wait_until_says(part(job, TTI_LABEL, STATE), "Ready. Nothing is waiting.") == 0);
+        take_printer(job, is_file ? "Save as PDF" : printer);
+        if (!is_file)
+            wait_until_ready(job);
+        choose_things(job, how, is_file);
+        if (is_file) {
+            snprintf(path, sizeof path, "%s/%s.pdf", getenv("CUPS_ROOT"), name);
+            choose_file(job, path);
+        } else {
+            wait_until_ready(job);
+            press(button(job, SAVE));
+        }
+        draw_pages(job, 2);
+        CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
+        settle();
+    }
+}
+
 /* In with-cups.sh: all of it, up to the printer. */
 static void check_cups(void)
 {
     char path[1000];
     int job = tt_print(window, "notes.txt", 0);
     const char *settings;
+    int legal = getenv("OWN_SIZE") != NULL;
 
     wait_until_says(part(job, TTI_LABEL, STATE), "Ready. Nothing is waiting.");
     CHECK(tt_set_pages(job, 2, 0) == 0);
-    CHECK(tt_count(part(job, TTI_DROPDOWN, 0)) == 2);
+    CHECK(tt_count(part(job, TTI_DROPDOWN, 0)) == (getenv("OWN_SIZE") == NULL ? 2 : 3));
     CHECK(draw_preview(job) == 1);
     wait_until_ready(job);
+    /* What check_printed.py has set for the whole server is shown, and is what is printed. */
+    CHECK(is_line(job, legal ? "2 pages on 2 sheets of US Legal, now."
+                             : "2 pages on 2 sheets of US Letter, now."));
     press(button(job, SAVE));
     draw_pages(job, 2);
     CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
@@ -1394,7 +1478,19 @@ static void check_cups(void)
     for (int patience = 200; patience > 0 && *file_text(path) == '\0'; patience--)
         nanosleep(&(struct timespec){0, 50000000}, NULL);
     settings = file_text(path);
-    CHECK(strstr(settings, "PageSize=Letter") != NULL && strstr(settings, "number-up=1") != NULL);
+    CHECK(strstr(settings, legal ? "PageSize=Legal" : "PageSize=Letter") != NULL);
+    CHECK(strstr(settings, "number-up=1") != NULL);
+
+    /* A4, standing or - lying, as a Book or a Calendar, 2 pages on each side, Tray and type */
+    print_twice("AB", "test", "book");
+    print_twice("AC", "test", "calendar");
+    print_twice("A-B", "test", "lying-book");
+    print_twice("A-C", "test", "lying-calendar");
+    print_twice("A2T", "test", "two");
+    if (getenv("OWN_SIZE") != NULL) {
+        print_twice("O", "own", "own");
+        print_twice("O-", "own", "lying-own");
+    }
 }
 
 /* On 640 x 480, with the title of a window manager, the preview goes and all the rest stays. */
