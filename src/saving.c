@@ -220,9 +220,10 @@ static int save_beside(tti_saving *saving, const char *path, const struct stat *
         free(name);
         return error;
     }
+    /* From here on it can be removed, however long the disk takes for the rest. */
+    set_unfinished(saving, name);
     if (old != NULL)
         protect_as(fd, old);
-    set_unfinished(saving, name);
     error = copy_all(saving, fd);
     if (error == 0)
         error = finish(fd);
@@ -300,6 +301,7 @@ static void *work(void *given)
 int tti_saving_start(tti_saving **made, int fd, const char *path, int *system_error)
 {
     tti_saving *saving = calloc(1, sizeof *saving);
+    int error;
 
     *system_error = 0;
     if (saving == NULL)
@@ -312,14 +314,17 @@ int tti_saving_start(tti_saving **made, int fd, const char *path, int *system_er
     saving->path = tti_text_copy(path);
     saving->from = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     saving->bell = saving->from < 0 ? -1 : tti_bell();
-    if (saving->bell < 0)
-        *system_error = errno; /* such as too many open files */
+    error = saving->bell < 0 ? TT_ERROR_SYSTEM : saving->path == NULL ? TT_ERROR_MEMORY : 0;
     count_threads(&running, 1);
     put_in_list(saving);
-    if (saving->path != NULL && saving->bell >= 0 && tti_thread(work, saving) == 0) {
+    if (error == 0)
+        error = tti_thread(work, saving);
+    if (error == 0) {
         *made = saving;
         return 0;
     }
+    if (error == TT_ERROR_SYSTEM)
+        *system_error = errno; /* such as too many open files, or threads */
     take_out_of_list(saving);
     count_threads(&running, -1);
     if (saving->from >= 0)
@@ -327,7 +332,7 @@ int tti_saving_start(tti_saving **made, int fd, const char *path, int *system_er
     if (saving->bell >= 0)
         close(saving->bell);
     clean_up(saving);
-    return *system_error != 0 ? TT_ERROR_SYSTEM : TT_ERROR_MEMORY;
+    return error;
 }
 
 int tti_saving_state(tti_saving *saving, int *system_error)

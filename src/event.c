@@ -390,7 +390,10 @@ int tti_thread(void *(*work)(void *), void *given)
     error = pthread_create(&thread, &attributes, work, given);
     pthread_sigmask(SIG_SETMASK, &before, NULL);
     pthread_attr_destroy(&attributes);
-    return error == 0 ? 0 : TT_ERROR_SYSTEM;
+    if (error == 0)
+        return 0;
+    errno = error;
+    return TT_ERROR_SYSTEM;
 }
 
 static int place_of(int fd)

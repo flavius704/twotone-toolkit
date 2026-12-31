@@ -6,9 +6,9 @@
 
 typedef struct tti_reading tti_reading;
 
-/* From where the descriptor stands to the end. The caller keeps the descriptor. NULL if
- * it cannot start. tt_wait() wakes up when there is something to take. */
-tti_reading *tti_reading_start(int fd);
+/* From where the descriptor stands to the end. The caller keeps the descriptor. 0, or an
+ * error if it cannot start. tt_wait() wakes up when there is something to take. */
+int tti_reading_start(tti_reading **made, int fd);
 /* The next bytes, or NULL if there are none now. Then the state says why: 1 if more will
  * come, 0 if that was all, or an error. The block is the caller's now. */
 tti_block *tti_reading_take(tti_reading *reading, int *state);

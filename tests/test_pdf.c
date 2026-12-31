@@ -432,7 +432,7 @@ static void check_shared(const tti_faces *faces, int number, char *bytes, long l
 
 /* A small font: its tables are answered instead of those of the real one. Glyph 3 is made of 1
  * and 2, and is the last one, so that whoever reads too far reads outside. */
-enum { GLYF, HEAD, HHEA, HMTX, LOCA, MAXP, SMALL_TABLES };
+enum { GLYF, HEAD, HHEA, HMTX, LOCA, MAXP, PREP, SMALL_TABLES };
 static struct {
     unsigned char bytes[80];
     size_t length;
@@ -456,13 +456,15 @@ static void put_place(int entry, uint32_t place)
 
 static FT_Error load_small(FT_Face face, FT_ULong tag, FT_Long from, FT_Byte *to, FT_ULong *length)
 {
-    static const char *const names[] = {"glyf", "head", "hhea", "hmtx", "loca", "maxp"};
+    static const char *const names[] = {"glyf", "head", "hhea", "hmtx", "loca", "maxp", "prep"};
 
     (void)face;
     (void)from;
     for (int i = 0; i < SMALL_TABLES; i++) {
         if (tag != FT_MAKE_TAG(names[i][0], names[i][1], names[i][2], names[i][3]))
             continue;
+        if (small[i].length == 0)
+            return 1;
         if (to != NULL)
             memcpy(to, small[i].bytes, *length);
         *length = small[i].length;
@@ -474,7 +476,7 @@ static FT_Error load_small(FT_Face face, FT_ULong tag, FT_Long from, FT_Byte *to
 static void make_small(int is_long)
 {
     static const unsigned char part[][8] = {{0, 0x21, 0, 1}, {0, 1, 0, 2}}; /* 0x20: one more */
-    static const size_t lengths[] = {12 + 12 + 12 + 28, 54, 36, 2 * 4 + 2 * 2, 0, 32};
+    static const size_t lengths[] = {12 + 12 + 12 + 28, 54, 36, 2 * 4 + 2 * 2, 0, 32, 0};
     static const uint32_t places[] = {0, 12, 24, 36, 64};
 
     memset(small, 0, sizeof small);
@@ -493,12 +495,13 @@ static void make_small(int is_long)
 /* Each damage alone, so that each check has to find its own. */
 static void check_each_damage(void)
 {
-    enum { NOTHING, LENGTH, NUMBER, PLACE };
+    enum { NOTHING, LENGTH, NUMBER, PLACE, ONE_MORE };
     static const struct {
         const char *what;
         int kind, table, at; /* for a place, the entry in loca */
         uint32_t value;
     } damages[] = {{"nothing", NOTHING, 0, 0, 0},
+                   {"nothing, and one table more", ONE_MORE, PREP, 0, 4},
                    {"a letter that ends behind all", PLACE, LOCA, 4, 66},
                    {"a letter far behind all", PLACE, LOCA, 4, 0xFFF0},
                    {"a letter near the end of all numbers", PLACE, LOCA, 4, 0xFFFFFFF0},
@@ -524,11 +527,14 @@ static void check_each_damage(void)
     letters['x'] = (tti_shape){'x', 3, 500};
     letters['y'] = (tti_shape){'y', 2, 500};
     if (tti_faces_find(&faces, "sans", &number) != 0 || faces.all[number]->system == NULL) {
+        fprintf(stderr, "No other font here: the damages one by one are left out\n");
         tti_faces_free(&faces);
         return;
     }
     for (size_t i = 0; i < 2 * sizeof damages / sizeof *damages; i++) {
-        int kind = damages[i / 2].kind, table = damages[i / 2].table, at = damages[i / 2].at;
+        int kind = damages[i / 2].kind;
+        int wanted = kind == NOTHING || kind == ONE_MORE ? 0 : TT_ERROR_SYSTEM;
+        int table = damages[i / 2].table, at = damages[i / 2].at;
         uint32_t value = damages[i / 2].value;
         FT_Error (*real)(FT_Face, FT_ULong, FT_Long, FT_Byte *, FT_ULong *) =
             tti_use.Load_Sfnt_Table;
@@ -536,7 +542,7 @@ static void check_each_damage(void)
         size_t size;
         int error;
         make_small(i % 2);
-        if (kind == LENGTH)
+        if (kind == LENGTH || kind == ONE_MORE)
             small[table].length = value;
         else if (kind == NUMBER)
             put16(table, (size_t)at, value);
@@ -545,12 +551,15 @@ static void check_each_damage(void)
         tti_use.Load_Sfnt_Table = load_small;
         error = tti_truetype_part(faces.all[number], letters, &part, &size);
         tti_use.Load_Sfnt_Table = real;
-        if (error != (kind == NOTHING ? 0 : TT_ERROR_SYSTEM))
+        if (error != wanted)
             fprintf(stderr, "%s, %s places: %d\n", damages[i / 2].what, i % 2 ? "long" : "short",
                     error);
-        CHECK(error == (kind == NOTHING ? 0 : TT_ERROR_SYSTEM));
-        /* Seven tables, and for a quick search in them: 4 * 16, 2 times halved, 3 * 16 left. */
-        CHECK(error != 0 || (size > 12 && memcmp(part + 4, "\0\7\0\100\0\2\0\60", 8) == 0));
+        CHECK(error == wanted);
+        /* Seven tables, and for a quick search in them: 4 * 16, 2 times halved, 3 * 16 left. Or
+         * eight: 8 * 16, 3 times, nothing left. */
+        CHECK(error != 0 || (size > 12 &&
+                             memcmp(part + 4, kind == NOTHING ? "\0\7\0\100\0\2\0\60"
+                                                              : "\0\10\0\200\0\3\0\0", 8) == 0));
         if (error == 0)
             free(part);
     }

@@ -20,26 +20,38 @@ static int window, plain; /* with all colours, and with two */
  * that has a fault. The library calls it just before the new file takes its place. */
 static pthread_mutex_t disk = PTHREAD_MUTEX_INITIALIZER;
 static int is_disk_bad;
-static int disk_delay; /* milliseconds */
+static int is_disk_stuck; /* until this is 0 again */
+static int is_owner_stuck; /* the same, but only for the owner of a file */
 
-static void set_disk(int is_bad, int delay)
+static void set_disk(int is_bad, int is_stuck)
 {
     pthread_mutex_lock(&disk);
     is_disk_bad = is_bad;
-    disk_delay = delay;
+    is_disk_stuck = is_stuck;
+    is_owner_stuck = 0;
     pthread_mutex_unlock(&disk);
+}
+
+/* 1 if the disk has a fault. */
+static int wait_for_disk(const int *is_stuck)
+{
+    int must_wait, is_bad;
+
+    do {
+        nanosleep(&(struct timespec){0, 1000000L}, NULL);
+        pthread_mutex_lock(&disk);
+        must_wait = *is_stuck;
+        is_bad = is_disk_bad;
+        pthread_mutex_unlock(&disk);
+    } while (must_wait);
+    return is_bad;
 }
 
 int fsync(int fd)
 {
-    int is_bad, delay;
+    int is_bad = wait_for_disk(&is_disk_stuck);
 
     (void)fd;
-    pthread_mutex_lock(&disk);
-    is_bad = is_disk_bad;
-    delay = disk_delay;
-    pthread_mutex_unlock(&disk);
-    nanosleep(&(struct timespec){delay / 1000, delay % 1000 * 1000000L}, NULL);
     errno = EIO;
     return is_bad ? -1 : 0;
 }
@@ -54,6 +66,7 @@ int fchown(int fd, uid_t user, gid_t group)
 {
     CHECK(user == (uid_t)-1 && fstat(fd, &before_group) == 0);
     group_given = group;
+    wait_for_disk(&is_owner_stuck);
     errno = EPERM;
     return may_give_group ? 0 : -1;
 }
@@ -474,8 +487,10 @@ static void check_files(void)
  * memory. */
 static void check_too_many_files(void)
 {
+    static int taken[5000];
     int job = start(window, 1);
     struct rlimit before = {0}, now;
+    int count = 0;
     int next_file;
 
     choose_file(job, in_root("many.pdf"));
@@ -485,11 +500,48 @@ static void check_too_many_files(void)
     now = before;
     now.rlim_cur = (rlim_t)next_file;
     CHECK(setrlimit(RLIMIT_NOFILE, &now) == 0);
+    /* The Hurd only looks at the limit when its table is full. */
+    while (count < 5000 && (taken[count] = dup(0)) >= 0)
+        count++;
+    CHECK(count < 5000);
     CHECK(tt_page_done(job) == 0);
     CHECK(wait_for(TT_EVENT_PRINTED).value == TT_ERROR_SYSTEM);
+    while (count > 0)
+        close(taken[--count]);
     CHECK(setrlimit(RLIMIT_NOFILE, &before) == 0 && is_only(""));
     settle();
 }
+
+#ifdef RLIMIT_NPROC
+static void *do_nothing(void *unused) { return unused; }
+
+/* The same if there can be no more threads. Not every system counts them, and not for root. */
+static void check_too_many_threads(void)
+{
+    int job = start(window, 1);
+    struct rlimit before = {0}, now;
+    pthread_t thread;
+
+    choose_file(job, in_root("many.pdf"));
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    CHECK(getrlimit(RLIMIT_NPROC, &before) == 0);
+    now = before;
+    now.rlim_cur = 1;
+    CHECK(setrlimit(RLIMIT_NPROC, &now) == 0);
+    if (pthread_create(&thread, NULL, do_nothing, NULL) == 0) {
+        pthread_join(thread, NULL);
+        fprintf(stderr, "Threads have no limit here: this part is left out\n");
+        CHECK(tt_close(job) == 0);
+    } else {
+        CHECK(tt_page_done(job) == 0);
+        CHECK(wait_for(TT_EVENT_PRINTED).value == TT_ERROR_SYSTEM);
+    }
+    CHECK(setrlimit(RLIMIT_NPROC, &before) == 0 && is_only(""));
+    settle();
+}
+#else
+static void check_too_many_threads(void) {}
+#endif
 
 static void check_names(void)
 {
@@ -516,22 +568,55 @@ static void check_names(void)
     CHECK(tt_close(tt_print(window, text, 0)) == 0);
 }
 
-/* The program ends while the file is written: nothing half stays behind, not even if the disk
- * takes longer than the program waits. */
-static void check_quit(int delay)
+/* The program ends while the file is written: nothing half stays behind. The disk goes on as soon
+ * as nobody wants the file any more, or only when the program has given up waiting for it. */
+static void check_quit(int is_stuck)
 {
     int job = start(window, 1);
 
     choose_file(job, in_root("quit.pdf"));
     CHECK(wait_for(TT_EVENT_PAGE).value == 1);
-    set_disk(0, delay);
+    set_disk(0, 1);
     CHECK(tt_page_done(job) == 0);
     for (int i = 0; i < 100 && is_only(""); i++) /* until the thread writes */
         tt_wait(&event, 20);
     CHECK(!is_only(""));
+    if (!is_stuck) {
+        CHECK(tt_close(job) == 0);
+        set_disk(0, 0);
+    }
     tt_quit();
     CHECK(is_only(""));
     set_disk(0, 0);
+    nanosleep(&(struct timespec){0, 300000000}, NULL); /* now the thread goes on */
+    CHECK(is_only(""));
+}
+
+/* The same, but the disk is stuck when the new file has only just been made. */
+static void check_quit_early(void)
+{
+    int fd = open(in_root("old.pdf"), O_WRONLY | O_CREAT, 0600);
+    int job;
+
+    CHECK(fd >= 0 && write(fd, "old", 3) == 3 && close(fd) == 0);
+    job = start(window, 1);
+    choose_file(job, in_root("old.pdf"));
+    settle();
+    press(button(question_of(question_of(job)), 0)); /* "Replace" */
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    pthread_mutex_lock(&disk);
+    is_owner_stuck = 1;
+    pthread_mutex_unlock(&disk);
+    CHECK(tt_page_done(job) == 0);
+    for (int i = 0; i < 100 && is_only("old.pdf"); i++)
+        tt_wait(&event, 20);
+    CHECK(!is_only("old.pdf"));
+    tt_quit();
+    CHECK(is_only("old.pdf"));
+    set_disk(0, 0);
+    nanosleep(&(struct timespec){0, 300000000}, NULL);
+    CHECK(is_only("old.pdf") && strcmp(file_text(in_root("old.pdf")), "old") == 0);
+    unlink(in_root("old.pdf"));
 }
 
 /* The program takes it back, at every step. No event comes afterwards. */
@@ -650,11 +735,14 @@ int main(void)
     check_files();
     check_access();
     check_too_many_files();
+    check_too_many_threads();
     check_names();
     check_errors();
-    check_quit(200);
+    check_quit(0);
     open_windows();
-    check_quit(2500);
+    check_quit(1);
+    open_windows();
+    check_quit_early();
     CHECK(rmdir(root) == 0);
     return CHECK_RESULT();
 }

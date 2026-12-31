@@ -134,27 +134,32 @@ static void *work(void *given)
 
 /* ---- Outside of it ---- */
 
-tti_reading *tti_reading_start(int fd)
+int tti_reading_start(tti_reading **made, int fd)
 {
     tti_reading *reading = calloc(1, sizeof *reading);
+    int error = TT_ERROR_SYSTEM;
 
     if (reading == NULL)
-        return NULL;
+        return TT_ERROR_MEMORY;
     if (pthread_mutex_init(&reading->lock, NULL) != 0) {
         free(reading);
-        return NULL;
+        return TT_ERROR_MEMORY;
     }
     reading->state = 1;
     reading->fd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     reading->bell = tti_bell();
-    if (reading->fd >= 0 && reading->bell >= 0 && tti_thread(work, reading) == 0)
-        return reading;
+    if (reading->fd >= 0 && reading->bell >= 0)
+        error = tti_thread(work, reading);
+    if (error == 0) {
+        *made = reading;
+        return 0;
+    }
     if (reading->fd >= 0)
         close(reading->fd);
     if (reading->bell >= 0)
         close(reading->bell);
     clean_up(reading);
-    return NULL;
+    return error;
 }
 
 tti_block *tti_reading_take(tti_reading *reading, int *state)

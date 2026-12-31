@@ -67,6 +67,13 @@ These are not our faults, but a program that uses TT/AT can meet them.
   behind. But if a text field had the keyboard, Xlib's input method keeps about 400 KB each
   time (35 KB in the language "C"): closing it would need an answer from the server that is
   gone.
+- **Saving a PDF over another file that has an access control list.** The new file gets the group and
+  the ordinary rights of the old one, but not its list. A list can also change what the ordinary
+  rights mean, and a folder can have one for all new files in it. So where lists are used, look at
+  who can read the file after saving.
+- **A program that ends while a disk does not answer.** An unfinished PDF is removed. If the disk
+  takes longer than about a second only to make the empty file, that one can stay, with a name
+  like `print.part0`.
 - **X: an input method that hangs, or ends in the middle of a question.** Xlib waits for its
   answer without a limit, and the program with it, like every program that uses Xlib for
   this. If the X server is lost meanwhile, the wait ends.

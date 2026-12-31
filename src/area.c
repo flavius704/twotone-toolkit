@@ -547,11 +547,11 @@ int tti_area_is_reading(int index) { return tti_items[index].field->reading != N
 int tti_area_read(int index, int fd)
 {
     tti_field *field = tti_items[index].field;
-    tti_reading *reading = tti_reading_start(fd);
-    int error;
+    tti_reading *reading;
+    int error = tti_reading_start(&reading, fd);
 
-    if (reading == NULL)
-        return TT_ERROR_SYSTEM;
+    if (error != 0)
+        return error;
     error = tti_field_empty(index);
     if (error != 0) {
         tti_reading_stop(reading);
