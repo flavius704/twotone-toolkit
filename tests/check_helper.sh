@@ -21,7 +21,7 @@ options=" $(cat "$CUPS_ROOT/jobs/1.options") "
 echo "$options"
 for wanted in number-up=1 page-border=none outputorder=normal nomirror nofit-to-page nolandscape \
     sides=two-sided-short-edge InputSlot=Manual PageSize=A4 copies=2 \
-    page-ranges=1-2147483647 orientation-requested=3; do
+    page-ranges=1-2147483647 orientation-requested=7; do
     case $options in
     *" $wanted "*) ;;
     *) echo "$wanted did not arrive"; exit 1 ;;
