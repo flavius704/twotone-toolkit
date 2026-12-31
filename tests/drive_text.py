@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Types into text fields, with several keyboards, and copies to and from other
 programs. Usage: drive_text.py PROGRAM"""
+import fcntl
 import os
 import re
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -77,12 +79,12 @@ def other_program(selected, *arguments):
     return ["xclip", "-selection", "primary" if selected else "clipboard", *arguments]
 
 
-def paste_into(selected, data, wait=True):
+def paste_into(selected, data, wait=True, env=FOREIGN):
     """Another program copies this."""
     how = ("wl-copy", "--foreground", "--type", "text/plain;charset=utf-8") \
         if MANAGER == "sway" else ("-quiet", "-t", "UTF8_STRING")
     process = start(other_program(selected, *how), stdin=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL, env=FOREIGN)
+                    stderr=subprocess.DEVNULL, env=env)
     try:
         process.stdin.buffer.write(data)
         process.stdin.close()
@@ -95,6 +97,11 @@ def paste_into(selected, data, wait=True):
             "the other program")
         time.sleep(0.2)  # until Xwayland has heard of it, too
     return process
+
+
+def ours(source):
+    """What we copied is on the clipboard: then the program that had it before ends."""
+    wait_until(lambda: source.poll() is not None, "our text on the clipboard")
 
 
 # How the other program takes what is on the clipboard.
@@ -220,6 +227,7 @@ def much(user):
     alive(limit, "typing in a large text")
     user.do("key a ctrl", "key c ctrl")
     alive(limit, "copying a large text")
+    ours(source)
     taken = subprocess.Popen(other_program(False, *TAKE), env=FOREIGN, stdout=subprocess.PIPE)
     read = []
     thread = threading.Thread(target=lambda: read.append(taken.stdout.read()))
@@ -234,7 +242,34 @@ def much(user):
     # program it comes from: xclip's, too.
     if read[0] != whole + b"x" and not through_sway:
         sys.exit(f"of our large text went {len(read[0])} bytes")
-    source.kill()
+    user.do("key Tab shift")
+    program.empty()
+
+
+def slowly(user):
+    """The other program is a little late with every small part. We go on as soon as it does, and
+    not only with the next picture: that would take ten times as long."""
+    whole = b"0123456789 abcdefghi\n" * 500000
+    with tempfile.TemporaryDirectory() as folder:
+        used = os.path.join(folder, "used")
+        os.symlink(os.path.join(os.path.dirname(os.path.abspath(__file__)), "slow_cat.py"),
+                   os.path.join(folder, "cat"))
+        slow = dict(FOREIGN, PATH=folder + os.pathsep + os.environ["PATH"], SLOW_CAT=used)
+        source = paste_into(False, whole, env=slow)
+        user.do("key Tab", "key v ctrl")
+        wait_until(lambda: program.ask()["area"][0] == len(whole), "a text from a slow program", 4)
+        user.do("key End ctrl", "key x", "key a ctrl", "key c ctrl")
+        ours(source)
+        with open(os.path.join(folder, "taken"), "w+b") as file:
+            taken = start(other_program(False, *TAKE), env=slow, stdout=file)
+            wait_until(lambda: program.ask() and taken.poll() is not None,
+                       "a text to a slow program", 4)
+            file.seek(0)
+            if file.read() != whole + b"x":
+                sys.exit("a slow program did not get the whole text")
+        # Once for what we copied, once for what we pasted, once for what we gave away.
+        if not os.path.exists(used) or os.path.getsize(used) != 3:
+            print("Not tested, because wl-clipboard does not use cat: slow programs")
     user.do("key Tab shift")
     program.empty()
 
@@ -281,5 +316,8 @@ if all(map(shutil.which, ("wl-copy", "wl-paste") if MANAGER == "sway" else ("xcl
     never(american)
     too_long(american)
     much(american)
+    # Only Linux lets us choose the size of a pipe.
+    if "WAYLAND_DISPLAY" in os.environ and hasattr(fcntl, "F_SETPIPE_SZ"):
+        slowly(american)
 else:
     print("Not tested, because wl-clipboard or xclip is not installed: the clipboard")

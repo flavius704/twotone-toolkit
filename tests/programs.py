@@ -112,7 +112,8 @@ def start(command, **options):
     # Whoever still needs one that has ended has it. Otherwise its pipe goes with it: with a
     # thousand of them open, Linux makes all new pipes of the user tiny.
     started[:] = [process for process in started if process.poll() is None]
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, **options)
+    options.setdefault("stdout", subprocess.PIPE)
+    process = subprocess.Popen(command, text=True, **options)
     started.append(process)
     is_starting = False
     if is_stopped:

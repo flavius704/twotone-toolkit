@@ -831,9 +831,11 @@ static struct zwp_primary_selection_source_v1 *selected_source;
 static const char *const text_types[] = {"text/plain;charset=utf-8", "UTF8_STRING", "text/plain"};
 enum { TEXT_TYPES = 3 };
 
-/* Texts that are on their way through a pipe. The other end can be slow, or never do
- * anything, so nothing here waits. */
-enum { SENDS_MOST = 8, PATIENCE = 10000 /* milliseconds */ };
+/* Texts that are on their way through a pipe. The other end can be slow, or never do anything, so
+ * the windows get their turn again after TURN. A pipe can hold 64 KB, or only 4: if the other end
+ * is at work, it has room again very soon, and waiting for the next pulse each time would make a
+ * large text take minutes. Milliseconds. */
+enum { SENDS_MOST = 8, PATIENCE = 10000, TURN = 10, MOMENT = 2 };
 typedef struct {
     tti_pieces text; /* empty: not in use */
     int64_t done;
@@ -1026,8 +1028,24 @@ static void end_send(wayland_send_job *job)
     memset(job, 0, sizeof *job);
 }
 
+/* Whether the other end of a pipe has done something within a moment. */
+static int moves_soon(int fd, short what)
+{
+    struct pollfd end = {fd, what, 0};
+
+    return poll(&end, 1, MOMENT) > 0;
+}
+
+/* Something came or went during the last turn, so it is worth coming back at once. */
+static int is_moving(int64_t until)
+{
+    return tti_clock_ms() < until - PATIENCE + 2 * TURN;
+}
+
 static void continue_send(wayland_send_job *job)
 {
+    int64_t turn_ends = tti_clock_ms() + TURN;
+
     while (job->done < job->text.length) {
         int64_t length;
         const char *bytes = tti_pieces_at(&job->text, job->done, &length);
@@ -1035,13 +1053,14 @@ static void continue_send(wayland_send_job *job)
         if (written > 0) {
             job->done += written;
             job->until = tti_clock_ms() + PATIENCE;
-        } else if (written < 0 && errno == EINTR) {
-            continue;
         } else if (written < 0 && errno == EAGAIN && tti_clock_ms() < job->until) {
-            return;
-        } else {
+            if (!moves_soon(job->fd, POLLOUT))
+                return;
+        } else if (written >= 0 || errno != EINTR) {
             break;
         }
+        if (job->done < job->text.length && tti_clock_ms() >= turn_ends)
+            return;
     }
     end_send(job);
 }
@@ -1088,9 +1107,9 @@ static void close_answer(void)
 
 static void continue_answer(void)
 {
-    enum { AT_ONCE = 64 }; /* parts; the windows have to stay alive as well */
+    int64_t turn_ends = tti_clock_ms() + TURN;
 
-    for (int i = 0; answer.is_open && i < AT_ONCE; i++) {
+    while (answer.is_open && tti_clock_ms() < turn_ends) {
         ssize_t count = read(answer.fd, answer_bytes, sizeof answer_bytes);
         if (count > 0) {
             answer.until = tti_clock_ms() + PATIENCE;
@@ -1100,8 +1119,11 @@ static void continue_answer(void)
         }
         if (count < 0 && errno == EINTR)
             continue;
-        if (count < 0 && errno == EAGAIN && tti_clock_ms() < answer.until)
-            return;
+        if (count < 0 && errno == EAGAIN && tti_clock_ms() < answer.until) {
+            if (!moves_soon(answer.fd, POLLIN))
+                return;
+            continue;
+        }
         close_answer();
         tti_clipboard_end(count == 0);
     }
@@ -1113,6 +1135,14 @@ static int has_transfers(void)
         if (sends[i].text.length != 0)
             return 1;
     return answer.is_open;
+}
+
+static int has_moving_transfers(void)
+{
+    for (int i = 0; i < SENDS_MOST; i++)
+        if (sends[i].text.length != 0 && is_moving(sends[i].until))
+            return 1;
+    return answer.is_open && is_moving(answer.until);
 }
 
 static void continue_transfers(void)
@@ -1353,6 +1383,8 @@ static void keep_pulse(void)
  * on, too: a new picture that is due may fail for want of memory. */
 static int wayland_patience(void)
 {
+    if (has_moving_transfers())
+        return 0;
     return has_transfers() || (repeat.code >= 0 && pulse == NULL) ? 20 : -1;
 }
 
