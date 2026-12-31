@@ -211,7 +211,7 @@ set_target_properties(twotone_static PROPERTIES OUTPUT_NAME twotone)
 foreach(library twotone twotone_static)
     target_include_directories(${library} PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/include> $<INSTALL_INTERFACE:include>)
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include> $<INSTALL_INTERFACE:include>)
 endforeach()
 target_link_libraries(twotone PRIVATE ${libraries})
 # Only what we really use: wayland-client.pc asks for libm, and we do not.
@@ -226,7 +226,7 @@ configure_file(tools/twotone.pc.in twotone.pc @ONLY)
 
 install(TARGETS twotone twotone_static
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES include/twotone.h ${CMAKE_BINARY_DIR}/include/twotone_options.h
+install(FILES include/twotone.h ${CMAKE_CURRENT_BINARY_DIR}/include/twotone_options.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/twotone.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 install(FILES README.md LICENSE THIRD-PARTY-NOTICES.md DESTINATION ${CMAKE_INSTALL_DOCDIR})

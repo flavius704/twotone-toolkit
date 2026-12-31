@@ -163,6 +163,10 @@ static void finish_making(tti_print *print)
     int system_error;
     int error;
 
+    if (print->count == 0) { /* a PDF file without a page is none */
+        end(print, TT_ERROR_VALUE, "There is no page to print");
+        return;
+    }
     tti_pdf_finish(print->pdf, print->name);
     error = tti_pdf_error(print->pdf, &system_error);
     if (error != 0) {
@@ -290,6 +294,8 @@ int tti_print_open(tti_print **made, int window, const char *name, int flags)
     if (print == NULL)
         return TT_ERROR_MEMORY;
     snprintf(title, sizeof title, "Print \"%s\"", name);
+    if (strlen(title) > TTI_TITLE_MOST) /* the name is long enough to know what it is */
+        snprintf(title, sizeof title, "Print");
     print->dialog = tt_dialog(window, title);
     if (print->dialog < 0) {
         error = print->dialog;
@@ -335,7 +341,8 @@ int tti_print_open(tti_print **made, int window, const char *name, int flags)
 void tti_print_free(tti_print *print)
 {
     stop_making(print);
-    tti_saving_stop(print->saving);
+    if (print->saving != NULL)
+        tti_saving_stop(print->saving);
     tti_drawing_free(&print->drawing);
     tti_faces_free(&print->faces);
     free(print->name);
@@ -344,20 +351,40 @@ void tti_print_free(tti_print *print)
     free(print);
 }
 
+void tti_print_stop(void) { tti_saving_wait(); }
+
+/* Where the ending begins, as in "notes.txt", or the end of the name. "Dr. Smith" and "2024.12"
+ * have none. */
+static char *ending_of(char *name)
+{
+    enum { MOST = 5 };
+    static const char letters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    static const char digits[] = "0123456789";
+    char *point = strrchr(name, '.');
+    size_t length = point == NULL ? 0 : strlen(point + 1);
+
+    if (length == 0 || length > MOST || strpbrk(point + 1, letters) == NULL)
+        return name + strlen(name);
+    for (const char *c = point + 1; *c != '\0'; c++)
+        if (strchr(letters, *c) == NULL && strchr(digits, *c) == NULL)
+            return name + strlen(name);
+    return point;
+}
+
 /* "notes.txt" becomes "notes.pdf". */
 static void ask_where(tti_print *print)
 {
     char name[TTI_TITLE_MOST + 10];
-    char *point;
+    const char *start = print->name + strspn(print->name, "."); /* no hidden file */
 
-    snprintf(name, sizeof name - 4, "%s", print->name);
+    snprintf(name, sizeof name - 4, "%s", start);
     for (char *c = name; *c != '\0'; c++)
         if (*c == '/' || *c == '\n')
             *c = '-';
-    point = strrchr(name, '.');
-    if (point == NULL || point == name)
-        point = name + strlen(name);
-    memcpy(point, ".pdf", 5);
+    *ending_of(name) = '\0';
+    if (name[0] == '\0')
+        snprintf(name, sizeof name - 4, "Document");
+    memcpy(name + strlen(name), ".pdf", 5);
     print->question = tt_ask_file(print->dialog, TT_FILE_SAVE, "Save as PDF file", name,
                                   "PDF files (*.pdf)\nAll files (*)");
     if (print->question < 0) {
@@ -392,8 +419,11 @@ void tti_print_event(tti_print *print, const tt_event *event)
         ask_where(print);
     else if (event->type == TT_EVENT_CLOSE ||
              (event->type == TT_EVENT_PRESS && event->item == print->cancel)) {
-        if (print->saving == NULL || !tti_saving_is_last_step(print->saving))
-            end(print, 0, NULL);
+        /* Too late if the file is there already: then it is not cancelled, but done. */
+        if (print->saving != NULL && !tti_saving_cancel(print->saving))
+            return;
+        print->saving = NULL;
+        end(print, 0, NULL);
     }
 }
 

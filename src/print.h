@@ -17,6 +17,8 @@ void tti_print_event(tti_print *print, const tt_event *event);
 /* When there is nothing else to do: tells the program what it should do next. 1 if there is an
  * event for it now. */
 int tti_print_go_on(tti_print *print);
+/* tt_quit(), when all windows are closed. */
+void tti_print_stop(void);
 /* Where it went, or why it did not. */
 const char *tti_print_words(const tti_print *print);
 

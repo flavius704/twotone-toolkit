@@ -17,6 +17,7 @@ enum { CMAP, CVT, FPGM, GLYF, HEAD, HHEA, HMTX, LOCA, MAXP, PREP, TABLES };
 /* In the order that a font file needs. */
 static const char *const names[TABLES] = {"cmap", "cvt ", "fpgm", "glyf", "head",
                                           "hhea", "hmtx", "loca", "maxp", "prep"};
+enum { TABLE_MOST = 0x20000000 }; /* bytes. No font has that, and no sum of it is too large */
 enum { HEAD_LEAST = 54, HHEA_LENGTH = 36, MAXP_LEAST = 32 };
 
 typedef struct {
@@ -46,7 +47,8 @@ static unsigned char *more(table *t, size_t length)
 {
     if (t->room - t->length < length) {
         size_t room = 2 * t->room + length + 64;
-        unsigned char *larger = t->is_failed ? NULL : realloc(t->bytes, room);
+        int fits = !t->is_failed && length < TABLE_MOST && t->room < TABLE_MOST;
+        unsigned char *larger = fits ? realloc(t->bytes, room) : NULL;
         if (larger == NULL) {
             t->is_failed = 1;
             return NULL;
@@ -144,6 +146,8 @@ static int take_parts(work *w, size_t start, size_t length)
     return at <= length;
 }
 
+enum { BOX_MOST = 200 }; /* bytes, for the first glyph, which is ours */
+
 /* 0 if the font is damaged. */
 static int take_glyph(work *w, unsigned old)
 {
@@ -161,6 +165,10 @@ static int take_glyph(work *w, unsigned old)
         return 0;
     if (from == end) /* a space */
         return 1;
+    /* Each glyph is taken once. So together they can only be larger than the old table if it says
+     * of many of them that they are the same large one. */
+    if (start + (end - from) > w->old[GLYF].length + 4 * (size_t)w->count + BOX_MOST)
+        return 0;
     add(to, w->old[GLYF].bytes + from, end - from);
     if (to->is_failed || ((get16(to, start) & 0x8000) && !take_parts(w, start, end - from)))
         return 0;

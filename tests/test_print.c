@@ -6,12 +6,43 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 static char root[] = "/tmp/twotone-print-test-XXXXXX";
 static int window, plain; /* with all colours, and with two */
+
+/* This stands before the one of the system, also for the library: a disk that takes its time, or
+ * that has a fault. The library calls it just before the new file takes its place. */
+static pthread_mutex_t disk = PTHREAD_MUTEX_INITIALIZER;
+static int is_disk_bad;
+static int is_disk_slow;
+
+int fsync(int fd)
+{
+    (void)fd;
+    pthread_mutex_lock(&disk);
+    pthread_mutex_unlock(&disk);
+    if (is_disk_slow)
+        nanosleep(&(struct timespec){0, 200000000}, NULL);
+    errno = EIO;
+    return is_disk_bad ? -1 : 0;
+}
+
+/* The library calls it when all is written, to give the new file the mode of the old one. What
+ * could others do with it until then? */
+static mode_t mode_before, mode_after;
+
+int fchmod(int fd, mode_t mode)
+{
+    struct stat about;
+
+    mode_after = mode;
+    mode_before = fstat(fd, &about) == 0 ? about.st_mode & 0777 : 0;
+    return 0;
+}
 
 static const char *in_root(const char *name)
 {
@@ -211,6 +242,41 @@ static void check_unknown(void)
     unlink(in_root("b.pdf"));
 }
 
+/* A PDF file must have a page. The old file is not replaced by nothing. */
+static void check_nothing(void)
+{
+    int job = start(window, -1);
+    tt_event next;
+
+    choose_file(job, in_root("none.pdf"));
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    CHECK(tt_set_pages(job, 0, 0) == 0 && tt_page_done(job) == 0);
+    next = wait_for(TT_EVENT_PRINTED);
+    CHECK(next.value == TT_ERROR_VALUE && has_words(job, "There is no page to print"));
+    settle();
+    CHECK(is_only("a.pdf"));
+}
+
+/* One page into this file, from beginning to end. Returns the result. */
+static int print_into(const char *path)
+{
+    int job = start(window, 1);
+    int question;
+    int result;
+
+    choose_file(job, path);
+    settle();
+    question = question_of(job); /* the file is there already */
+    if (question != 0 && question_of(question) != 0) {
+        press(button(question_of(question), 0));
+        CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    }
+    CHECK(tt_page_done(job) == 0);
+    result = wait_for(TT_EVENT_PRINTED).value;
+    settle();
+    return result;
+}
+
 /* What is set before the first page holds at the start of each one. */
 static void check_styles(void)
 {
@@ -244,7 +310,6 @@ static void check_styles(void)
 static void check_giving_up(void)
 {
     tt_event next;
-    struct stat about;
     FILE *file = fopen(in_root("old.pdf"), "wb");
     int job;
 
@@ -297,8 +362,98 @@ static void check_giving_up(void)
     CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
     settle();
     CHECK(is_only("old.pdf") && strncmp(file_text(in_root("old.pdf")), "%PDF", 4) == 0);
-    CHECK(stat(in_root("old.pdf"), &about) == 0 && (about.st_mode & 0777) == 0640);
+    CHECK(mode_after == 0640);
     unlink(in_root("old.pdf"));
+}
+
+/* Cancelled at the last moment, by a program that is slow after that. */
+static void check_late_cancel(void)
+{
+    int job = start(window, 1);
+
+    choose_file(job, in_root("late.pdf"));
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    pthread_mutex_lock(&disk);
+    CHECK(tt_page_done(job) == 0);
+    for (int i = 0; i < 100 && is_only(""); i++) /* until the thread writes */
+        tt_wait(&event, 20);
+    press(button(job, CANCEL));
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 0);
+    pthread_mutex_unlock(&disk);
+    nanosleep(&(struct timespec){0, 300000000}, NULL);
+    CHECK(is_only(""));
+    settle();
+}
+
+static void check_files(void)
+{
+    char name[300];
+    struct stat about;
+    int fd;
+
+    /* A disk with a fault: the old file is still the old one. */
+    fd = open(in_root("old.pdf"), O_WRONLY | O_CREAT, 0600);
+    CHECK(fd >= 0 && write(fd, "old", 3) == 3 && close(fd) == 0);
+    is_disk_bad = 1;
+    CHECK(print_into(in_root("old.pdf")) == TT_ERROR_SYSTEM);
+    is_disk_bad = 0;
+    CHECK(is_only("old.pdf") && strcmp(file_text(in_root("old.pdf")), "old") == 0);
+    /* A link stays one, and the file behind it is new. */
+    CHECK(symlink("old.pdf", in_root("link.pdf")) == 0);
+    CHECK(print_into(in_root("link.pdf")) == 1);
+    CHECK(lstat(in_root("link.pdf"), &about) == 0 && S_ISLNK(about.st_mode) && mode_before == 0600);
+    CHECK(strncmp(file_text(in_root("old.pdf")), "%PDF", 4) == 0);
+    CHECK(stat(in_root("old.pdf"), &about) == 0 && (about.st_mode & 0777) == 0600);
+    unlink(in_root("old.pdf")); /* now it leads nowhere */
+    CHECK(print_into(in_root("link.pdf")) == TT_ERROR_SYSTEM);
+    CHECK(is_only("link.pdf"));
+    unlink(in_root("link.pdf"));
+    /* The longest name that there can be. */
+    memset(name, 'x', 255);
+    memcpy(name + 251, ".pdf", 5);
+    CHECK(print_into(in_root(name)) == 1 && is_only(name));
+    unlink(in_root(name));
+}
+
+static void check_names(void)
+{
+    static const char *const names[][2] = {
+        {"notes.txt", "notes.pdf"},       {"Dr. Smith's letter", "Dr. Smith's letter.pdf"},
+        {"2024.12.31", "2024.12.31.pdf"}, {"", "Document.pdf"},
+        {"..", "Document.pdf"},           {".profile", "profile.pdf"},
+        {"a/b.c", "a-b.pdf"}};
+    char text[1100];
+
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        int job = tt_print(window, names[i][0], 0);
+        CHECK(wait_for(TT_EVENT_PAPER).item == job && tt_set_pages(job, 1, 0) == 0);
+        settle();
+        press(button(job, SAVE));
+        settle();
+        tt_text(part(question_of(job), TTI_FIELD, 1), text, sizeof text);
+        CHECK(strcmp(text, names[i][1]) == 0);
+        CHECK(tt_close(job) == 0);
+        settle();
+    }
+    memset(text, 'x', 1000);
+    text[1000] = '\0';
+    CHECK(tt_close(tt_print(window, text, 0)) == 0);
+}
+
+/* The program ends while the file is written: nothing half stays behind. */
+static void check_quit(void)
+{
+    int job = start(window, 1);
+
+    choose_file(job, in_root("quit.pdf"));
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    is_disk_slow = 1;
+    CHECK(tt_page_done(job) == 0);
+    for (int i = 0; i < 100 && is_only(""); i++) /* until the thread writes */
+        tt_wait(&event, 20);
+    CHECK(!is_only(""));
+    tt_quit();
+    CHECK(is_only(""));
 }
 
 /* The program takes it back, at every step. No event comes afterwards. */
@@ -345,7 +500,7 @@ static void check_errors(void)
     memset(long_name, 'x', sizeof long_name);
     long_name[sizeof long_name - 1] = '\0';
     CHECK(tt_print(window, NULL, 0) == TT_ERROR_VALUE);
-    CHECK(tt_print(window, long_name, 0) == TT_ERROR_VALUE);
+    CHECK(tt_print(window, long_name, 0) == TT_ERROR_VALUE); /* 1999 bytes */
     CHECK(tt_print(window, "x", 2) == TT_ERROR_VALUE);
     CHECK(tt_print(0, "x", 0) == TT_ERROR_HANDLE);
     CHECK(tt_paper(window, &paper) == TT_ERROR_HANDLE);
@@ -403,11 +558,15 @@ int main(void)
     settle();
     check_way();
     check_unknown();
+    check_nothing();
     check_styles();
     check_giving_up();
     check_closing();
+    check_late_cancel();
+    check_files();
+    check_names();
     check_errors();
-    tt_quit();
+    check_quit();
     CHECK(rmdir(root) == 0);
     return CHECK_RESULT();
 }

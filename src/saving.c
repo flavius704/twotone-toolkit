@@ -10,10 +10,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 struct tti_saving {
@@ -25,6 +27,21 @@ struct tti_saving {
     int is_last_step;
     int is_unwanted;
 };
+
+/* How many threads there are. */
+static pthread_mutex_t count_lock = PTHREAD_MUTEX_INITIALIZER;
+static int running;
+
+static int count_running(int change)
+{
+    int count;
+
+    pthread_mutex_lock(&count_lock);
+    running += change;
+    count = running;
+    pthread_mutex_unlock(&count_lock);
+    return count;
+}
 
 static void clean_up(tti_saving *saving)
 {
@@ -45,13 +62,30 @@ static int is_unwanted(tti_saving *saving)
     return answer;
 }
 
+/* If somebody at the other end of a pipe has gone, there is a signal, too. All of them are held
+ * back in this thread, and this one must not be there any more when it ends. */
+static void forget_broken_pipe(void)
+{
+    sigset_t pipe_only, waiting;
+    int taken;
+
+    sigemptyset(&pipe_only);
+    sigaddset(&pipe_only, SIGPIPE);
+    if (sigpending(&waiting) == 0 && sigismember(&waiting, SIGPIPE) == 1)
+        sigwait(&pipe_only, &taken);
+}
+
 /* 0, or errno. */
 static int write_all(int fd, const char *bytes, size_t length)
 {
     while (length > 0) {
         ssize_t count = write(fd, bytes, length);
-        if (count < 0 && errno != EINTR)
-            return errno;
+        if (count < 0 && errno != EINTR) {
+            int error = errno;
+            if (error == EPIPE)
+                forget_broken_pipe();
+            return error;
+        }
         if (count > 0) {
             bytes += count;
             length -= (size_t)count;
@@ -91,15 +125,18 @@ static int finish(int fd)
     return error;
 }
 
-/* A new file beside the other. */
-static int open_beside(const char *path, char *name, size_t size)
+/* A new file in the same folder. Its name is short, because that of the other can already be as
+ * long as a name may be. Nobody may read it who could not read the old one. */
+static int open_beside(const char *path, mode_t mode, char *name, size_t size)
 {
     enum { TRIES = 100 };
+    const char *slash = strrchr(path, '/');
+    int folder = slash == NULL ? 0 : (int)(slash - path) + 1;
 
     for (int i = 0; i < TRIES; i++) {
         int fd;
-        snprintf(name, size, "%s.part%d", path, i);
-        fd = open(name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+        snprintf(name, size, "%.*sprint.part%d", folder, path, i);
+        fd = open(name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
         if (fd >= 0 || errno != EEXIST)
             return fd;
     }
@@ -116,20 +153,20 @@ static int may_replace(tti_saving *saving)
 
 static int save_beside(tti_saving *saving, const char *path, const struct stat *old)
 {
-    size_t size = strlen(path) + 20;
+    size_t size = strlen(path) + 30;
     char *name = malloc(size);
     int error;
     int fd;
 
     if (name == NULL)
         return ENOMEM;
-    fd = open_beside(path, name, size);
+    fd = open_beside(path, old != NULL ? old->st_mode & 0777 : 0666, name, size);
     if (fd < 0) {
         error = errno;
         free(name);
         return error;
     }
-    if (old != NULL) /* for whom it was before. If that fails, it is no fault */
+    if (old != NULL) /* the rest of the old mode. If that fails, it is no fault */
         fchmod(fd, old->st_mode & 0777);
     error = copy_all(saving, fd);
     if (error == 0)
@@ -167,6 +204,8 @@ static int save(tti_saving *saving)
         close(fd);
         return error;
     }
+    if (!is_there && lstat(saving->path, &old) == 0) /* a link that leads nowhere */
+        return ENOENT;
     /* If it is a link, the file that it leads to is the one to replace. */
     real = is_there ? realpath(saving->path, NULL) : NULL;
     error = save_beside(saving, real != NULL ? real : saving->path, is_there ? &old : NULL);
@@ -189,6 +228,7 @@ static void *work(void *given)
     pthread_mutex_unlock(&saving->lock);
     if (is_forgotten)
         clean_up(saving);
+    count_running(-1);
     tti_ring(bell);
     close(bell);
     return NULL;
@@ -210,9 +250,11 @@ tti_saving *tti_saving_start(int fd, const char *path)
     saving->path = tti_text_copy(path);
     saving->from = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     saving->bell = tti_bell();
+    count_running(1);
     if (saving->path != NULL && saving->from >= 0 && saving->bell >= 0 &&
         tti_thread(work, saving) == 0)
         return saving;
+    count_running(-1);
     if (saving->from >= 0)
         close(saving->from);
     if (saving->bell >= 0)
@@ -232,26 +274,34 @@ int tti_saving_state(tti_saving *saving, int *system_error)
     return state;
 }
 
-int tti_saving_is_last_step(tti_saving *saving)
+int tti_saving_cancel(tti_saving *saving)
 {
-    int answer;
+    int is_too_late;
 
     pthread_mutex_lock(&saving->lock);
-    answer = saving->is_last_step && saving->state == 1;
+    is_too_late = saving->is_last_step || saving->state != 1;
+    if (!is_too_late)
+        saving->is_unwanted = 1;
     pthread_mutex_unlock(&saving->lock);
-    return answer;
+    return !is_too_late;
 }
 
 void tti_saving_stop(tti_saving *saving)
 {
     int is_over;
 
-    if (saving == NULL)
-        return;
     pthread_mutex_lock(&saving->lock);
     is_over = saving->state != 1;
     saving->is_unwanted = 1;
     pthread_mutex_unlock(&saving->lock);
     if (is_over) /* otherwise the thread does it */
         clean_up(saving);
+}
+
+void tti_saving_wait(void)
+{
+    enum { TRIES = 100 };
+
+    for (int i = 0; i < TRIES && count_running(0) > 0; i++)
+        nanosleep(&(struct timespec){0, 10 * 1000000L}, NULL);
 }

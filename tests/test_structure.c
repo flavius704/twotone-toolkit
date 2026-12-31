@@ -409,6 +409,8 @@ static void check_chosen_row(void)
     CHECK(tt_set_value(list, 10) == 0 && rows_before(list) == 2);
     CHECK(tt_set_value(list, 39) == 0 && rows_before(list) == 4);
     CHECK(tt_set_value(list, 0) == 0 && rows_before(list) == 0);
+    CHECK(tt_set_value(list, 4) == 0 && rows_before(list) == 4); /* also at the top */
+    CHECK(item_of(list)->offset == 0);
     /* Who has scrolled away is left there. */
     tti_input_scroll_to(tti_item_find(list), 20 * TTI_ROW_HEIGHT);
     resize(window, 300, 3 * TTI_ROW_HEIGHT + 2 * TTI_MARGIN + 10);

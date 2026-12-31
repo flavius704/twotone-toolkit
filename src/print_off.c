@@ -26,6 +26,8 @@ int tti_print_question(const tti_print *print)
     return 0;
 }
 
+void tti_print_stop(void) {}
+
 void tti_print_event(tti_print *print, const tt_event *event) { (void)print, (void)event; }
 
 int tti_print_go_on(tti_print *print)

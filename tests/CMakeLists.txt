@@ -38,7 +38,9 @@ if(TWOTONE_TRUETYPE)
 endif()
 
 if(TWOTONE_CUPS)
-    twotone_test(test_pdf)
+    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/drawn)
+    twotone_test(test_pdf ${CMAKE_CURRENT_SOURCE_DIR}/pictures/page.pdf
+        ${CMAKE_CURRENT_BINARY_DIR}/drawn/page.pdf)
     if(TWOTONE_TRUETYPE)
         target_compile_definitions(test_pdf PRIVATE TWOTONE_TRUETYPE)
         target_include_directories(test_pdf PRIVATE ${TRUETYPE_INCLUDE_DIRS})

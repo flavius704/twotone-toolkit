@@ -1043,6 +1043,8 @@ const char *text = "A long line, which does not fit into 200 units";
 tt_draw_font(print, "sans", 20);
 for (int y = 0; *text != '\0'; y += 20) {
     int bytes = tt_draw_fitting(print, text, -1, 200);
+    if (bytes < 1)
+        break; /* an error */
     tt_draw_text(print, 0, y, text, bytes);
     text += bytes;
 }

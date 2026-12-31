@@ -352,4 +352,8 @@ void tti_window_focused(int window)
         tti_chooser_focused(questions[window].chooser);
 }
 
-void tti_ask_stop(void) { tti_chooser_stop(); }
+void tti_ask_stop(void)
+{
+    tti_chooser_stop();
+    tti_print_stop();
+}

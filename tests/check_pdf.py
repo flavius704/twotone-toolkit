@@ -44,16 +44,43 @@ def fonts():
     return found
 
 
+def ink(path):
+    """The box around everything black on the first page, in units of a window: 96 are an inch."""
+    picture = subprocess.run(["pdftoppm", "-r", "96", "-gray", "-singlefile", path], check=True,
+                             stdout=subprocess.PIPE).stdout
+    _, width, height, _ = picture.split(maxsplit=4)[:4]
+    width, height = int(width), int(height)
+    pixels = picture[-width * height:]
+    rows = [y for y in range(height) if min(pixels[y * width:(y + 1) * width]) < 128]
+    columns = [x for x in range(width) if min(pixels[x::width]) < 128]
+    return columns[0], rows[0], columns[-1] + 1, rows[-1] + 1
+
+
+def check_size(program, folder, font):
+    """Are letters as wide and as high as the program believes?"""
+    text = os.path.join(folder, "wide")
+    with open(text, "w", encoding="utf-8") as file:
+        file.write("HHHH\n")
+    result = run(program, folder, font, text, "wide", "100")
+    width = int(result.split()[0])
+    left, top, right, bottom = ink(os.path.join(folder, "wide.pdf"))
+    start = 20 / 25.4 * 96  # the margin
+    assert start - 1 <= left < start + 15 and top > 15 / 25.4 * 96, (font, left, top)
+    lean = 8 if "talic" in font or "blique" in font else 1  # those reach out of their width
+    assert width - 15 < right - start <= width + lean, f"{font}: {right - start} of {width}"
+    assert 55 < bottom - top < 80, f"{font}: {bottom - top} high"
+
+
 def check(program, folder, font, number):
     name = f"text{number}"
     path = os.path.join(folder, name + ".pdf")
     text = os.path.join(folder, "text")
-    result = subprocess.run([program, folder, font, text, name], stdout=subprocess.PIPE)
+    result = subprocess.run([program, folder, font, text, name, "12"], stdout=subprocess.PIPE)
     if result.returncode == LEAVE_OUT:
         print(f"{font}: not on this system")
         return True
     assert result.returncode == 0, font
-    kind = result.stdout.decode().strip()
+    kind = result.stdout.decode().split(maxsplit=1)[1].strip()
     print(f"{font or 'Terminus'}: {kind}, {os.path.getsize(path)} bytes")
     expected = words(open(text, encoding="utf-8").read())
     if shutil.which("pdftotext"):
@@ -62,6 +89,7 @@ def check(program, folder, font, number):
         assert rows and all(kind in row for row in rows), rows
         # The columns are "emb", "sub" and "uni", and then two numbers.
         assert all(row.split()[-5] == "yes" and row.split()[-3] == "yes" for row in rows), rows
+        check_size(program, folder, font)
     if shutil.which("mutool"):
         assert words(run("mutool", "draw", "-q", "-F", "txt", path)) == expected, f"{font}: mutool"
     if shutil.which("qpdf"):

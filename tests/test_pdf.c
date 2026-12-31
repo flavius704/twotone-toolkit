@@ -241,6 +241,76 @@ static void check_much(void)
     tti_drawing_free(&drawing);
 }
 
+/* ---- One page with everything on it ---- */
+
+/* Every kind of thing in a place of its own. Whoever changes how pages are written has to look at
+ * the new file, and stores it only if it is right:
+ *     test_pdf STORED DRAWN; pdftoppm -r 96 -png DRAWN page */
+static void draw_everything(tti_drawing *drawing, int number)
+{
+    static const unsigned char arrow[] = {0x10, 0x30, 0x7F, 0xFF, 0x7F, 0x30, 0x10, 0x00};
+    static const unsigned char colours[] = {255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0};
+    static const char *const texts[] = {
+        "The Quick Wood Elf (\\) \xC4\x84\xC4\x8D\xC4\x97", "tab\tstop\t|", "12345678\t|",
+        "no letter: \xF0\x9F\x98\x80, no text: \xFF"};
+
+    for (int i = 0; i < 4; i++)
+        add_text(drawing, number, 16 << (i == 0), 0, 40 * i, texts[i], (int)strlen(texts[i]));
+    for (int i = 0; i < 4; i++) {
+        tti_drawing_add(drawing, &(tti_drawn){.what = TTI_DRAWN_BOX,
+                                              .numbers = {i * 60, 160, 50, 30, i * 4 - 1, 0}});
+        tti_drawing_add(drawing, &(tti_drawn){.what = TTI_DRAWN_LINE,
+                                              .numbers = {i * 60, 200, i * 60 + 50, 230, i * 3,
+                                                          0x0080FF}});
+    }
+    tti_drawing_add(drawing, &(tti_drawn){.what = TTI_DRAWN_PICTURE,
+                                          .numbers = {0, 240, 80, 40, 8, 8, 0xFF0000},
+                                          .length = sizeof arrow,
+                                          .bytes = arrow});
+    tti_drawing_add(drawing, &(tti_drawn){.what = TTI_DRAWN_PICTURE,
+                                          .numbers = {100, 240, 40, 40, 2, 2, -1},
+                                          .length = sizeof colours,
+                                          .bytes = colours});
+    /* Half as large, and from here on in other units. */
+    tti_drawing_add(drawing, &(tti_drawn){.what = TTI_DRAWN_UNITS, .numbers = {1360, 2018}});
+    add_text(drawing, number, 16, 0, 600, "half as large", 13);
+    tti_drawing_add(drawing, &(tti_drawn){.what = TTI_DRAWN_BOX,
+                                          .numbers = {0, 620, 100, 60, 4, 0}});
+}
+
+static void check_page(const char *stored, const char *drawn)
+{
+    tti_faces faces = {0};
+    tti_drawing drawing = {0};
+    FILE *file = fopen(drawn, "w+b");
+    FILE *right = fopen(stored, "rb");
+    tti_pdf *pdf = file == NULL ? NULL : tti_pdf_new(file, &faces);
+    char *bytes, *right_bytes;
+    long length, right_length;
+    int number, error;
+
+    CHECK(pdf != NULL && tti_faces_find(&faces, "", &number) == 0);
+    draw_everything(&drawing, number);
+    tti_pdf_page(pdf, 210000, 297000);
+    tti_pdf_draw(pdf, &drawing, &a4);
+    tti_pdf_page_end(pdf);
+    tti_pdf_finish(pdf, "Page (1)");
+    CHECK(tti_pdf_error(pdf, &error) == 0 && fflush(file) == 0);
+    CHECK(right != NULL);
+    if (right != NULL) {
+        bytes = read_all(file, &length);
+        right_bytes = read_all(right, &right_length);
+        CHECK(length == right_length && memcmp(bytes, right_bytes, (size_t)length) == 0);
+        free(bytes);
+        free(right_bytes);
+        fclose(right);
+    }
+    tti_pdf_free(pdf);
+    fclose(file);
+    tti_faces_free(&faces);
+    tti_drawing_free(&drawing);
+}
+
 /* ---- The cut-down font ---- */
 
 #ifdef TWOTONE_TRUETYPE
@@ -319,6 +389,44 @@ static void check_part(void)
 
 static long large_number(void) { return (long)next_number() << 15 | next_number(); }
 
+/* A font that says of every second letter that it is the whole table of letters. Taking each of
+ * them would need as much memory as there is. */
+static void check_shared(const tti_faces *faces, int number, char *bytes, long length,
+                         const char *name, int fd)
+{
+    FT_Face good = faces->all[number]->system;
+    tti_face face = *faces->all[number];
+    unsigned char *table = NULL, *head = NULL, *letters_table = NULL, *part;
+    size_t loca = 0, all = 0, size = 0;
+    tti_shape letters[256] = {{0}};
+    long place = -1;
+    FT_Face shared;
+
+    CHECK(tti_face_table(&face, "loca", &table, &loca) == 0 &&
+          tti_face_table(&face, "head", &head, &size) == 0 &&
+          tti_face_table(&face, "glyf", &letters_table, &all) == 0);
+    for (long i = 0; i + (long)loca <= length && place < 0; i++)
+        if (memcmp(bytes + i, table, loca) == 0)
+            place = i;
+    if (place >= 0 && head[51] == 1) { /* with places of 4 bytes */
+        for (size_t i = 0; i + 4 <= loca; i += 4)
+            for (int byte = 0; byte < 4; byte++)
+                bytes[(size_t)place + i + (size_t)byte] =
+                    i / 4 % 2 ? (char)((all & ~(size_t)3) >> (24 - 8 * byte)) : 0;
+        CHECK(pwrite(fd, bytes, (size_t)length, 0) == length);
+        if (tti_use.New_Face(tti_freetype, name, 0, &shared) == 0) {
+            face.system = shared;
+            for (int i = 1; i < 256; i++)
+                letters[i] = (tti_shape){i, 2 * i % (int)good->num_glyphs, 500};
+            CHECK(tti_truetype_part(&face, letters, &part, &size) != 0);
+            tti_use.Done_Face(shared);
+        }
+    }
+    free(table);
+    free(head);
+    free(letters_table);
+}
+
 /* Font files that somebody has damaged. FreeType opens many of them nevertheless. */
 static void check_damaged(void)
 {
@@ -382,6 +490,7 @@ static void check_damaged(void)
         while (count-- > 0)
             bytes[at[count]] = old[count];
     }
+    check_shared(&faces, number, bytes, length, name, fd);
     CHECK(opened > ROUNDS / 4 && made > ROUNDS / 8);
     printf("of %d damaged fonts, FreeType opened %d, and %d were cut down\n", ROUNDS, opened, made);
     free(bytes);
@@ -401,9 +510,9 @@ static void check_damaged(void) {}
 /* ---- For check_pdf.py ---- */
 
 static int write_file(const char *folder, const char *font, const char *text_file,
-                      const char *name)
+                      const char *name, int size)
 {
-    enum { SIZE = 12, ROWS = 80 }; /* so that every row fits */
+    int rows = 960 / size;
     char path[1000];
     tti_faces faces = {0};
     tti_drawing drawing = {0};
@@ -420,6 +529,7 @@ static int write_file(const char *folder, const char *font, const char *text_fil
     text = read_all(file, &length);
     fclose(file);
     snprintf(path, sizeof path, "%s/%s.pdf", folder, name);
+    printf("%d\n", tti_walk_width(faces.all[number], size, text, (int)strcspn(text, "\n")));
     file = fopen(path, "wb");
     if (file == NULL)
         return 2;
@@ -427,9 +537,9 @@ static int write_file(const char *folder, const char *font, const char *text_fil
     line = text;
     while (*line != '\0') {
         char *end = strchr(line, '\n');
-        add_text(&drawing, number, SIZE, 0, row * SIZE, line, (int)(end - line));
+        add_text(&drawing, number, size, 0, row * size, line, (int)(end - line));
         line = end + 1;
-        if (++row < ROWS && *line != '\0')
+        if (++row < rows && *line != '\0')
             continue;
         tti_pdf_page(pdf, 210000, 297000);
         tti_pdf_draw(pdf, &drawing, &a4);
@@ -450,13 +560,16 @@ static int write_file(const char *folder, const char *font, const char *text_fil
 
 int main(int argc, char **argv)
 {
-    if (argc == 5)
-        return write_file(argv[1], argv[2], argv[3], argv[4]);
+    if (argc == 6)
+        return write_file(argv[1], argv[2], argv[3], argv[4], atoi(argv[5]));
+    if (argc != 3)
+        return 2;
     check_numbers();
     check_text();
     check_file();
     check_full();
     check_much();
+    check_page(argv[1], argv[2]);
     check_part();
     check_damaged();
     return CHECK_RESULT();

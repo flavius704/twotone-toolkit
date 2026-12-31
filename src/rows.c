@@ -392,8 +392,9 @@ void tti_rows_choose(int index, int row)
     tti_input_changed(index);
     if (row < 0)
         return;
-    /* The user did not choose it, so it can be anywhere. */
-    show(index, row, item->offset == 0 || !is_in_view(item, row));
+    /* The user did not choose it, so it can be anywhere. If the window has not been seen yet, it
+     * opens with this row in the middle. */
+    show(index, row, !tti_windows[item->window].open || !is_in_view(item, row));
 }
 
 void tti_rows_set_selected(int index, int row, int selected)
@@ -473,6 +474,7 @@ static void go_to(int index, int row, int modifiers)
     int changed;
 
     item->cursor = row;
+    entries->in_middle = 0;
     if (!entries->multiple) {
         tti_input_changed(index);
         tti_input_user_value(index, row);
