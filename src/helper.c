@@ -17,8 +17,9 @@
 
 extern char **environ;
 
-/* What it says is not trusted. More than this at once, and it is no helper of ours. */
-enum { BYTES_MOST = 4 * 1024 * 1024 };
+/* What it says is not trusted. More than this at once, and it is no helper of ours. A thousand
+ * printers need a tenth of it, and the window stands still while the lines are read. */
+enum { BYTES_MOST = 1024 * 1024 };
 enum { IN = 0, OUT = 1, PDF = 3 }; /* its descriptors */
 enum { ABOVE = 10 };               /* ours are higher, so that they are never in the way */
 enum { ROOM = 65536 };             /* of the socket. Some systems have only 8192 */
