@@ -21,7 +21,13 @@ static int check_failures;
  * second check. Without a number it does all of them. */
 static inline int is_in_part(int count, char **words, int check)
 {
-    return count < 2 || check % 2 == atoi(words[1]) - 1;
+    int part = count < 2 ? 0 : atoi(words[1]);
+
+    if (count > 2 || (count == 2 && part != 1 && part != 2)) {
+        fprintf(stderr, "The part is 1 or 2\n");
+        exit(2);
+    }
+    return count < 2 || check % 2 == part - 1;
 }
 
 #endif

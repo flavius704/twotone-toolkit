@@ -442,7 +442,6 @@ static void check_keys(void)
     free(text.bytes);
 }
 
-/* How many rounds of random changes can be given. */
 int main(int argc, char **argv)
 {
     /* The first one asks how much memory is left, so nobody may have freed much before. */
