@@ -116,7 +116,7 @@ static unsigned new_number_of(work *w, unsigned old)
         w->old_number = larger;
         w->room = room;
     }
-    if (w->count > 0xFFFF)
+    if (w->count >= 0xFFFF) /* not that one: their number has two bytes, too */
         return 0;
     w->old_number[w->count] = (unsigned short)old;
     w->new_number[old] = (unsigned short)w->count;
@@ -353,6 +353,7 @@ static int join(work *w, unsigned char **bytes, size_t *length)
     size_t place;
     size_t head = 0;
     unsigned count = 0;
+    unsigned power = 0;
 
     for (int i = 0; i < TABLES; i++) {
         count += w->new[i].length > 0;
@@ -362,9 +363,11 @@ static int join(work *w, unsigned char **bytes, size_t *length)
     place = 12 + 16 * (size_t)count;
     add32(&file, 0x00010000);
     add16(&file, count);
-    add16(&file, 128); /* for a quick search: 8 is the largest power of 2 in 8 to 10 tables */
-    add16(&file, 3);
-    add16(&file, 16 * count - 128);
+    while (2u << power <= count)
+        power++;
+    add16(&file, 16u << power); /* for a quick search: the largest power of 2 in the count */
+    add16(&file, power);
+    add16(&file, 16 * count - (16u << power));
     for (int i = 0; i < TABLES; i++) {
         size_t real = w->new[i].length;
         if (real == 0)

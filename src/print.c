@@ -173,10 +173,10 @@ static void finish_making(tti_print *print)
         end_with_error(print, error, system_error);
         return;
     }
-    print->saving = tti_saving_start(fileno(print->file), print->path);
+    error = tti_saving_start(&print->saving, fileno(print->file), print->path, &system_error);
     stop_making(print);
-    if (print->saving == NULL) {
-        end_with_error(print, TT_ERROR_MEMORY, 0);
+    if (error != 0) {
+        end_with_error(print, error, system_error);
         return;
     }
     print->stage = SAVING;
@@ -317,8 +317,9 @@ int tti_print_open(tti_print **made, int window, const char *name, int flags)
     space = tt_label(grid, "");
     print->cancel = tt_button(grid, "Cancel");
     print->save = tt_button(grid, "Save as PDF file...");
-    if (print->name == NULL || print->line < 0 || grid < 0 || space < 0 || print->cancel < 0 ||
-        print->save < 0) {
+    /* The bundled font is number 0, which is what a page has that sets no other. */
+    if (tti_faces_find(&print->faces, "", &print->base.face) != 0 || print->name == NULL ||
+        print->line < 0 || grid < 0 || space < 0 || print->cancel < 0 || print->save < 0) {
         tt_close(print->dialog);
         tti_print_free(print);
         return TT_ERROR_MEMORY;
@@ -569,44 +570,29 @@ static int text_length(const char *text, int length)
     return most > TTI_DRAWN_TEXT_MOST ? TT_ERROR_VALUE : (int)most;
 }
 
-/* The one that is used if the program has said nothing, too. NULL if there is no memory. */
-static tti_face *face_of(tti_print *print, int *number)
-{
-    *number = print->now.face;
-    if (print->faces.count == 0 && tti_faces_find(&print->faces, "", number) < 0)
-        return NULL;
-    return print->faces.all[*number];
-}
-
 int tt_draw_width(int job, const char *text, int length)
 {
     tti_print *print = tti_ask_find_print(job);
-    tti_face *face;
-    int number;
 
     if (print == NULL)
         return TT_ERROR_HANDLE;
     length = text_length(text, length);
     if (length < 0)
         return length;
-    face = face_of(print, &number);
-    return face == NULL ? TT_ERROR_MEMORY : tti_walk_width(face, print->now.size, text, length);
+    return tti_walk_width(print->faces.all[print->now.face], print->now.size, text, length);
 }
 
 int tt_draw_fitting(int job, const char *text, int length, int width)
 {
     tti_print *print = tti_ask_find_print(job);
-    tti_face *face;
-    int number;
 
     if (print == NULL)
         return TT_ERROR_HANDLE;
     length = text_length(text, length);
     if (length < 0 || width < 0)
         return TT_ERROR_VALUE;
-    face = face_of(print, &number);
-    return face == NULL ? TT_ERROR_MEMORY
-                        : tti_walk_fitting(face, print->now.size, text, length, width);
+    return tti_walk_fitting(print->faces.all[print->now.face], print->now.size, text, length,
+                            width);
 }
 
 static int add(tti_print *print, const tti_drawn *drawn)
@@ -619,17 +605,15 @@ int tt_draw_text(int job, int x, int y, const char *text, int length)
 {
     tti_print *print;
     int error = find_page(job, &print);
-    int number;
 
     if (error != 0)
         return error;
     length = text_length(text, length);
     if (length < 0)
         return length;
-    if (face_of(print, &number) == NULL)
-        return TT_ERROR_MEMORY;
     return add(print, &(tti_drawn){.what = TTI_DRAWN_TEXT,
-                                   .numbers = {number, print->now.size, print->now.colour, x, y},
+                                   .numbers = {print->now.face, print->now.size,
+                                               print->now.colour, x, y},
                                    .length = length,
                                    .bytes = (const unsigned char *)text});
 }

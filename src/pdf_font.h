@@ -1,5 +1,5 @@
 /* The fonts of a PDF file. Each letter that is used gets a byte in one of them, its own if it
- * can, so that a page needs about as much room as its text. When 220 are used, the next font
+ * can, so that a page needs about as much room as its text. When all are used, the next font
  * begins. All of them are written at the end, when it is known which letters they have. */
 #ifndef TTI_PDF_FONT_H
 #define TTI_PDF_FONT_H

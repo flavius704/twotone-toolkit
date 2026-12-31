@@ -289,7 +289,10 @@ static void check_page(const char *stored, const char *drawn)
     long length, right_length;
     int number, error;
 
-    CHECK(pdf != NULL && tti_faces_find(&faces, "", &number) == 0);
+    if (pdf == NULL || tti_faces_find(&faces, "", &number) != 0) {
+        CHECK(!"the file can be made");
+        return;
+    }
     draw_everything(&drawing, number);
     tti_pdf_page(pdf, 210000, 297000);
     tti_pdf_draw(pdf, &drawing, &a4);
@@ -427,6 +430,133 @@ static void check_shared(const tti_faces *faces, int number, char *bytes, long l
     free(letters_table);
 }
 
+/* A small font: its tables are answered instead of those of the real one. Glyph 3 is made of 1
+ * and 2, and is the last one, so that whoever reads too far reads outside. */
+enum { GLYF, HEAD, HHEA, HMTX, LOCA, MAXP, SMALL_TABLES };
+static struct {
+    unsigned char bytes[80];
+    size_t length;
+} small[SMALL_TABLES];
+
+static void put16(int table, size_t at, unsigned number)
+{
+    small[table].bytes[at] = (unsigned char)(number >> 8);
+    small[table].bytes[at + 1] = (unsigned char)number;
+}
+
+static void put_place(int entry, uint32_t place)
+{
+    int is_long = small[HEAD].bytes[51];
+
+    if (is_long)
+        put16(LOCA, (size_t)entry * 4, place >> 16);
+    put16(LOCA, (size_t)entry * (is_long ? 4 : 2) + (is_long ? 2 : 0),
+          is_long ? place & 0xFFFF : place / 2);
+}
+
+static FT_Error load_small(FT_Face face, FT_ULong tag, FT_Long from, FT_Byte *to, FT_ULong *length)
+{
+    static const char *const names[] = {"glyf", "head", "hhea", "hmtx", "loca", "maxp"};
+
+    (void)face;
+    (void)from;
+    for (int i = 0; i < SMALL_TABLES; i++) {
+        if (tag != FT_MAKE_TAG(names[i][0], names[i][1], names[i][2], names[i][3]))
+            continue;
+        if (to != NULL)
+            memcpy(to, small[i].bytes, *length);
+        *length = small[i].length;
+        return 0;
+    }
+    return 1;
+}
+
+static void make_small(int is_long)
+{
+    static const unsigned char part[][8] = {{0, 0x21, 0, 1}, {0, 1, 0, 2}}; /* 0x20: one more */
+    static const size_t lengths[] = {12 + 12 + 12 + 28, 54, 36, 2 * 4 + 2 * 2, 0, 32};
+    static const uint32_t places[] = {0, 12, 24, 36, 64};
+
+    memset(small, 0, sizeof small);
+    for (int i = 0; i < SMALL_TABLES; i++)
+        small[i].length = lengths[i];
+    small[HEAD].bytes[51] = (unsigned char)is_long;
+    small[LOCA].length = is_long ? 5 * 4 : 5 * 2;
+    for (int i = 0; i < 5; i++)
+        put_place(i, places[i]);
+    put16(GLYF, 36, 0xFFFF); /* made of others */
+    memcpy(small[GLYF].bytes + 46, part, sizeof part);
+    put16(HHEA, 34, 2);
+    put16(MAXP, 4, 4);
+}
+
+/* Each damage alone, so that each check has to find its own. */
+static void check_each_damage(void)
+{
+    enum { NOTHING, LENGTH, NUMBER, PLACE };
+    static const struct {
+        const char *what;
+        int kind, table, at; /* for a place, the entry in loca */
+        uint32_t value;
+    } damages[] = {{"nothing", NOTHING, 0, 0, 0},
+                   {"a letter that ends behind all", PLACE, LOCA, 4, 66},
+                   {"a letter far behind all", PLACE, LOCA, 4, 0xFFF0},
+                   {"a letter near the end of all numbers", PLACE, LOCA, 4, 0xFFFFFFF0},
+                   {"a letter that ends before it begins", PLACE, LOCA, 4, 34},
+                   {"a letter of eight bytes", PLACE, LOCA, 3, 32},
+                   {"a first part cut off", PLACE, LOCA, 4, 48},
+                   {"a last part cut off", PLACE, LOCA, 4, 60},
+                   {"parts without an end", NUMBER, GLYF, 54, 0x21},
+                   {"a part that is not there", NUMBER, GLYF, 48, 4},
+                   {"a part far from there", NUMBER, GLYF, 48, 0xFFFF},
+                   {"places cut off", LENGTH, LOCA, 0, 8},
+                   {"a short head", LENGTH, HEAD, 0, 53},
+                   {"a short hhea", LENGTH, HHEA, 0, 35},
+                   {"a short maxp", LENGTH, MAXP, 0, 31},
+                   {"short widths", LENGTH, HMTX, 0, 7},
+                   {"no widths", NUMBER, HHEA, 34, 0},
+                   {"no letters", NUMBER, MAXP, 4, 0},
+                   {"fewer letters", NUMBER, MAXP, 4, 3}};
+    tti_shape letters[256] = {{0}};
+    tti_faces faces = {0};
+    int number;
+
+    letters['x'] = (tti_shape){'x', 3, 500};
+    letters['y'] = (tti_shape){'y', 2, 500};
+    if (tti_faces_find(&faces, "sans", &number) != 0 || faces.all[number]->system == NULL) {
+        tti_faces_free(&faces);
+        return;
+    }
+    for (size_t i = 0; i < 2 * sizeof damages / sizeof *damages; i++) {
+        int kind = damages[i / 2].kind, table = damages[i / 2].table, at = damages[i / 2].at;
+        uint32_t value = damages[i / 2].value;
+        FT_Error (*real)(FT_Face, FT_ULong, FT_Long, FT_Byte *, FT_ULong *) =
+            tti_use.Load_Sfnt_Table;
+        unsigned char *part = NULL;
+        size_t size;
+        int error;
+        make_small(i % 2);
+        if (kind == LENGTH)
+            small[table].length = value;
+        else if (kind == NUMBER)
+            put16(table, (size_t)at, value);
+        else if (kind == PLACE)
+            put_place(at, value);
+        tti_use.Load_Sfnt_Table = load_small;
+        error = tti_truetype_part(faces.all[number], letters, &part, &size);
+        tti_use.Load_Sfnt_Table = real;
+        if (error != (kind == NOTHING ? 0 : TT_ERROR_SYSTEM))
+            fprintf(stderr, "%s, %s places: %d\n", damages[i / 2].what, i % 2 ? "long" : "short",
+                    error);
+        CHECK(error == (kind == NOTHING ? 0 : TT_ERROR_SYSTEM));
+        /* Seven tables, and for a quick search in them: 4 * 16, 2 times halved, 3 * 16 left. */
+        CHECK(error != 0 || (size > 12 && memcmp(part + 4, "\0\7\0\100\0\2\0\60", 8) == 0));
+        if (error == 0)
+            free(part);
+    }
+    tti_faces_free(&faces);
+}
+
 /* Font files that somebody has damaged. FreeType opens many of them nevertheless. */
 static void check_damaged(void)
 {
@@ -504,6 +634,7 @@ out:
 
 static void check_part(void) {}
 static void check_damaged(void) {}
+static void check_each_damage(void) {}
 
 #endif
 
@@ -571,6 +702,7 @@ int main(int argc, char **argv)
     check_much();
     check_page(argv[1], argv[2]);
     check_part();
+    check_each_damage();
     check_damaged();
     return CHECK_RESULT();
 }

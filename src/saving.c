@@ -20,27 +20,52 @@
 
 struct tti_saving {
     int from, bell; /* only the thread uses these */
+    tti_saving *next; /* list_lock is for this one */
     char *path;
     pthread_mutex_t lock; /* for the rest */
     int state;            /* 1: it goes on */
     int system_error;
     int is_last_step;
     int is_unwanted;
+    /* The new file, until it is complete, or NULL. Whoever takes the name out removes the file
+     * or gives it its place. Nobody else may: the next one can have the same name. */
+    char *unfinished;
 };
 
-/* How many threads there are. */
-static pthread_mutex_t count_lock = PTHREAD_MUTEX_INITIALIZER;
-static int running;
+/* All that go on. When this lock and that of one of them are needed, this one comes first. */
+static pthread_mutex_t list_lock = PTHREAD_MUTEX_INITIALIZER;
+static tti_saving *first;
+static int running;  /* threads that save */
+static int removing; /* and those that remove files at the end */
 
-static int count_running(int change)
+static int count_threads(int *kind, int change)
 {
     int count;
 
-    pthread_mutex_lock(&count_lock);
-    running += change;
-    count = running;
-    pthread_mutex_unlock(&count_lock);
+    pthread_mutex_lock(&list_lock);
+    *kind += change;
+    count = *kind;
+    pthread_mutex_unlock(&list_lock);
     return count;
+}
+
+static void put_in_list(tti_saving *saving)
+{
+    pthread_mutex_lock(&list_lock);
+    saving->next = first;
+    first = saving;
+    pthread_mutex_unlock(&list_lock);
+}
+
+static void take_out_of_list(tti_saving *saving)
+{
+    tti_saving **at = &first;
+
+    pthread_mutex_lock(&list_lock);
+    while (*at != saving)
+        at = &(*at)->next;
+    *at = saving->next;
+    pthread_mutex_unlock(&list_lock);
 }
 
 static void clean_up(tti_saving *saving)
@@ -126,7 +151,7 @@ static int finish(int fd)
 }
 
 /* A new file in the same folder. Its name is short, because that of the other can already be as
- * long as a name may be. Nobody may read it who could not read the old one. */
+ * long as a name may be. */
 static int open_beside(const char *path, mode_t mode, char *name, size_t size)
 {
     enum { TRIES = 100 };
@@ -151,6 +176,35 @@ static int may_replace(tti_saving *saving)
     return saving->is_last_step;
 }
 
+/* Nobody may read it who could not read the old one. So it belongs to the same group, or else
+ * the group gets nothing, and all others only what the old group had, because they may be it. */
+static void protect_as(int fd, const struct stat *old)
+{
+    mode_t mode = old->st_mode & 0777;
+
+    if (fchown(fd, (uid_t)-1, old->st_gid) != 0)
+        mode &= 0700 | (mode >> 3 & 07);
+    fchmod(fd, mode); /* if that fails, only the user can read it */
+}
+
+static void set_unfinished(tti_saving *saving, char *name)
+{
+    pthread_mutex_lock(&saving->lock);
+    saving->unfinished = name;
+    pthread_mutex_unlock(&saving->lock);
+}
+
+static char *take_unfinished(tti_saving *saving)
+{
+    char *name;
+
+    pthread_mutex_lock(&saving->lock);
+    name = saving->unfinished;
+    saving->unfinished = NULL;
+    pthread_mutex_unlock(&saving->lock);
+    return name;
+}
+
 static int save_beside(tti_saving *saving, const char *path, const struct stat *old)
 {
     size_t size = strlen(path) + 30;
@@ -160,14 +214,15 @@ static int save_beside(tti_saving *saving, const char *path, const struct stat *
 
     if (name == NULL)
         return ENOMEM;
-    fd = open_beside(path, old != NULL ? old->st_mode & 0777 : 0666, name, size);
+    fd = open_beside(path, old != NULL ? old->st_mode & 0700 : 0666, name, size);
     if (fd < 0) {
         error = errno;
         free(name);
         return error;
     }
-    if (old != NULL) /* the rest of the old mode. If that fails, it is no fault */
-        fchmod(fd, old->st_mode & 0777);
+    if (old != NULL)
+        protect_as(fd, old);
+    set_unfinished(saving, name);
     error = copy_all(saving, fd);
     if (error == 0)
         error = finish(fd);
@@ -175,6 +230,9 @@ static int save_beside(tti_saving *saving, const char *path, const struct stat *
         close(fd);
     if (error == 0 && !may_replace(saving))
         error = ECANCELED;
+    name = take_unfinished(saving);
+    if (name == NULL) /* cancelled, and at the end of the program it was removed already */
+        return ECANCELED;
     if (error == 0 && rename(name, path) != 0)
         error = errno;
     if (error != 0)
@@ -208,6 +266,8 @@ static int save(tti_saving *saving)
         return ENOENT;
     /* If it is a link, the file that it leads to is the one to replace. */
     real = is_there ? realpath(saving->path, NULL) : NULL;
+    if (is_there && real == NULL)
+        return errno;
     error = save_beside(saving, real != NULL ? real : saving->path, is_there ? &old : NULL);
     free(real);
     return error;
@@ -221,6 +281,7 @@ static void *work(void *given)
     int is_forgotten;
 
     close(saving->from);
+    take_out_of_list(saving);
     pthread_mutex_lock(&saving->lock);
     saving->state = error == 0 ? 0 : error == ENOMEM ? TT_ERROR_MEMORY : TT_ERROR_SYSTEM;
     saving->system_error = error;
@@ -228,7 +289,7 @@ static void *work(void *given)
     pthread_mutex_unlock(&saving->lock);
     if (is_forgotten)
         clean_up(saving);
-    count_running(-1);
+    count_threads(&running, -1);
     tti_ring(bell);
     close(bell);
     return NULL;
@@ -236,31 +297,37 @@ static void *work(void *given)
 
 /* ---- Outside of it ---- */
 
-tti_saving *tti_saving_start(int fd, const char *path)
+int tti_saving_start(tti_saving **made, int fd, const char *path, int *system_error)
 {
     tti_saving *saving = calloc(1, sizeof *saving);
 
+    *system_error = 0;
     if (saving == NULL)
-        return NULL;
+        return TT_ERROR_MEMORY;
     if (pthread_mutex_init(&saving->lock, NULL) != 0) {
         free(saving);
-        return NULL;
+        return TT_ERROR_MEMORY;
     }
     saving->state = 1;
     saving->path = tti_text_copy(path);
     saving->from = fcntl(fd, F_DUPFD_CLOEXEC, 0);
-    saving->bell = tti_bell();
-    count_running(1);
-    if (saving->path != NULL && saving->from >= 0 && saving->bell >= 0 &&
-        tti_thread(work, saving) == 0)
-        return saving;
-    count_running(-1);
+    saving->bell = saving->from < 0 ? -1 : tti_bell();
+    if (saving->bell < 0)
+        *system_error = errno; /* such as too many open files */
+    count_threads(&running, 1);
+    put_in_list(saving);
+    if (saving->path != NULL && saving->bell >= 0 && tti_thread(work, saving) == 0) {
+        *made = saving;
+        return 0;
+    }
+    take_out_of_list(saving);
+    count_threads(&running, -1);
     if (saving->from >= 0)
         close(saving->from);
     if (saving->bell >= 0)
         close(saving->bell);
     clean_up(saving);
-    return NULL;
+    return *system_error != 0 ? TT_ERROR_SYSTEM : TT_ERROR_MEMORY;
 }
 
 int tti_saving_state(tti_saving *saving, int *system_error)
@@ -298,10 +365,55 @@ void tti_saving_stop(tti_saving *saving)
         clean_up(saving);
 }
 
-void tti_saving_wait(void)
+/* The unfinished file of one that was cancelled, or NULL. */
+static char *next_to_remove(void)
+{
+    char *name = NULL;
+
+    pthread_mutex_lock(&list_lock);
+    for (tti_saving *each = first; each != NULL && name == NULL; each = each->next) {
+        pthread_mutex_lock(&each->lock);
+        if (each->is_unwanted && !each->is_last_step) {
+            name = each->unfinished;
+            each->unfinished = NULL;
+        }
+        pthread_mutex_unlock(&each->lock);
+    }
+    pthread_mutex_unlock(&list_lock);
+    return name;
+}
+
+static void *remove_unfinished(void *unused)
+{
+    char *name;
+
+    (void)unused;
+    while ((name = next_to_remove()) != NULL) {
+        unlink(name);
+        free(name);
+    }
+    count_threads(&removing, -1);
+    return NULL;
+}
+
+/* A second at most. 1 when none is left. */
+static int wait_for_threads(int *kind)
 {
     enum { TRIES = 100 };
 
-    for (int i = 0; i < TRIES && count_running(0) > 0; i++)
+    for (int i = 0; i < TRIES && count_threads(kind, 0) > 0; i++)
         nanosleep(&(struct timespec){0, 10 * 1000000L}, NULL);
+    return count_threads(kind, 0) == 0;
+}
+
+void tti_saving_wait(void)
+{
+    if (wait_for_threads(&running))
+        return;
+    /* They wait for a slow disk, and the program will not. Removing can take long there, too, or
+     * for ever if a network is gone. So that is done in a thread. */
+    count_threads(&removing, 1);
+    if (tti_thread(remove_unfinished, NULL) != 0)
+        count_threads(&removing, -1);
+    wait_for_threads(&removing);
 }

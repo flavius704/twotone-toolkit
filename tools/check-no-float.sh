@@ -32,7 +32,8 @@ build() { # directory, compiler flags
 words='float|double|_Complex|_Float[0-9]+x?|__float(80|128)|_Decimal[0-9]+'
 words="$words|asm|__asm|__asm__|_Atomic"
 parts='math\.h|stdatomic|__atomic_|__sync_|__builtin_ia32|([a-z]mm|x86)intrin\.h|arm_neon\.h'
-formats='"[^"]*%[-+#0-9.*]*L?[aAeEfFgG]' # %f and so on, inside a text
+# %f and so on, inside a text. Two percent signs are only a sign.
+formats='"([^"%]|%[^"])*%[-+#0-9.*]*L?[aAeEfFgG]'
 
 # grep ends with 1 if it found nothing, and with 2 if it could not read a file.
 # A file that was not read is not clean.

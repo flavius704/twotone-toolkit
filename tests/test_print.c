@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -18,30 +19,42 @@ static int window, plain; /* with all colours, and with two */
  * that has a fault. The library calls it just before the new file takes its place. */
 static pthread_mutex_t disk = PTHREAD_MUTEX_INITIALIZER;
 static int is_disk_bad;
-static int is_disk_slow;
+static int disk_delay; /* milliseconds */
+
+static void set_disk(int is_bad, int delay)
+{
+    pthread_mutex_lock(&disk);
+    is_disk_bad = is_bad;
+    disk_delay = delay;
+    pthread_mutex_unlock(&disk);
+}
 
 int fsync(int fd)
 {
+    int is_bad, delay;
+
     (void)fd;
     pthread_mutex_lock(&disk);
+    is_bad = is_disk_bad;
+    delay = disk_delay;
     pthread_mutex_unlock(&disk);
-    if (is_disk_slow)
-        nanosleep(&(struct timespec){0, 200000000}, NULL);
+    nanosleep(&(struct timespec){delay / 1000, delay % 1000 * 1000000L}, NULL);
     errno = EIO;
-    return is_disk_bad ? -1 : 0;
+    return is_bad ? -1 : 0;
 }
 
-/* The library calls it when all is written, to give the new file the mode of the old one. What
- * could others do with it until then? */
-static mode_t mode_before, mode_after;
+/* The library calls it to give the new file the group of the old one. Until then nobody else may
+ * read it, and there should be nothing in it. */
+static int may_give_group = 1;
+static gid_t group_given;
+static struct stat before_group;
 
-int fchmod(int fd, mode_t mode)
+int fchown(int fd, uid_t user, gid_t group)
 {
-    struct stat about;
-
-    mode_after = mode;
-    mode_before = fstat(fd, &about) == 0 ? about.st_mode & 0777 : 0;
-    return 0;
+    CHECK(user == (uid_t)-1 && fstat(fd, &before_group) == 0);
+    group_given = group;
+    errno = EPERM;
+    return may_give_group ? 0 : -1;
 }
 
 static const char *in_root(const char *name)
@@ -362,8 +375,49 @@ static void check_giving_up(void)
     CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
     settle();
     CHECK(is_only("old.pdf") && strncmp(file_text(in_root("old.pdf")), "%PDF", 4) == 0);
-    CHECK(mode_after == 0640);
     unlink(in_root("old.pdf"));
+}
+
+/* The new file is for those who could read the old one, and for nobody else, at any time. */
+static void check_access(void)
+{
+    static const struct {
+        mode_t old, with_group, without;
+    } modes[] = {{0640, 0640, 0600}, {0666, 0666, 0606}, {0604, 0604, 0600}, {0600, 0600, 0600}};
+    struct stat old, new;
+
+    for (size_t i = 0; i < 2 * sizeof modes / sizeof *modes; i++) {
+        mode_t wanted = i % 2 ? modes[i / 2].without : modes[i / 2].with_group;
+        int fd = open(in_root("old.pdf"), O_WRONLY | O_CREAT, 0600);
+        CHECK(fd >= 0 && close(fd) == 0 && chmod(in_root("old.pdf"), modes[i / 2].old) == 0);
+        CHECK(stat(in_root("old.pdf"), &old) == 0);
+        may_give_group = i % 2 == 0;
+        group_given = (gid_t)-1;
+        CHECK(print_into(in_root("old.pdf")) == 1 && stat(in_root("old.pdf"), &new) == 0);
+        CHECK(group_given == old.st_gid && (new.st_mode & 0777) == wanted);
+        CHECK((before_group.st_mode & 077) == 0 && before_group.st_size == 0);
+        unlink(in_root("old.pdf"));
+    }
+    may_give_group = 1;
+}
+
+/* What is set for one page is not there on the next, and that is the bundled font again, also if
+ * the first one that the program asked for was another. */
+static void check_first_font(void)
+{
+    int job = start(window, 2);
+
+    choose_file(job, in_root("fonts.pdf"));
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    if (tt_draw_font(job, "sans", 20) != 0)
+        fprintf(stderr, "No other font here: this part is left out\n");
+    CHECK(tt_draw_text(job, 0, 0, "one", -1) == 0 && tt_page_done(job) == 0);
+    CHECK(wait_for(TT_EVENT_PAGE).value == 2 && tt_draw_width(job, "iiii", -1) == 32);
+    CHECK(tt_draw_fitting(job, "iiii", -1, 16) == 2);
+    CHECK(tt_draw_text(job, 0, 0, "two", -1) == 0 && tt_page_done(job) == 0);
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
+    settle();
+    unlink(in_root("fonts.pdf"));
 }
 
 /* Cancelled at the last moment, by a program that is slow after that. */
@@ -394,14 +448,14 @@ static void check_files(void)
     /* A disk with a fault: the old file is still the old one. */
     fd = open(in_root("old.pdf"), O_WRONLY | O_CREAT, 0600);
     CHECK(fd >= 0 && write(fd, "old", 3) == 3 && close(fd) == 0);
-    is_disk_bad = 1;
+    set_disk(1, 0);
     CHECK(print_into(in_root("old.pdf")) == TT_ERROR_SYSTEM);
-    is_disk_bad = 0;
+    set_disk(0, 0);
     CHECK(is_only("old.pdf") && strcmp(file_text(in_root("old.pdf")), "old") == 0);
     /* A link stays one, and the file behind it is new. */
     CHECK(symlink("old.pdf", in_root("link.pdf")) == 0);
     CHECK(print_into(in_root("link.pdf")) == 1);
-    CHECK(lstat(in_root("link.pdf"), &about) == 0 && S_ISLNK(about.st_mode) && mode_before == 0600);
+    CHECK(lstat(in_root("link.pdf"), &about) == 0 && S_ISLNK(about.st_mode));
     CHECK(strncmp(file_text(in_root("old.pdf")), "%PDF", 4) == 0);
     CHECK(stat(in_root("old.pdf"), &about) == 0 && (about.st_mode & 0777) == 0600);
     unlink(in_root("old.pdf")); /* now it leads nowhere */
@@ -413,6 +467,27 @@ static void check_files(void)
     memcpy(name + 251, ".pdf", 5);
     CHECK(print_into(in_root(name)) == 1 && is_only(name));
     unlink(in_root(name));
+}
+
+/* The program has as many files open as it may. That is a fault with a reason, not a want of
+ * memory. */
+static void check_too_many_files(void)
+{
+    int job = start(window, 1);
+    struct rlimit before = {0}, now;
+    int next_file;
+
+    choose_file(job, in_root("many.pdf"));
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    next_file = dup(0);
+    CHECK(next_file > 0 && close(next_file) == 0 && getrlimit(RLIMIT_NOFILE, &before) == 0);
+    now = before;
+    now.rlim_cur = (rlim_t)next_file;
+    CHECK(setrlimit(RLIMIT_NOFILE, &now) == 0);
+    CHECK(tt_page_done(job) == 0);
+    CHECK(wait_for(TT_EVENT_PRINTED).value == TT_ERROR_SYSTEM);
+    CHECK(setrlimit(RLIMIT_NOFILE, &before) == 0 && is_only(""));
+    settle();
 }
 
 static void check_names(void)
@@ -440,20 +515,22 @@ static void check_names(void)
     CHECK(tt_close(tt_print(window, text, 0)) == 0);
 }
 
-/* The program ends while the file is written: nothing half stays behind. */
-static void check_quit(void)
+/* The program ends while the file is written: nothing half stays behind, not even if the disk
+ * takes longer than the program waits. */
+static void check_quit(int delay)
 {
     int job = start(window, 1);
 
     choose_file(job, in_root("quit.pdf"));
     CHECK(wait_for(TT_EVENT_PAGE).value == 1);
-    is_disk_slow = 1;
+    set_disk(0, delay);
     CHECK(tt_page_done(job) == 0);
     for (int i = 0; i < 100 && is_only(""); i++) /* until the thread writes */
         tt_wait(&event, 20);
     CHECK(!is_only(""));
     tt_quit();
     CHECK(is_only(""));
+    set_disk(0, 0);
 }
 
 /* The program takes it back, at every step. No event comes afterwards. */
@@ -542,31 +619,41 @@ static void check_errors(void)
     unlink(in_root("x.pdf"));
 }
 
-int main(void)
+static void open_windows(void)
 {
-    if (mkdtemp(root) == NULL)
-        return 2;
-    CHECK(tt_print(1, "x", 0) == TT_ERROR_NOT_STARTED);
-    CHECK(tt_page_done(1) == TT_ERROR_HANDLE);
     if (tt_init(TT_API_1) != 0)
-        return 2;
+        exit(2);
     window = tt_window("Print", TT_COLOURS_FULL);
     plain = tt_window("Print in two colours", TT_COLOURS_2);
     tt_label(window, "Something to print");
     tt_label(plain, "Something to print");
     CHECK(tt_show(window) == 0 && tt_show(plain) == 0);
     settle();
+}
+
+int main(void)
+{
+    if (mkdtemp(root) == NULL)
+        return 2;
+    CHECK(tt_print(1, "x", 0) == TT_ERROR_NOT_STARTED);
+    CHECK(tt_page_done(1) == TT_ERROR_HANDLE);
+    open_windows();
     check_way();
     check_unknown();
     check_nothing();
     check_styles();
+    check_first_font();
     check_giving_up();
     check_closing();
     check_late_cancel();
     check_files();
+    check_access();
+    check_too_many_files();
     check_names();
     check_errors();
-    check_quit();
+    check_quit(200);
+    open_windows();
+    check_quit(2500);
     CHECK(rmdir(root) == 0);
     return CHECK_RESULT();
 }
