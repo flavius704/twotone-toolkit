@@ -21,6 +21,8 @@ for program in cupsd ippeveprinter lpadmin; do
     command -v $program > /dev/null || { echo "$program is not here"; exit 77; }
 done
 theirs=$(cups-config --serverbin) && data=$(cups-config --datadir) || exit 77
+grep -q '^application/pdf[[:space:]]' "$data"/mime/*.convs 2> /dev/null ||
+    { echo "This CUPS has no filter for PDF files"; exit 77; }
 
 root=$(mktemp -d /tmp/twotone-cups-XXXXXX) || exit 1
 port=$((20000 + $$ % 20000))
@@ -41,6 +43,7 @@ ServerBin $root/bin
 DataDir $data
 CacheDir $root/cache
 StateDir $root/state
+PidFile $root/state/cupsd.pid
 RequestRoot $root/spool
 TempDir $root/spool/tmp
 AccessLog $root/log/access
@@ -71,7 +74,7 @@ export CUPS_SERVER="$root/socket" HOME="$root/home" CUPS_ROOT="$root" CUPS_SERVE
 
 cupsd -f -c "$root/cupsd.conf" -s "$root/cups-files.conf" > "$root/log/out" 2>&1 &
 cupsd=$!
-ippeveprinter -2 -p $port -r off -d "$root/spool" -f application/pdf,image/pwg-raster \
+ippeveprinter -2 -n localhost -p $port -r off -d "$root/spool" -f application/pdf,image/pwg-raster \
     "Test printer" > "$root/log/printer" 2>&1 &
 printer=$!
 clean_up() {

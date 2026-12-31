@@ -37,4 +37,5 @@ pages=$(pdfinfo "$CUPS_ROOT/jobs/1.data" | awk '/^Pages:/ { print $2 }')
 size=$(pdfinfo "$CUPS_ROOT/jobs/1.data" | awk '/^Page size:/ { print int($3) "x" int($5) }')
 echo "$pages pages of $size"
 [ "$size" = 595x841 ] || exit 1
-[ "$pages" = 3 ] || [ "$pages" = 6 ] # some filters make the copies themselves
+# Some filters make the two copies themselves, and some of these give each one an empty last back.
+[ "$pages" = 3 ] || [ "$pages" = 6 ] || [ "$pages" = 8 ]
