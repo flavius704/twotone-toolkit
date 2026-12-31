@@ -1204,16 +1204,27 @@ static int is_line(int job, const char *wanted)
 
 enum { GENERAL, PAPER, LAYOUT, JOB, PRINTER }; /* the tabs */
 
-/* A print of 2 pages on a printer that can do much. */
+/* A print of 2 pages. The paper is told at once, and again if the printer has another one, however
+ * long it takes to say so. */
+static int start_with_printer(const char *name)
+{
+    int job = tt_print(window, name, 0);
+    int save = button(job, SAVE);
+
+    for (int patience = 60; patience > 0 && (state(save) & TTI_DISABLED); patience--)
+        answer(job);
+    CHECK(!(state(save) & TTI_DISABLED));
+    CHECK(says(part(job, TTI_LABEL, STATE), "Ready. Nothing is waiting."));
+    return job;
+}
+
+/* On a printer that can do much. */
 static int start_office(void)
 {
     int job;
 
     setenv("BAD_HELPER", "office", 1);
-    job = tt_print(window, "notes.txt", 0);
-    answer(job);
-    CHECK(wait_until_says(part(job, TTI_LABEL, STATE), "Ready. Nothing is waiting.") == 0);
-    wait_until_ready(job);
+    job = start_with_printer("notes.txt");
     CHECK(is_line(job, "2 pages on 2 sheets of A4, now."));
     return job;
 }
@@ -1615,9 +1626,7 @@ static void print_twice(const char *how, const char *printer, const char *name)
     int job;
 
     for (int is_file = 0; is_file < 2; is_file++) {
-        job = tt_print(window, name, 0);
-        answer(job);
-        CHECK(wait_until_says(part(job, TTI_LABEL, STATE), "Ready. Nothing is waiting.") == 0);
+        job = start_with_printer(name);
         take_printer(job, is_file ? "Save as PDF" : printer);
         if (!is_file)
             wait_until_ready(job);

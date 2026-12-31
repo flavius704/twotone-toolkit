@@ -233,8 +233,8 @@ static long pages;
 /* With printers of tests/bad_helper.sh, good ones and bad ones. */
 static int start_print(void)
 {
-    static const char *const kinds[] = {"two",  "two",  "two",   "two",  "busy",
-                                        "mute", "ends", "noise", "liar", "silent"};
+    static const char *const kinds[] = {"office", "office", "office", "two",  "two",   "busy",
+                                        "mute",   "ends",   "noise",  "liar", "silent"};
 
     setenv("BAD_HELPER", kinds[below(sizeof kinds / sizeof *kinds)], 1);
     return tt_print(any_window(), any_text(), below(9) == 0 ? 2 : below(2));
@@ -255,6 +255,33 @@ static void answer_print(const tt_event *event)
             check(tt_set_pages(event->item, 9, 0));
         if (below(20))
             check(tt_page_done(event->item));
+    }
+}
+
+/* By chance, nobody would ever get through all the tabs of the window for printing: another tab,
+ * and something is done to one thing on it. */
+static void use_a_tab(void)
+{
+    static const uint32_t keys[] = {' ', TT_KEY_LEFT, TT_KEY_RIGHT, TT_KEY_DOWN, TT_KEY_ENTER, '7'};
+
+    for (int window = 0; window < TTI_WINDOWS_MOST; window++) {
+        int chosen = 0, count = 0;
+        tti_rect place;
+        if (tti_windows[window].kind == 0 || !tti_windows[window].open)
+            continue;
+        for (int i = tti_windows[window].item; i >= 0; i = tti_item_after(i)) {
+            if (tti_items[i].kind == TTI_PAGES)
+                check(tt_set_value(tti_item_handle(i), below(5)));
+            if (tti_items[i].view.width > 0 && below(++count) == 0)
+                chosen = i;
+        }
+        if (count == 0)
+            continue;
+        place = tti_items[chosen].view;
+        tti_pointer(window, TTI_PRESS, place.x + 3, place.y + 3, 0);
+        tti_pointer(window, TTI_RELEASE, place.x + 3, place.y + 3, 0);
+        for (int i = below(4); i > 0; i--)
+            tti_key(window, 1, 50, keys[below(6)], below(5) ? 0 : TT_CTRL, "7", 0);
     }
 }
 
@@ -545,6 +572,8 @@ int main(int count, char **arguments)
             call_something();
         if (below(3) == 0)
             invent_input();
+        if (below(10) == 0)
+            use_a_tab();
         if (below(20) == 0)
             go_on_printing();
         while ((result = tt_wait(&event, below(4) == 0 ? 2 : 0)) > 0) {
