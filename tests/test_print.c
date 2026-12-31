@@ -2060,7 +2060,40 @@ static void check_remembering_each(void)
     forget_files();
 }
 
-/* The window says so, and the second press prints all the same. */
+/* Something else was only tried. That is no change that would go along to PDF files and hide what
+ * is remembered for them. */
+static void check_trying(void)
+{
+    int job, turn, paper;
+
+    forget_files();
+    write_remembered("file", "pages-a-side 2\n");
+    tti_memory_forget();
+    job = start_office();
+    turn = beside(job, "Both sides", TTI_OPTIONS);
+    paper = beside(job, "Paper", TTI_DROPDOWN);
+    use(job, LAYOUT, turn, ">> ");
+    CHECK(value_of(turn) == 2);
+    use(job, LAYOUT, turn, "{{ ");
+    CHECK(value_of(turn) == 0);
+    use(job, PAPER, paper, " v!");
+    CHECK(value_of(paper) == 1);
+    use(job, PAPER, paper, " ^!");
+    CHECK(value_of(paper) == 0);
+    take_printer(job, "Save as PDF");
+    CHECK(value_of(beside(job, "Pages a sheet", TTI_OPTIONS)) == 1);
+    give_up(job);
+
+    /* A paper that no PDF file can have here. */
+    write_remembered("file", "own-width 2000\nown-height 2000\n");
+    tti_memory_forget();
+    job = start_again("notes.txt");
+    take_printer(job, "Save as PDF");
+    CHECK(is_line(job, "2 pages of A4."));
+    give_up(job);
+    forget_files();
+}
+
 /* The box, switched after "Print" was pressed: too late, and it does not claim otherwise. */
 static void check_late_remember(void)
 {
@@ -2078,6 +2111,7 @@ static void check_late_remember(void)
     give_up(job);
 }
 
+/* The window says so, and the second press prints all the same. */
 static void check_not_remembered(void)
 {
     char line[200];
@@ -2140,6 +2174,7 @@ static void check_printers(const char *helper)
     check_wide_file();
     check_remembering();
     check_remembering_each();
+    check_trying();
     check_late_remember();
     check_not_remembered();
     check_late_answer("late");
@@ -2162,9 +2197,6 @@ static void open_windows(void)
     settle();
 }
 
-/* Usage: test_print               without any printer
- *        test_print HELPER        with bad_helper.sh
- *        test_print cups          in with-cups.sh */
 /* Nothing is left of the prints, and of the settings at most the folders. */
 static void clean_up(void)
 {
@@ -2177,6 +2209,9 @@ static void clean_up(void)
     CHECK(rmdir(settings) == 0);
 }
 
+/* Usage: test_print               without any printer
+ *        test_print HELPER        with bad_helper.sh
+ *        test_print cups          in with-cups.sh */
 int main(int argc, char **argv)
 {
     if (mkdtemp(root) == NULL || mkdtemp(settings) == NULL)

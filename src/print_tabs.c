@@ -348,7 +348,11 @@ static int choose_paper(int number, const tti_print_facts *facts)
         return 1;
     }
     facts->wishes->own_width = facts->wishes->own_height = 0;
-    error = tti_wish_set(facts->wishes, "media", all[number].name);
+    /* The usual one is no wish, as with tti_wish_choose(): who only tried another paper has
+     * changed nothing. */
+    error = tti_wish_set(facts->wishes, "media",
+                         facts->now != NULL && number == facts->now->usual_paper
+                             ? NULL : all[number].name);
     return error < 0 ? error : 1;
 }
 
@@ -448,13 +452,21 @@ static void show_layout(const tti_print_tabs *tabs, const tti_print_facts *facts
     tt_set_value(tabs->percent, wishes->percent);
 }
 
+/* Here too the usual one is no wish. */
+static void choose_turn(int turn, const tti_print_facts *facts)
+{
+    facts->wishes->turn = TTI_TURN_USUAL;
+    if (tti_wishes_turn(facts->wishes, facts->now) != turn)
+        facts->wishes->turn = turn;
+}
+
 static int layout_event(const tti_print_tabs *tabs, int item, int value,
                         const tti_print_facts *facts)
 {
     tti_wishes *wishes = facts->wishes;
 
     if (item == tabs->turn) {
-        wishes->turn = TTI_TURN_NONE + value;
+        choose_turn(TTI_TURN_NONE + value, facts);
     } else if (item == tabs->a_side) {
         wishes->a_side = tti_a_sides[value];
     } else if (item == tabs->order) {

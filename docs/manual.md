@@ -1093,7 +1093,9 @@ window says so, and there is still the PDF file.
 same printer. If the user ticks "Remember all this for this printer", all programs begin with them, from
 then on. What your program has remembered without the box comes first, until it ends. It has nothing to
 do with any of that itself. Which pages, and the name of the job, belong to the document, and always
-begin anew. After "Cancel", everything is as before. The settings are in `~/.config/twotone/print` (or
+begin anew. After "Cancel", everything is as before. If the settings cannot be written, the window says
+so before anything is printed; only if the disk fails while the pages are made, nobody is told, and the
+settings are kept by your program alone. The settings are in `~/.config/twotone/print` (or
 `$XDG_CONFIG_HOME/twotone/print`), one small text file for each printer and one for PDF files. If the
 user deletes one, that printer is as usual again.
 

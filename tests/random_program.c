@@ -558,6 +558,7 @@ int main(int count, char **arguments)
     if (count != 3)
         return 2;
     setenv("HOME", "/usr/include", 1);
+    setenv("XDG_CONFIG_HOME", "/usr/include", 1); /* never the settings of the user */
     random_state = (unsigned)atoi(arguments[1]);
     setenv("TT_COLOURS", schemes[below(4)], 1);
     memset(long_text, 'W', sizeof long_text - 1);
