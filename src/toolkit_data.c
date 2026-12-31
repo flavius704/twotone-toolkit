@@ -146,6 +146,44 @@ int tt_set_entry_line(int handle, int entry, int line)
     return 0;
 }
 
+static int can_stand_behind(int kind)
+{
+    return kind == TTI_FIELD || kind == TTI_NUMBER || kind == TTI_DROPDOWN || kind == TTI_BUTTON;
+}
+
+/* It has a cell of its own again. */
+static void take_from_behind(int options)
+{
+    int item = tti_items[options].beside == 0 ? -1 : tti_item_find(tti_items[options].beside);
+
+    if (item >= 0)
+        tti_items[item].stands_behind = 0;
+    tti_items[options].beside = 0;
+}
+
+int tt_set_entry_item(int handle, int entry, int item_handle)
+{
+    int options = find_entry(handle, entry);
+    int item = tti_find(item_handle);
+
+    if (options < 0)
+        return options;
+    if (item < 0)
+        return item;
+    if (tti_items[options].kind != TTI_OPTIONS || !can_stand_behind(tti_items[item].kind))
+        return TT_ERROR_HANDLE;
+    if (tti_items[item].parent != tti_items[options].parent)
+        return TT_ERROR_VALUE;
+    if (tti_items[item].stands_behind != 0)
+        take_from_behind(tti_item_find(tti_items[item].stands_behind));
+    take_from_behind(options);
+    tti_items[options].beside = tti_item_handle(item);
+    tti_items[options].beside_entry = entry;
+    tti_items[item].stands_behind = tti_item_handle(options);
+    tti_window_arrange(tti_items[options].window);
+    return 0;
+}
+
 int tt_set_tag(int handle, int entry, int tag)
 {
     int item = find_entry(handle, entry);

@@ -277,6 +277,8 @@ static int is_left_out(int item)
 {
     if (!tti_windows[tti_items[item].window].is_narrow)
         return 0;
+    if (tti_items[item].stands_behind != 0)
+        item = tti_item_find(tti_items[item].stands_behind);
     while (item >= 0 && !tti_items[item].optional)
         item = tti_items[item].parent;
     return item >= 0;

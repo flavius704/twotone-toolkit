@@ -356,6 +356,79 @@ static void check_dropdown_groups(void)
     CHECK(tt_close(window) == 0);
 }
 
+static int middle_of(tti_rect rect) { return rect.y + rect.height / 2; }
+
+static int end_of(tti_rect rect) { return rect.x + rect.width; }
+
+/* "( ) At [22:30]" */
+static void check_item_behind_option(void)
+{
+    int window = tt_window("Behind", 2);
+    int options = tt_options(window, 2);
+    int field = tt_field(window, "22:30");
+    int below = tt_label(window, "below");
+    int row = tt_options(window, 3);
+    int number = tt_number(window, 0);
+    int grid = tt_grid(window, 2);
+    int far = tt_field(grid, "");
+    const char *const texts[] = {"Now", "Tonight, after 18:00", "At", "At the weekend", "Then"};
+    tti_rect first, place, next;
+
+    for (int i = 0; i < 5; i++)
+        CHECK(tt_add(options, texts[i]) == i);
+    for (int i = 0; i < 3; i++)
+        CHECK(tt_add(row, texts[2 * i]) == i);
+    CHECK(tt_set_entry_item(options, 4, field) == 0 && tt_set_entry_item(row, 1, number) == 0);
+    CHECK(tt_set_entry_item(options, 5, field) == TT_ERROR_VALUE);
+    CHECK(tt_set_entry_item(options, 0, below) == TT_ERROR_HANDLE);
+    CHECK(tt_set_entry_item(field, 0, number) == TT_ERROR_HANDLE);
+    CHECK(tt_set_entry_item(options, 0, far) == TT_ERROR_VALUE);
+    CHECK(tt_show(window) == 0);
+    settle();
+
+    /* In columns: all are as wide as the widest, and the last row is higher. */
+    first = tti_layout_option(item_of(options), 0);
+    next = tti_layout_option(item_of(options), 1);
+    CHECK(next.x == end_of(first) + 2 * TTI_GAP && next.y == first.y);
+    next = tti_layout_option(item_of(options), 4);
+    place = item_of(field)->rect;
+    CHECK(place.x == end_of(next) + TTI_GAP && next.width < first.width);
+    CHECK(middle_of(place) == middle_of(next) && place.height == TTI_FIELD_HEIGHT);
+    CHECK(place.y >= tti_layout_option(item_of(options), 3).y + TTI_CHECK_HEIGHT);
+    CHECK(place.y + place.height + TTI_GAP == item_of(below)->rect.y);
+
+    /* In one row, each is as wide as it is, and nothing lies over the next one. */
+    first = tti_layout_option(item_of(row), 1);
+    next = tti_layout_option(item_of(row), 2);
+    place = item_of(number)->rect;
+    CHECK(place.x == end_of(first) + TTI_GAP && next.x == end_of(place) + 2 * TTI_GAP);
+    CHECK(end_of(next) <= end_of(item_of(row)->rect));
+
+    /* A click into the field does not choose the option, and one on its text does. */
+    place = item_of(field)->rect;
+    click(place_of(window), place.x + 20, middle_of(place));
+    CHECK(value_of(options) == -1 && changed() == 0);
+    next = tti_layout_option(item_of(options), 4);
+    click(place_of(window), end_of(next) - 2, middle_of(next));
+    CHECK(value_of(options) == 4 && changed() == options);
+
+    /* In another place, and then behind other options: these are as high as before. */
+    CHECK(tt_set_entry_item(options, 0, field) == 0);
+    settle();
+    CHECK(middle_of(item_of(field)->rect) == middle_of(tti_layout_option(item_of(options), 0)));
+    CHECK(tti_layout_option(item_of(options), 1).x >= end_of(item_of(field)->rect) + 2 * TTI_GAP);
+    CHECK(tt_set_entry_item(row, 0, field) == 0);
+    settle();
+    CHECK(item_of(options)->rect.height == 3 * TTI_CHECK_HEIGHT + 2 * TTI_GAP);
+    CHECK(item_of(number)->rect.width > item_of(number)->need_width); /* a cell of its own */
+
+    /* Their entry is gone, and then all are. */
+    CHECK(tt_remove(row, 2) == 0 && tt_remove(row, 1) == 0 && tt_remove(row, 0) == 0);
+    settle();
+    CHECK(item_of(field)->rect.x == item_of(row)->rect.x && item_of(field)->rect.width > 0);
+    CHECK(tt_close(window) == 0);
+}
+
 static void check_dropdown(void)
 {
     int window = tt_window("Drop-down", 2);
@@ -502,6 +575,7 @@ int main(void)
     check_options();
     check_dropdown();
     check_dropdown_groups();
+    check_item_behind_option();
     check_slider();
     check_progress();
     tt_quit();

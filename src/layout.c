@@ -34,10 +34,16 @@ static int text_width(const tti_font *font, const char *text)
     return limited(tti_text_width(font, text));
 }
 
-/* Menus have no place in the grid, and an optional item may have none now. */
+/* What stands behind an option has its place from there. */
+static int has_no_cell(const tti_item *item)
+{
+    return tti_item_is_menu(item->kind) || item->stands_behind != 0;
+}
+
+/* An optional item may have no place now. */
 static int is_absent(const tti_item *item)
 {
-    return tti_item_is_menu(item->kind) || (item->optional && is_narrow);
+    return has_no_cell(item) || (item->optional && is_narrow);
 }
 
 /* Fills the grid row by row, in the order the items were made. A window or a panel is a
@@ -55,7 +61,7 @@ static void fill_grid(int grid)
         tti_item *item = &tti_items[i];
         int width = item->span_columns < columns ? item->span_columns : columns;
         int fits = 0;
-        if (tti_item_is_menu(item->kind))
+        if (has_no_cell(item))
             continue;
         /* An optional item that is absent keeps its cell, or all others would move up. */
         tti_items[grid].own_sizes |= item->weighted | item->optional;
@@ -110,7 +116,8 @@ static int stretches(int index)
     case TTI_PAGES: return 1;
     case TTI_GRID:
         for (int i = tti_items[index].first; i >= 0; i = tti_items[i].next)
-            if (tti_items[i].weighted && tti_items[i].weight_rows > 0)
+            if (tti_items[i].weighted && tti_items[i].weight_rows > 0 &&
+                !has_no_cell(&tti_items[i]))
                 return 1;
         return is_even(index);
     default: return 0;
@@ -157,6 +164,8 @@ static void need_even(int grid, int axis, track *tracks)
 
     for (int i = tti_items[grid].first; i >= 0; i = tti_items[i].next) {
         int span = span_of(grid, &tti_items[i], axis);
+        if (has_no_cell(&tti_items[i]))
+            continue;
         need = greater(need, (need_of(&tti_items[i], axis) - TTI_GAP * (span - 1) + span - 1) /
                                  span);
     }
@@ -307,38 +316,119 @@ static int need_pages(int pages, int axis)
                              (tti_items[pages].tabs != 0 ? -TTI_MARGIN : TTI_MARGIN));
 }
 
-static int option_width(const tti_item *item)
-{
-    return TTI_CHECK_BOX + TTI_CHECK_GAP + item->entries->headings[0].widest;
-}
+/* ---- Options ---- */
 
 /* The space between two columns of options is twice the usual one: the text of one
  * must not seem to belong to the circle of the next. */
+enum { OPTION_GAP = 2 * TTI_GAP };
+
+/* The option with an item behind it, or -1. Its entry can have been removed. */
+static int option_with_item(const tti_item *item)
+{
+    return item->beside == 0 ? -1 : lesser(item->beside_entry, item->entries->count - 1);
+}
+
+static const tti_item *item_beside(const tti_item *item)
+{
+    return &tti_items[tti_item_find(item->beside)];
+}
+
+/* Only the circle and the text. */
+static int option_alone(const tti_item *item, int number)
+{
+    return limited(TTI_CHECK_BOX + TTI_CHECK_GAP +
+                   text_width(&tti_font_normal, tti_entries_text(item->entries, number, 0)));
+}
+
+static int option_with_all(const tti_item *item, int number)
+{
+    int width = option_alone(item, number);
+
+    return number != option_with_item(item)
+               ? width
+               : limited((int64_t)width + TTI_GAP + item_beside(item)->need_width);
+}
+
+/* If all stand in one row, each is as wide as it is. Otherwise they are in columns, which are
+ * all as wide as the widest option. */
+static int is_one_row(const tti_item *item) { return item->entries->count <= item->columns; }
+
+static int column_width(const tti_item *item)
+{
+    int width = TTI_CHECK_BOX + TTI_CHECK_GAP + item->entries->headings[0].widest;
+    int number = option_with_item(item);
+
+    /* At the end of a row, there is nobody whom the item behind the option could disturb. */
+    if (number >= 0 && number % item->columns < item->columns - 1 &&
+        number < item->entries->count - 1)
+        width = greater(width, option_with_all(item, number));
+    return width;
+}
+
+/* How far it is from the first one in its row, if none is wider than this. */
+static int64_t option_start(const tti_item *item, int number, int most)
+{
+    int64_t start = 0;
+
+    if (!is_one_row(item))
+        return number % item->columns *
+               ((int64_t)lesser(column_width(item), most) + OPTION_GAP);
+    for (int i = 0; i < number; i++)
+        start += (int64_t)lesser(option_with_all(item, i), most) + OPTION_GAP;
+    return start;
+}
+
+/* The width of all, if there is enough room. */
+static int need_options_across(const tti_item *item)
+{
+    int count = item->entries->count;
+    int number = option_with_item(item);
+    int64_t need;
+
+    if (is_one_row(item))
+        return limited(option_start(item, count, ROOM_MOST) - OPTION_GAP);
+    need = item->columns * ((int64_t)column_width(item) + OPTION_GAP) - OPTION_GAP;
+    if (number >= 0) {
+        int64_t end = option_start(item, number, ROOM_MOST) + option_with_all(item, number);
+        need = need < end ? end : need;
+    }
+    return limited(need);
+}
+
+/* How much higher the row with the item is. */
+static int option_extra(const tti_item *item)
+{
+    return item->beside == 0 ? 0 : greater(item_beside(item)->need_height - TTI_CHECK_HEIGHT, 0);
+}
+
 static int need_options(const tti_item *item, int axis)
 {
-    int64_t count = item->entries->count;
-    int64_t columns = count < item->columns ? count : item->columns;
-    int64_t rows = (count + item->columns - 1) / item->columns;
+    int64_t rows = ((int64_t)item->entries->count + item->columns - 1) / item->columns;
 
-    if (count == 0)
-        return 0;
-    if (axis == DOWN)
-        return limited(rows * (TTI_CHECK_HEIGHT + TTI_GAP) - TTI_GAP);
-    return limited(columns * (option_width(item) + 2 * TTI_GAP) - 2 * TTI_GAP);
+    if (rows == 0)
+        return item->beside == 0 ? 0 : need_of(item_beside(item), axis);
+    if (axis == ACROSS)
+        return need_options_across(item);
+    return limited(rows * (TTI_CHECK_HEIGHT + TTI_GAP) - TTI_GAP + option_extra(item));
 }
 
 tti_rect tti_layout_option(const tti_item *item, int number)
 {
     int count = item->entries->count;
     int columns = count < item->columns ? count : item->columns;
-    int room = (item->rect.width + 2 * TTI_GAP) / columns - 2 * TTI_GAP;
-    int width = option_width(item);
+    int width = is_one_row(item) || number == option_with_item(item) ? option_alone(item, number)
+                                                                     : column_width(item);
+    int most = ROOM_MOST;
     int64_t row = number / item->columns;
+    int64_t y = item->rect.y + row * (TTI_CHECK_HEIGHT + TTI_GAP);
 
-    width = width > room ? greater(room, 0) : width;
-    return tti_rect_sane((tti_rect){
-        item->rect.x + number % item->columns * (width + 2 * TTI_GAP),
-        limited(item->rect.y + row * (TTI_CHECK_HEIGHT + TTI_GAP)), width, TTI_CHECK_HEIGHT});
+    if (item->rect.width < item->need_width) /* less than there should be: the same for all */
+        most = greater((item->rect.width + OPTION_GAP) / columns - OPTION_GAP, 0);
+    if (item->beside != 0 && row >= option_with_item(item) / item->columns)
+        y += row == option_with_item(item) / item->columns ? option_extra(item) / 2
+                                                           : option_extra(item);
+    return tti_rect_sane((tti_rect){limited(item->rect.x + option_start(item, number, most)),
+                                    limited(y), lesser(width, most), TTI_CHECK_HEIGHT});
 }
 
 static int need_leaf(const tti_item *item, int axis)
@@ -421,6 +511,8 @@ static void measure(int index, int axis)
 
     if (item->kind == TTI_SCROLL && axis == ACROSS)
         item->has_bar = 1; /* until it is known that all fits */
+    if (item->kind == TTI_OPTIONS && item->beside != 0)
+        measure(tti_item_find(item->beside), axis);
     if (item->kind == TTI_PAGES)
         need = need_pages(index, axis);
     else if (tti_item_holds_items(item->kind))
@@ -483,6 +575,26 @@ static void start_tracks(int grid, int axis, track *tracks, int length)
 
 static void put(int index, int axis, int start, int length);
 
+/* The item behind an option, with what is left of the room for it. */
+static void put_beside(const tti_item *options, int axis)
+{
+    int number = option_with_item(options);
+    int item = tti_item_find(options->beside);
+    int need = need_of(&tti_items[item], axis);
+    tti_rect rect = options->rect;
+
+    if (number >= 0) {
+        tti_rect option = tti_layout_option(options, number);
+        rect.x = option.x + option.width + TTI_GAP;
+        rect.y = option.y + (option.height - need) / 2;
+    }
+    if (axis == ACROSS)
+        put(item, axis, rect.x,
+            lesser(need, options->rect.x + options->rect.width - rect.x));
+    else
+        put(item, axis, rect.y, need);
+}
+
 static int has_one_height(int kind)
 {
     return kind == TTI_CHECK || kind == TTI_OPTIONS || kind == TTI_DROPDOWN ||
@@ -508,7 +620,7 @@ static void put_inside(int index, int axis, int start, int length)
         int from = tracks[first].start;
         int size = tracks[end].start - from - TTI_GAP;
         int need = need_of(item, axis);
-        if (tti_item_is_menu(item->kind))
+        if (has_no_cell(item))
             continue;
         /* Beside something higher, a button keeps its height. Others always do. */
         if (axis == DOWN && size > need &&
@@ -573,10 +685,20 @@ static void put(int index, int axis, int start, int length)
         put_scroll(index, start, length);
     else if (tti_item_holds_items(item->kind))
         put_inside(index, axis, start, length);
+    else if (item->kind == TTI_OPTIONS && item->beside != 0)
+        put_beside(item, axis);
     else if (item->field != NULL && axis == DOWN)
         tti_field_fit(index);
     else if (tti_rows_are(index) && axis == DOWN)
         tti_rows_fit(index);
+}
+
+/* What stands behind an option goes away together with it. */
+static int is_hidden(const tti_item *item)
+{
+    if (item->stands_behind != 0)
+        item = &tti_items[tti_item_find(item->stands_behind)];
+    return is_absent(item);
 }
 
 /* The part of the window where an item can be seen. */
@@ -590,7 +712,7 @@ static void show(int index, tti_rect view)
         view = tti_rect_common(view, tti_layout_inside(item));
     for (int i = item->first; i >= 0; i = tti_items[i].next) {
         int hidden = (item->kind == TTI_PAGES && number++ != item->value) ||
-                     is_absent(&tti_items[i]);
+                     is_hidden(&tti_items[i]);
         show(i, hidden ? (tti_rect){0, 0, 0, 0} : view);
     }
 }

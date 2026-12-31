@@ -447,7 +447,8 @@ static void call_something(void)
     case 88: check(tt_set_optional(any_handle(), below(3))); break;
     case 89:
         check(below(2) ? tt_set_entry_heading(any_handle(), any_entry(), below(2))
-                       : tt_set_entry_line(any_handle(), any_entry(), below(2)));
+              : below(2) ? tt_set_entry_line(any_handle(), any_entry(), below(2))
+                         : tt_set_entry_item(any_handle(), any_entry(), any_handle()));
         break;
     case 90: check(tt_set_careful(any_handle(), below(2))); break;
     case 91: keep(tt_line(any_handle())); break;

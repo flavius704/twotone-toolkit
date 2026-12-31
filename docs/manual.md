@@ -648,6 +648,7 @@ int tt_tag(int item, int entry, int *tag);
 int tt_set_entry_enabled(int item, int entry, int enabled);
 int tt_set_entry_heading(int item, int entry, int heading);
 int tt_set_entry_line(int item, int entry, int line);
+int tt_set_entry_item(int options, int entry, int item);
 ```
 
 **A row is not a handle.** Rows have the numbers 0, 1, 2 and so on. `tt_add()` puts a row at the
@@ -661,6 +662,12 @@ The user cannot choose a row after `tt_set_entry_enabled(list, row, 0)`. In a li
 `tt_set_entry_line(list, row, 1)` draws a line above an entry, where another group begins, and
 `tt_set_cell(list, row, 1, "usual")` puts a second text at the right of an entry. It is seen while
 the list is open.
+
+`tt_set_entry_item(options, 2, field)` puts a field, a number, a drop-down list or a button behind
+an option, as in `( ) At [22:30]`. The item must be in the same grid as the options, and gives up
+its own cell there. Options can have one such item. The two know nothing of each other: if typing
+in the field shall choose its option, set the value of the options when `TT_EVENT_CHANGE` comes
+from the field.
 
 In a table, `tt_add()` sets the text of the first column, and `tt_set_cell()` that of the others.
 `tt_cell()` reads them, in the same way as `tt_text()`, and in a list with column 0:

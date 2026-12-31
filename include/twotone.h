@@ -300,6 +300,10 @@ TT_PUBLIC int tt_set_entry_enabled(int item, int entry, int enabled);
 TT_PUBLIC int tt_set_entry_heading(int item, int entry, int heading);
 /* Drop-down lists only: a line above this entry, where another group of them begins. */
 TT_PUBLIC int tt_set_entry_line(int item, int entry, int line);
+/* Options only: a field, a number, a drop-down list or a button stands behind this option, and
+ * no longer in a cell of its own, as in "( ) At [22:30]". It has to be in the same grid as the
+ * options. There can be one of them for all options together. */
+TT_PUBLIC int tt_set_entry_item(int options, int entry, int item);
 /* A number of your own for an entry, such as the one in your database. It stays with the
  * entry when others are removed. It is 0 until you set it. */
 TT_PUBLIC int tt_set_tag(int item, int entry, int tag);
