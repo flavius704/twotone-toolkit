@@ -561,6 +561,17 @@ static void on_alarm(int number)
     abort();
 }
 
+/* Another number when the server has named another size for a window. */
+static long named_sizes(void)
+{
+    long sum = 0;
+
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        if (tti_windows[i].kind != 0 && tti_windows[i].open)
+            sum += tti_windows[i].wanted_width * 10007L + tti_windows[i].wanted_height;
+    return sum;
+}
+
 int main(int count, char **arguments)
 {
     static const char *const schemes[] = {"", "white on black", "green on black", "nonsense"};
@@ -568,6 +579,7 @@ int main(int count, char **arguments)
     tt_event event;
     long calls = 0;
     long events = 0;
+    int is_wayland = getenv("TEST_WAYLAND") != NULL;
     int result;
 
     if (count != 3)
@@ -584,7 +596,10 @@ int main(int count, char **arguments)
     if (result != 0 || own_file < 0)
         return 1;
     while (time(NULL) < end) {
-        alarm(60); /* a tt_wait() that never returns has to be noticed */
+        long sizes;
+        int is_jumping = 0;
+
+        alarm(60); /* a tt_wait() that never returns, or events without end */
         for (int i = below(30); i > 0; i--, calls++)
             call_something();
         if (below(3) == 0)
@@ -593,7 +608,16 @@ int main(int count, char **arguments)
             use_a_tab();
         if (below(20) == 0)
             go_on_printing();
-        while ((result = tt_wait(&event, below(4) == 0 ? 2 : 0)) > 0) {
+        /* Sway can ask for two sizes of a window by turns, for ever, if drawing takes longer than
+         * it waits (docs/known-limits.md), and each can bring events. A program goes on
+         * meanwhile, and so does this one. X does not do that. All other rows without end are
+         * faults of ours, and the alarm ends them. */
+        sizes = named_sizes();
+        for (int i = 0; i < 20 || !is_jumping; i++) {
+            result = tt_wait(&event, below(4) == 0 ? 2 : 0);
+            if (result <= 0)
+                break;
+            is_jumping |= is_wayland && named_sizes() != sizes;
             events++;
             if (event.type == TT_EVENT_ANSWER)
                 check(tt_answer(event.item, copied, below(200)));
@@ -602,7 +626,8 @@ int main(int count, char **arguments)
                 check(tt_close(event.window));
         }
         check(result);
-        if (below(8) == 0)
+        /* With events left, some of what they change is not drawn yet. */
+        if (result == 0 && below(8) == 0)
             if (!is_drawn_completely())
                 exit(4);
         /* Many windows cost much time and find little. All of them, not only
