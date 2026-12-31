@@ -117,7 +117,7 @@ static void check_objects(const char *bytes, long length)
 {
     const char *end = bytes + length;
     const char *start = NULL;
-    long list;
+    long list = 0;
     int count = 0;
 
     for (const char *c = end - 9; c > bytes && start == NULL; c--)
@@ -340,7 +340,8 @@ static void check_damaged(void)
     length = (long)good->stream->size;
     bytes = malloc((size_t)length);
     CHECK(bytes != NULL && good->face_index == 0);
-    if (good->stream->base != NULL)
+    /* If there is a function, the pointer can be an old one. */
+    if (good->stream->read == NULL)
         memcpy(bytes, good->stream->base, (size_t)length);
     else
         CHECK(good->stream->read(good->stream, 0, (unsigned char *)bytes, (size_t)length) ==

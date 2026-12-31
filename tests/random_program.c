@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +39,20 @@ static int any_number(void)
 static int any_handle(void)
 {
     return below(20) == 0 ? any_number() ^ below(3) * 65536 : handles[below(HANDLES)];
+}
+
+/* Mostly a window that there is. Among all the handles there are so few of them that by chance
+ * alone, hardly any question would ever be asked. */
+static int any_window(void)
+{
+    int window = below(TTI_WINDOWS_MOST);
+
+    for (int i = 0; i < TTI_WINDOWS_MOST && below(20) > 0; i++) {
+        if (tti_windows[window].kind != 0 && tti_windows[window].open)
+            return tti_item_handle(tti_windows[window].item);
+        window = (window + 1) % TTI_WINDOWS_MOST;
+    }
+    return any_handle();
 }
 
 static const char *any_text(void)
@@ -120,6 +135,33 @@ int mkdir(const char *path, mode_t mode)
     return -1;
 }
 
+/* And no file of anybody is replaced by what is printed: neither the first step of that is
+ * possible, nor the last. */
+int open(const char *path, int flags, ...)
+{
+    va_list more;
+    mode_t mode = 0;
+
+    if (flags & O_CREAT) {
+        va_start(more, flags);
+        mode = (mode_t)va_arg(more, int);
+        va_end(more);
+        if (strstr(path, ".part") != NULL) {
+            errno = EACCES;
+            return -1;
+        }
+    }
+    return openat(AT_FDCWD, path, flags, mode);
+}
+
+int rename(const char *from, const char *to)
+{
+    (void)from;
+    (void)to;
+    errno = EACCES;
+    return -1;
+}
+
 /* Folders are really read, but only near this one: something that is mounted can be the
  * disk of another computer, and that one shall not work for us. */
 static int any_file_chooser(void)
@@ -127,7 +169,7 @@ static int any_file_chooser(void)
     static const char *const starts[] = {NULL, "", "/usr/", "/usr/include/stdio.h", "name",
                                          "/nowhere/", "/", "some/where"};
     static const char *const filters[] = {NULL, "", "C (*.h *.c)\nAll (*)", "(((", "\n\n", ")*("};
-    int question = tt_ask_file(any_handle(), below(9) ? 1 + below(3) : any_number(), any_text(),
+    int question = tt_ask_file(any_window(), below(9) ? 1 + below(3) : any_number(), any_text(),
                                starts[below(8)], filters[below(6)]);
 
     for (int i = question > 0 ? tti_item_find(question) : -1; i >= 0; i = tti_item_after(i))
@@ -143,8 +185,9 @@ static int any_font_chooser(void)
     static const char *const names[] = {"", "sans", "exact:", "exact:DejaVu Sans:Book", "exact::",
                                         ":bold", "exact:a:b:c", "\xFF"};
 
-    return tt_ask_font(any_handle(), any_text(), below(9) ? names[below(8)] : any_text(),
-                       below(9) ? 8 + below(193) : any_number(), below(9) ? below(2) : any_number());
+    return tt_ask_font(any_window(), any_text(), below(9) ? names[below(8)] : any_text(),
+                       below(9) ? 8 + below(193) : any_number(),
+                       below(9) ? below(2) : any_number());
 }
 
 static int64_t any_place(void) { return below(4) ? below(3000) : any_number(); }
@@ -161,12 +204,90 @@ static void replace_any(void)
                      any_text()));
 }
 
+/* Things that are drawn on a page, or at the wrong time. */
+static void draw_something(int on)
+{
+    static const uint32_t pixels[400];
+
+    switch (below(8)) {
+    case 0: check(tt_draw_area(on, below(9) ? below(1000) : any_number(), any_number())); break;
+    case 1: check(tt_draw_font(on, below(4) ? "" : below(4) ? "sans" : any_text(),
+                               below(9) ? below(300) : any_number())); break;
+    case 2: check(tt_draw_colour(on, any_number())); break;
+    case 3: check(tt_draw_text(on, any_number(), any_number(), any_text(), below(9) - 1)); break;
+    case 4: check(tt_draw_width(on, any_text(), -1)); break;
+    case 5: check(tt_draw_line(on, any_number(), any_number(), any_number(), any_number(),
+                               any_number())); break;
+    case 6: check(tt_draw_box(on, any_number(), any_number(), any_number(), any_number(),
+                              any_number())); break;
+    default:
+        check(tt_draw_picture(on, any_number(), any_number(), any_number(), any_number(),
+                              below(5), below(21), below(21), 80, below(9) ? pixels : NULL));
+        check(tt_draw_fitting(on, any_text(), -1, any_number()));
+        break;
+    }
+}
+
+static long pages;
+
+static void answer_print(const tt_event *event)
+{
+    tt_paper_info paper;
+
+    if (event->type == TT_EVENT_PAPER) {
+        check(tt_paper(event->item, below(9) ? &paper : NULL));
+        check(tt_set_pages(event->item, below(5) - 1, 0));
+    } else if (event->type == TT_EVENT_PAGE) {
+        pages++;
+        for (int i = below(6); i > 0; i--)
+            draw_something(event->item);
+        if (event->value > 9)
+            check(tt_set_pages(event->item, 9, 0));
+        if (below(20))
+            check(tt_page_done(event->item));
+    }
+}
+
+/* Only by chance, no print would ever get as far as its first page: somebody has to press the
+ * button for the file, and then accept the name that is proposed. */
+static void go_on_printing(void)
+{
+    char text[40];
+
+    for (int window = 0; window < TTI_WINDOWS_MOST; window++) {
+        if (tti_windows[window].kind == 0 || !tti_windows[window].open)
+            continue;
+        for (int i = tti_windows[window].item; i >= 0; i = tti_item_after(i)) {
+            const tti_item *it = &tti_items[i];
+            if (it->kind != TTI_BUTTON || tt_text(tti_item_handle(i), text, sizeof text) < 0)
+                continue;
+            if (strcmp(text, "Save as PDF file...") == 0) {
+                tti_pointer(window, TTI_PRESS, it->rect.x + 3, it->rect.y + 3, 0);
+                tti_pointer(window, TTI_RELEASE, it->rect.x + 3, it->rect.y + 3, 0);
+                break;
+            }
+            if (strcmp(text, "Save") == 0) {
+                tti_key(window, 1, 50, TT_KEY_ENTER, 0, "", 0);
+                tti_key(window, 0, 50, TT_KEY_ENTER, 0, "", 0);
+                break;
+            }
+        }
+    }
+}
+
 /* What texts and documents need. */
 static void call_for_documents(void)
 {
     tt_text_info info;
 
-    switch (below(20)) {
+    switch (below(24)) {
+    case 20:
+        if (below(4) == 0)
+            keep(tt_print(any_window(), any_text(), below(9) == 0 ? 2 : below(2)));
+        break;
+    case 21: draw_something(any_handle()); break;
+    case 22: check(tt_set_pages(any_handle(), any_number(), any_number())); break;
+    case 23: check(tt_page_done(any_handle())); break;
     case 0: check(tt_text_state(any_handle(), below(9) ? &info : NULL)); break;
     case 1: check(tt_text_part(any_handle(), any_place(), copied, below(200))); break;
     case 2: check(tt_select(any_handle(), any_place(), any_place())); break;
@@ -317,12 +438,12 @@ static void call_something(void)
     case 93: check(tt_set_text(any_handle(), any_text())); break;
     case 94:
         if (below(5) == 0)
-            keep(tt_ask(any_handle(), any_text(), any_text(), any_text(),
+            keep(tt_ask(any_window(), any_text(), any_text(), any_text(),
                         below(2) ? any_text() : NULL, below(2) ? any_text() : NULL));
         break;
     case 95:
         if (below(5) == 0)
-            keep(tt_ask_line(any_handle(), any_text(), any_text()));
+            keep(tt_ask_line(any_window(), any_text(), any_text()));
         break;
     case 96:
     case 97:
@@ -406,10 +527,13 @@ int main(int count, char **arguments)
             call_something();
         if (below(3) == 0)
             invent_input();
+        if (below(20) == 0)
+            go_on_printing();
         while ((result = tt_wait(&event, below(4) == 0 ? 2 : 0)) > 0) {
             events++;
             if (event.type == TT_EVENT_ANSWER)
                 check(tt_answer(event.item, copied, below(200)));
+            answer_print(&event);
             if (event.type == TT_EVENT_CLOSE)
                 check(tt_close(event.window));
         }
@@ -428,6 +552,6 @@ int main(int count, char **arguments)
         }
     }
     tt_quit();
-    printf("%ld calls, %ld events\n", calls, events);
+    printf("%ld calls, %ld events, %ld pages\n", calls, events, pages);
     return 0;
 }

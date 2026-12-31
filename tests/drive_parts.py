@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Uses the Parts sampler on Sway with a real pointer, wheel and keyboard.
 Usage: drive_parts.py PROGRAM"""
+import os
 import sys
+import tempfile
 
 from desktop import at_rest, open_menu, Program, Screen, User, wait_shown, wait_until, window
 
@@ -106,6 +108,30 @@ def choices():
     changes((154, 511, 620, 26), "the progress", *click(816, 570))
 
 
+def printing(answers):
+    user.do(*click(100, 510))
+    title = 'Print "Parts Sampler"'
+    wait_until(lambda: window(title) and window(title)[5], "the print window")
+    at_rest()
+    user.do("key Tab", "key Return")
+    title = "Save as PDF file"
+    wait_until(lambda: window(title) and window(title)[5], "the question for the file")
+    at_rest()
+    with tempfile.TemporaryDirectory() as folder:
+        path = f"{folder}/p.pdf"
+        names = {"/": "slash", ".": "period", "_": "underscore", "-": "minus"}
+        user.do("key a ctrl", *(f"key {names.get(letter, letter)}" for letter in path))
+        changes(answers, "where it was printed", "key Return")
+        assert os.listdir(folder) == ["p.pdf"]
+        with open(path, "rb") as file:
+            text = file.read()
+        assert text.startswith(b"%PDF-") and b"/Count 3" in text and b"Page 3 of 3" in text
+        if len(sys.argv) > 2:
+            with open(sys.argv[2], "wb") as file:
+                file.write(text)
+    wait_until(lambda: not window('Print "Parts Sampler"'), "the end of the print window")
+
+
 def asking():
     answers = (232, 470, 600, 170)
     user.do(*click(462, 70))
@@ -129,6 +155,9 @@ def asking():
     changes(answers, "the folder", f"move {x + width - 51} {y + height - 36}",
             f"move {x + width - 50} {y + height - 36}", "down", "up")
     wait_until(lambda: not window("Choose a folder"), "the end of the chooser")
+    with open("../include/twotone_options.h", encoding="utf-8") as options:
+        if "TT_HAS_PRINT 1" in options.read():
+            printing(answers)
     # The context menu: the second row is chosen first, and "Play" is the first entry.
     opens((236, 200, 612, 210), "the context menu", f"move {left + 300} {top + 260}", "right")
     changes(answers, "Play", *click(330, 278))

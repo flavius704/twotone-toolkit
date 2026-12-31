@@ -2,6 +2,7 @@
  * each group. */
 #include "snail.h"
 #include "twotone.h"
+#include "twotone_options.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +18,7 @@ static struct {
     int games, wood, woods, log;     /* the page "Data" */
     int black[2], coloured;          /* the places for pictures */
     int photo;                       /* is the first one a photograph? */
-    int message, line, open, save, folder, font; /* the page "Asking": its buttons */
+    int message, line, open, save, folder, font, print; /* the page "Asking": its buttons */
     int asked_font; /* the question for a font */
     int answers;                     /* the log beside them */
     int jobs, play, edit, full, gone; /* a list, and its context menu */
@@ -352,6 +353,8 @@ static void asking_page(int page)
                                                  "written here.");
     parts.folder = explained(panel, "Choose a folder", "The same, but only for folders.");
     parts.font = explained(panel, "Choose a font", "The program gets its name and its size.");
+    if (TT_HAS_PRINT)
+        parts.print = explained(panel, "Print", "Three pages, which this program draws.");
 
     grid = tt_grid(grid, 1);
     tt_weight(grid, 1, 1);
@@ -400,6 +403,8 @@ static int ask(int item)
     if (item == parts.font)
         return parts.asked_font = tt_ask_font(parts.window, "Font of a text", "", 16,
                                               TT_FONT_SAME_WIDTH);
+    if (TT_HAS_PRINT && item == parts.print)
+        return tt_print(parts.window, "Parts Sampler", 0);
     return 0;
 }
 
@@ -417,6 +422,57 @@ static int show_answer(const tt_event *event)
     else
         snprintf(line, sizeof line, "%s", answer);
     return tt_add(parts.answers, line);
+}
+
+/* What can be drawn, once with each kind of font. */
+static void draw_page(int print, int page)
+{
+    static const char *const fonts[] = {"", "sans", "serif"};
+    static const char text[] =
+        "What a program draws is text and lines, and no pixels. So it is sharp at any size, and "
+        "the text can be searched and copied: \xC4\x85\xC4\x8D\xC4\x99\xC4\x97\xC4\xAF\xC5\xA1"
+        "\xC5\xB3\xC5\xAB\xC5\xBE, 0O 1lI| 5S 8B.";
+    enum { WIDTH = 600, SIZE = 20, FIRST = 80, BOXES = 260, SNAIL = 800, STRIDE = SNAIL / 8 };
+    static unsigned char snail[SNAIL * STRIDE];
+    char title[100];
+    int y = FIRST;
+
+    snprintf(title, sizeof title, "Page %d of 3", page);
+    tt_draw_font(print, fonts[(page - 1) % 3], 40);
+    tt_draw_text(print, 0, 0, title, -1);
+    tt_draw_line(print, 0, 50, WIDTH, 50, 2);
+    tt_draw_font(print, fonts[(page - 1) % 3], SIZE);
+    for (const char *rest = text; *rest != '\0'; y += SIZE) {
+        int bytes = tt_draw_fitting(print, rest, -1, WIDTH);
+        if (bytes < 1)
+            break;
+        tt_draw_text(print, 0, y, rest, bytes);
+        rest += bytes;
+    }
+    for (int i = 0; i < 10; i++) {
+        tt_draw_box(print, i * 60, BOXES, 50, 50, i % 2 ? TT_DRAW_FILLED : i);
+        tt_draw_line(print, i * 60, BOXES + 80, WIDTH - i * 60, BOXES + 280, 0);
+    }
+    snail_in_black(snail, STRIDE, SNAIL, SNAIL);
+    tt_draw_picture(print, 0, BOXES + 320, 240, 240, TT_PICTURE_BITS, SNAIL, SNAIL, STRIDE, snail);
+}
+
+static void print_something(const tt_event *event)
+{
+    char answer[1000] = "";
+    char line[1100];
+
+    if (event->type == TT_EVENT_PAPER) {
+        tt_set_pages(event->item, 3, 1);
+    } else if (event->type == TT_EVENT_PAGE) {
+        draw_page(event->item, event->value);
+        tt_page_done(event->item);
+    } else {
+        tt_answer(event->item, answer, sizeof answer);
+        snprintf(line, sizeof line, "%s%s", event->value > 0 ? "Printed: " : "Not printed. ",
+                 answer);
+        tt_add(parts.answers, line);
+    }
 }
 
 /* The place has another size now, so there has to be another picture. */
@@ -596,6 +652,8 @@ static int run(void)
             result = tt_add(parts.log, "Sorted by another column");
         if (event.type == TT_EVENT_ANSWER)
             result = show_answer(&event);
+        if (event.type >= TT_EVENT_PAPER && event.type <= TT_EVENT_PRINTED)
+            print_something(&event);
         if (event.type == TT_EVENT_SIZE)
             result = draw_picture(event.item);
     }
