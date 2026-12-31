@@ -765,6 +765,7 @@ static void check_stop_comes_first(void)
 
 static const tti_carrier *true_server;
 static int restless; /* the window */
+static int press_in; /* A button is pressed in so many looks at the server. 0: never */
 
 static int receive_another_size(void)
 {
@@ -773,6 +774,8 @@ static int receive_another_size(void)
 
     turn = !turn;
     tti_window_resized(restless, 700, turn ? 600 : 660, 1);
+    if (press_in > 0 && --press_in == 0)
+        tti_event_add(&(tt_event){.type = TT_EVENT_PRESS, .window = window});
     return result;
 }
 
@@ -811,7 +814,7 @@ static void check_waits(void)
     close(ends[1]);
 }
 
-/* A file is read meanwhile. */
+/* A file is read meanwhile, and whoever wakes the program need not wait for its end. */
 static void check_file_comes(int area)
 {
     static const char line[] = "some words in a line\n";
@@ -820,14 +823,33 @@ static void check_file_comes(int area)
     CHECK(file != NULL);
     if (file == NULL)
         return;
-    for (int i = 0; i < 20000; i++)
+    for (int i = 0; i < 200000; i++)
         CHECK(fputs(line, file) >= 0);
     CHECK(fflush(file) == 0 && fseek(file, 0, SEEK_SET) == 0);
     CHECK(tt_read_text(area, dup(fileno(file))) == 0);
+    CHECK(tt_wake() == 0);
+    while (tt_wait(&event, -1) == 1 && event.type != TT_EVENT_WAKE)
+        CHECK(event.type != TT_EVENT_LOADED);
     while (tt_wait(&event, -1) == 1 && event.type != TT_EVENT_LOADED)
         ;
     CHECK(event.type == TT_EVENT_LOADED && event.item == area);
     fclose(file);
+}
+
+/* The program takes a print back while the library has something to say about it. */
+static void check_print_taken_back(const tti_carrier *carrier)
+{
+    int print = tt_print(window, "notes", 0);
+
+    CHECK(print > 0);
+    restless = place_of(print);
+    tti_server = carrier;
+    press_in = 9; /* so late that the print goes on in the same round */
+    CHECK(tt_wait(&event, -1) == 1 && event.type == TT_EVENT_PRESS);
+    tti_server = true_server;
+    CHECK(tt_close(print) == 0);
+    while (tt_wait(&event, 0) == 1)
+        CHECK(event.item != print);
 }
 
 /* The preview in the window for printing hears of every new size. Those events are only for the
@@ -848,6 +870,9 @@ static void check_two_sizes_by_turns(void)
     check_waits();
     check_file_comes(area);
     tti_server = true_server;
+    settle();
+    check_print_taken_back(&carrier);
+    check_file_comes(area);
     settle();
     restless = place_of(tt_print(window, "notes", 0));
     CHECK(restless >= 0);

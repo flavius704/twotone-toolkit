@@ -69,9 +69,11 @@ until the next key or click. The reasons differ a little:
   does not answer is shown as "not responding".
 
 When `tt_wait()` has returned 0, all this is done on both systems: everything is
-drawn, everything is sent, and nothing is left in memory. Nothing is left half
-done either, so the program may wait with `poll`, `epoll`, `kqueue` or anything
-else, for level or for edge.
+drawn, everything is sent, and nothing is left in memory. If something is left
+to do nevertheless, `tt_wait()` has seen to it that the descriptor of `tt_wake()`
+can be read: while a file is read, and when the server asks for another size
+again and again, which Sway can do. So the program may always wait with `poll`,
+`epoll`, `kqueue` or anything else, for level or for edge.
 
 There is one exception, on Wayland only: while a copied text of more than about 64 KB
 goes to another program, and all our windows are hidden, nothing wakes the loop.
@@ -94,7 +96,8 @@ even with a timeout of 0. The program never has to wait for "can be written".
   file chooser is open, it also becomes readable when more of a folder has been read; while a
   font chooser is open, when the fonts of the system are known; while a print window is
   open, when a printer has answered or a file has been saved; and while a text area reads a file
-  or counts the lines of a large text, until that is finished.
+  or counts the lines of a large text, until that is finished. The same happens when there was
+  no time to draw everything, see above.
 - After `tt_hand_over()`, in the first copy of a program: the one where later starts knock.
 - Those given to `tt_watch()`. A program with its own loop does not need
   `tt_watch()`; it can wait on its descriptors directly. If it uses it, it must

@@ -1317,7 +1317,8 @@ static int modifiers_in(unsigned state)
            (state & Mod1Mask ? TT_ALT : 0);
 }
 
-static void handle_key(int window, XKeyEvent *event, int is_repeat)
+/* named: the window that has the keyboard, says X. */
+static void handle_key(int window, int named, XKeyEvent *event, int is_repeat)
 {
     int what = event->type == KeyRelease ? TTI_KEY_UP : is_repeat ? TTI_KEY_AGAIN : TTI_KEY_DOWN;
     int modifiers = modifiers_in(event->state);
@@ -1338,7 +1339,7 @@ static void handle_key(int window, XKeyEvent *event, int is_repeat)
         buffer[1] = '\0';
         text = buffer;
     }
-    tti_key(window, what, (int)(event->keycode % 256), key, modifiers, text,
+    tti_key(named, what, (int)(event->keycode % 256), key, modifiers, text,
             (uint32_t)event->time);
     /* It may be a letter of a password. */
     if (more != NULL)
@@ -1453,6 +1454,7 @@ static void note_time(const XEvent *event)
 static void handle(XEvent *event)
 {
     int window;
+    int named = find_window(event->xany.window);
     int is_repeat = 0;
 
     note_time(event);
@@ -1505,7 +1507,7 @@ static void handle(XEvent *event)
         break;
     case ClientMessage: handle_message(window, &event->xclient); break;
     case KeyPress:
-    case KeyRelease: handle_key(window, &event->xkey, is_repeat); break;
+    case KeyRelease: handle_key(window, named, &event->xkey, is_repeat); break;
     case ButtonPress:
     case ButtonRelease:
         tti_modifiers(modifiers_in(event->xbutton.state));

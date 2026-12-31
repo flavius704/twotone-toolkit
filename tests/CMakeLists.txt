@@ -174,6 +174,7 @@ if(TWOTONE_X)
     list(APPEND servers x)
     twotone_program(test_x)
     target_compile_definitions(test_x PRIVATE _GNU_SOURCE) # for RTLD_NOLOAD
+    target_include_directories(test_x PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_link_libraries(test_x PRIVATE PkgConfig::X11 ${CMAKE_DL_LIBS})
     server_test(test_x x $<TARGET_FILE:test_x> ${PROJECT_SOURCE_DIR}/docs/snail.pbm)
     twotone_program(test_method)

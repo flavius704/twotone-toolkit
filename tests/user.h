@@ -3,6 +3,7 @@
 #define USER_H
 
 #include "check.h"
+#include "field.h"
 #include "input.h"
 #include "item.h"
 #include "layout.h"
@@ -26,13 +27,29 @@ static inline int is_window_expected(void)
     return 0;
 }
 
+/* The rows of a long text are counted bit by bit, and the program hears of it when they all are.
+ * tt_wait() comes back in between, when its time is over. */
+static inline int is_counting(void)
+{
+    for (int i = 0; i < tti_item_count; i++) {
+        const tti_field *field = tti_items[i].kind == TTI_AREA || tti_items[i].kind == TTI_LOG
+                                     ? tti_items[i].field
+                                     : NULL;
+        if (field != NULL && field->breaks.width > 0 && field->breaks.unknown > 0)
+            return 1;
+    }
+    return 0;
+}
+
 /* Until nothing comes any more. A server that has much to do can be silent for a while, so a
- * new window is waited for, however long that takes; at most some seconds. */
+ * new window is waited for, however long that takes; at most some seconds. Counting always comes
+ * to an end, however slow the computer is. */
 static inline void settle(void)
 {
     int patience = 100;
 
-    while (tt_wait(&event, 60) > 0 || (is_window_expected() && patience-- > 0))
+    while (tt_wait(&event, 60) > 0 || is_counting() ||
+           (is_window_expected() && patience-- > 0))
         ;
 }
 

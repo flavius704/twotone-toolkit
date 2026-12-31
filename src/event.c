@@ -309,6 +309,7 @@ int tt_wait(tt_event *event, int timeout_ms)
     for (;;) {
         int result;
         int is_restless;
+        int is_new;
         int is_busy;
         int has_time;
         int left;
@@ -335,22 +336,31 @@ int tt_wait(tt_event *event, int timeout_ms)
         tti_areas_tell();
         /* Before sleeping, nothing may be left to do. */
         is_restless = queue_length > 0 || tti_windows_waiting();
-        if (queue_failed || (is_restless && rounds++ < ROUNDS_LEAST))
+        if (!is_restless)
+            rounds = 0;
+        if (queue_failed)
             continue;
+        if (is_restless && rounds < ROUNDS_LEAST) {
+            rounds++;
+            continue;
+        }
         /* Only now, so that the user can stop a print between two pages. */
         if (tti_ask_go_on())
             continue;
         left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms;
         has_time = left != 0 || steps++ < STEPS_LEAST;
         is_busy = has_time ? tti_areas_work() : 1;
-        if (!is_restless && (queue_length > 0 || queue_failed || tti_windows_waiting()))
-            continue;
-        is_busy |= is_restless;
+        tti_areas_tell(); /* the end of the work can be news, too, and here nothing else sees it */
+        is_new = !is_restless && (queue_length > 0 || queue_failed || tti_windows_waiting());
+        is_busy |= is_restless | is_new;
         left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms; /* it took some */
         /* While there is more of it, this only looks whether something else has happened. */
         result = sleep_until_readable(is_busy ? 0 : left);
         if (result < 0)
             return result;
+        /* Every part of a file can change what is seen. That is drawn before the time is over. */
+        if (is_new)
+            continue;
         /* What has happened comes first, also if it is only for us. */
         is_over = is_busy && left == 0 && (result == 0 || !has_time);
         if (result == 0 && !is_busy)

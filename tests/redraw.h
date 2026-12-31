@@ -31,11 +31,27 @@ static void report_difference(int window, const unsigned char *before)
             w->width, w->height, w->picture.scale);
 }
 
+/* The server has named another size, and a picture still has the old one. */
+static int is_size_waiting(void)
+{
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++) {
+        const tti_window *w = &tti_windows[i];
+        if (w->kind != 0 && w->wanted_scale != 0 &&
+            (w->wanted_width != w->picture.width || w->wanted_height != w->picture.height ||
+             w->wanted_scale != w->picture.scale))
+            return 1;
+    }
+    return 0;
+}
+
 /* For all windows that have nothing left to draw. */
 static int is_drawn_completely(void)
 {
     int is_complete = 1;
 
+    /* The window would get another picture meanwhile, and so could its menus. */
+    if (is_size_waiting())
+        return 1;
     for (int i = 0; i < TTI_WINDOWS_MOST; i++) {
         tti_window *w = &tti_windows[i];
         size_t size = (size_t)w->picture.stride * (size_t)w->picture.height;

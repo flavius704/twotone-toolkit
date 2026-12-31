@@ -2,6 +2,7 @@
  * pixels, sizes and the messages of a window manager. */
 #include "check.h"
 #include "twotone.h"
+#include "window.h"
 
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
@@ -450,6 +451,8 @@ static void check_click_brings_keyboard(void)
     tt_quit();
 }
 
+static int knows_keyboard(int handle) { return tti_windows[tti_window_find(handle)].has_keyboard; }
+
 /* A question gets the letters of the window behind it, also those that only an input method
  * knows: a click on the window behind can leave the keyboard there. */
 static void check_letters_for_question(void)
@@ -458,9 +461,12 @@ static void check_letters_for_question(void)
     KeySym before = XK_F12;
     KeySym e_acute = XK_eacute;
     char answer[20] = "";
+    Window stranger = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 600, 400, 50, 50,
+                                          0, 0, 0);
     int behind;
     int question;
 
+    XMapWindow(outside, stranger);
     setenv("LC_ALL", "C.UTF-8", 1);
     XChangeKeyboardMapping(outside, code, 1, &e_acute, 1);
     XSync(outside, False);
@@ -479,6 +485,17 @@ static void check_letters_for_question(void)
     type_key(find_window("Behind"), XKeysymToKeycode(outside, XK_a));
     tt_answer(question, answer, sizeof answer);
     CHECK(strcmp(answer, "\303\251\303\251a") == 0);
+    /* The library still knows that the window behind has the keyboard, and who gets its keys. */
+    CHECK(knows_keyboard(question));
+    XSetInputFocus(outside, stranger, RevertToParent, CurrentTime);
+    settle();
+    CHECK(!knows_keyboard(question));
+    XSetInputFocus(outside, find_window("Behind"), RevertToParent, CurrentTime);
+    settle();
+    CHECK(knows_keyboard(question));
+    type_key(find_window("Behind"), XKeysymToKeycode(outside, XK_Return));
+    CHECK(find_window("Question") == None && knows_keyboard(behind));
+    XDestroyWindow(outside, stranger);
     tt_quit();
     XChangeKeyboardMapping(outside, code, 1, &before, 1);
     XSync(outside, False);

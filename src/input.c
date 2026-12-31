@@ -1857,7 +1857,10 @@ void tti_input_show_keyboard(void)
 int tti_key(int window, int what, int code, int key, int modifiers, const char *text,
             uint32_t time)
 {
-    if (what == TTI_KEY_DOWN) /* X without a window manager does not say it before */
+    /* X without a window manager does not say it before. A question also gets the keys of the
+     * window behind it. An input method then names the question, but the keyboard stays there. */
+    if (what == TTI_KEY_DOWN &&
+        (keyboard_at < 0 || tti_window_with_keyboard(keyboard_at) != window))
         keyboard_at = window;
     tti_event_time(time);
     if (what == TTI_KEY_AGAIN) {

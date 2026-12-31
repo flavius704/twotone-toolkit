@@ -375,6 +375,29 @@ static void compare(const model *text)
     CHECK(now.from <= now.to && (now.cursor == now.from || now.cursor == now.to));
 }
 
+/* The program hears when a long text is looked through, also if nothing in the window looks
+ * different then, as with lines that are all equally long. */
+static void check_counted(void)
+{
+    enum { LINES = 300000, LENGTH = 21 };
+    static const char line[LENGTH + 1] = "some words in a line\n";
+    char *text = malloc(LINES * LENGTH + 1);
+
+    CHECK(text != NULL);
+    if (text == NULL)
+        return;
+    for (int i = 0; i < LINES; i++)
+        memcpy(text + i * LENGTH, line, LENGTH + 1);
+    CHECK(tt_set_text(area, text) == 0);
+    free(text);
+    CHECK(is_counting());
+    look();
+    while (now.invalid < 0 && tt_wait(&event, 5000) == 1)
+        if (event.type == TT_EVENT_CURSOR)
+            look();
+    CHECK(now.invalid == 0 && now.lines == LINES + 1);
+}
+
 /* Returns whether there was a change. */
 static int change_at_random(model *text)
 {
@@ -504,6 +527,7 @@ int main(int count, char **arguments)
     check_replace();
     check_saved();
     check_news();
+    check_counted();
     check_line_ending();
     check_edit();
     check_number();

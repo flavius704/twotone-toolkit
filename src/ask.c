@@ -341,8 +341,11 @@ void tti_ask_forget(int window)
         tti_chooser_free(chooser);
     if (fonts != NULL)
         tti_font_chooser_free(fonts);
-    if (print != NULL)
+    if (print != NULL) {
         tti_print_free(print);
+        /* They name the window that it belongs to, and that one stays. */
+        tti_event_forget(0, tti_item_handle(tti_windows[window].item));
+    }
 }
 
 /* The carriers call it. */
