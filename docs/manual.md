@@ -508,7 +508,7 @@ field and does nothing else. `tt_set_hint()` is shown while a field is empty. Af
 
 **A text area** has no limit but the memory. It keeps every byte: control characters and bytes that
 are not UTF-8 are shown as a box, and a line can end with `\n` or with `\r\n`. What the user types
-and pastes gets the same line breaks as the first line. To show a file, let the area read it:
+and pastes gets the same line breaks as most of the lines. To show a file, let the area read it:
 
 ```c
 int area = tt_area(window, "");

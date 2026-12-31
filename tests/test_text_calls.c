@@ -96,7 +96,7 @@ static void check_state(void)
     look();
     CHECK(now.length == 13 && now.lines == 4 && now.invalid == 1);
     CHECK(now.line == 1 && now.column == 1 && now.cursor == 0);
-    CHECK(now.line_ending == TT_LINES_CRLF && now.mixed);
+    CHECK(now.line_ending == TT_LINES_LF && now.mixed); /* two of three */
     CHECK(!now.changed && !now.loading);
     /* Nobody asks other programs beforehand whether they have something to paste. */
     CHECK(now.possible == (TT_EDIT_SELECT_ALL | TT_EDIT_PASTE));
@@ -193,6 +193,27 @@ static void check_news(void)
     CHECK(tt_set_line_ending(area, TT_LINES_CRLF) == 0 && news() == 1);
 }
 
+/* What the user writes into a text with both kinds, also after a change of all and Undo. */
+static void check_common_break(const char *text, int wanted)
+{
+    char first[2] = "";
+
+    begin(text);
+    look();
+    CHECK(now.mixed && now.line_ending == wanted);
+    CHECK(tt_set_line_ending(area, TT_LINES_CRLF + TT_LINES_LF - wanted) == 0);
+    CHECK(tt_edit(area, TT_EDIT_UNDO) == 0 && is_text(text));
+    look();
+    CHECK(now.mixed && now.line_ending == wanted);
+    CHECK(tt_set_text(area, text) == 0 && tt_set_focus(area) == 0); /* the same once more */
+    CHECK(tt_select(area, 0, 0) == 0);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(tt_select(area, 0, 0) == 0 && tt_edit(area, TT_EDIT_UNDO) == 0 && is_text(text));
+    CHECK(tt_edit(area, TT_EDIT_REDO) == 0);
+    CHECK(tt_text_part(area, 0, first, 2) == 2);
+    CHECK(memcmp(first, wanted == TT_LINES_CRLF ? "\r\n" : "\na", 2) == 0);
+}
+
 static void check_line_ending(void)
 {
     begin("a\nb\r\nc");
@@ -222,6 +243,10 @@ static void check_line_ending(void)
         look();
         CHECK(now.line == 1);
     }
+    check_common_break("a\nb\r\nc\r\nd", TT_LINES_CRLF);
+    check_common_break("a\r\nb\nc\nd", TT_LINES_LF);
+    check_common_break("a\r\nb\nc", TT_LINES_CRLF); /* as many: the first one */
+    check_common_break("a\nb\r\nc", TT_LINES_LF);
     /* What Enter writes from now on, also in an empty text. */
     begin("");
     CHECK(tt_set_line_ending(area, TT_LINES_CRLF) == 0 && tt_set_focus(area) == 0);

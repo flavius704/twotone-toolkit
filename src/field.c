@@ -357,8 +357,10 @@ int tti_field_set(int index, const char *text)
     stop_reading(index);
     /* What is there already keeps its cursor. */
     if (tti_pieces_equal(&field->editor.text, text, (int64_t)strlen(text))) {
-        if (tti_items[index].kind == TTI_AREA) /* it can be another file nevertheless */
+        if (tti_items[index].kind == TTI_AREA) { /* it can be another file nevertheless */
             tti_editor_begin(&field->editor);
+            tti_area_choose_break(index);
+        }
         return 0;
     }
     return set_text(index, text);

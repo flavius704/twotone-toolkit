@@ -176,6 +176,17 @@ static void work_later(const tti_item *item)
         has_work = 1;
 }
 
+/* In a text with both kinds of line breaks, what is written gets the more common one. */
+void tti_area_choose_break(int index)
+{
+    tti_field *field = tti_items[index].field;
+    int64_t all = tti_breaks_lines(&field->breaks) - 1;
+    int64_t returns = tti_breaks_returns(&field->breaks);
+
+    if (returns > 0 && returns * 2 != all)
+        field->editor.with_return = returns * 2 > all;
+}
+
 int tti_area_set(int index)
 {
     tti_item *item = &tti_items[index];
@@ -184,6 +195,7 @@ int tti_area_set(int index)
 
     if (error != 0)
         return error;
+    tti_area_choose_break(index);
     measure(item);
     know_first(item, AT_ONCE);
     field->across = 0;
@@ -223,6 +235,8 @@ void tti_area_changed(int index)
 
     int first;
     int count = tti_breaks_change(&field->breaks, &field->editor, &first);
+
+    tti_area_choose_break(index);
 
     /* The area shows as many rows from the start of the text as before. So nothing that is
      * counted here may move it. */

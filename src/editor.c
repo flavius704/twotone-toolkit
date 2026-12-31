@@ -263,7 +263,8 @@ int tti_editor_clean(const tti_editor *editor, char *bytes, int length)
 
 /* ---- Line breaks ---- */
 
-/* A text keeps the kind of line break that it has. The first one decides. */
+/* A text keeps the kind of line break that it has. The first one decides here, and if there are
+ * both kinds, tti_area_choose_break(). */
 static void look_at_breaks(tti_editor *editor, int64_t from, int64_t to)
 {
     int64_t at;

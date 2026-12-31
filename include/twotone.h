@@ -389,7 +389,7 @@ TT_PUBLIC int tt_value(int item, int *value);
  *
  * An area keeps every byte. Control characters and bytes that are not UTF-8 are shown as a
  * box. A line ends with a line feed, or with a carriage return and a line feed; what the
- * user types and pastes gets the kind that the first line has.
+ * user types and pastes gets the kind that most lines have.
  *
  * While one of them has the keyboard, letters go into it and not to the buttons that
  * have them as keys. Function keys, Escape, and keys with TT_CTRL or TT_ALT still reach

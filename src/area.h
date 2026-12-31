@@ -9,6 +9,7 @@
 /* The editor has another text now, or has changed it. 0, or an error of the first one. */
 int tti_area_set(int item);
 void tti_area_changed(int item);
+void tti_area_choose_break(int item);
 /* Before a change that adds so many bytes. 0, or an error; then nothing may change. */
 int tti_area_reserve(int item, int64_t added);
 /* Reads a file into it. 0, or an error. TT_EVENT_LOADED says when it is there. */
