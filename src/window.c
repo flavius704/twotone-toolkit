@@ -17,6 +17,7 @@
 #include "twotone.h"
 
 #include <limits.h>
+#include <stdlib.h>
 #include <string.h>
 
 tti_window tti_windows[TTI_WINDOWS_MOST];
@@ -67,7 +68,7 @@ tti_rect tti_window_inside(const tti_window *window)
     return rect;
 }
 
-static tti_rect help_rect(const tti_window *window)
+static tti_rect bottom_line_rect(const tti_window *window)
 {
     tti_rect rect = tti_window_inside(window);
     int height = TTI_HELP_HEIGHT + TTI_BORDER;
@@ -81,8 +82,20 @@ static tti_rect help_rect(const tti_window *window)
  * that, we compare. */
 static int is_help_old(int window)
 {
-    return tti_windows[window].has_help &&
+    return tti_windows[window].has_bottom_line &&
            tti_input_help(window) != tti_windows[window].explained;
+}
+
+void tti_window_bottom_line(int window)
+{
+    tti_window *w = &tti_windows[window];
+
+    if (!w->has_bottom_line)
+        tti_window_arrange(window);
+    else
+        tti_window_changed(window, bottom_line_rect(w));
+    w->has_bottom_line = 1;
+    w->explained = NULL; /* the same memory can have another text now */
 }
 
 /* 0, or an error. */
@@ -218,6 +231,8 @@ void tti_window_close(int window)
         tti_system_fonts_tidy();
     }
     tti_picture_free(&w->picture);
+    free(w->status);
+    free(w->notice);
     memset(w, 0, sizeof *w);
 }
 
@@ -431,6 +446,16 @@ static void draw_items(tti_window *w)
     w->picture.clip = clip;
 }
 
+static void draw_bottom_line(tti_window *w)
+{
+    const char *text = tti_input_help((int)(w - tti_windows));
+
+    if (text[0] == '\0' && w->status != NULL)
+        text = w->status;
+    tti_paint_help(&w->picture, bottom_line_rect(w), text,
+                   w->notice == NULL ? "" : w->notice);
+}
+
 static void draw(tti_window *w)
 {
     tti_picture *picture = &w->picture;
@@ -453,8 +478,8 @@ static void draw(tti_window *w)
             bar.height = TTI_MENU_BAR_HEIGHT;
             tti_paint_menu_bar(picture, bar);
         }
-        if (w->has_help)
-            tti_paint_help(picture, help_rect(w), tti_input_help((int)(w - tti_windows)));
+        if (w->has_bottom_line)
+            draw_bottom_line(w);
         draw_items(w);
     }
     w->unsent = tti_rect_around(w->unsent, picture->clip);
@@ -513,7 +538,7 @@ static int update(int window)
         return 0;
     if (is_help_old(window)) {
         w->explained = tti_input_help(window);
-        tti_window_changed(window, help_rect(w));
+        tti_window_changed(window, bottom_line_rect(w));
     }
     if (!is_empty(w->changed))
         draw(w);

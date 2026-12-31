@@ -476,6 +476,67 @@ static void check_help(void)
     CHECK(strcmp(help(), "The first one") == 0);
     settle();
     CHECK(is_drawn_completely());
+    /* The line is there already, but nothing was ever said in it. */
+    CHECK(tt_set_status(window, "", "") == 0 && strcmp(help(), "The first one") == 0);
+    settle();
+    CHECK(is_drawn_completely());
+}
+
+/* What the program says all the time shares the line with the explanations. */
+static void check_status(void)
+{
+    int panel = tt_panel(window, "Panel");
+    int first = tt_button(panel, "First");
+    tti_window *w = &tti_windows[tti_window_find(window)];
+    int height;
+    int width;
+
+    settle();
+    height = it(panel)->rect.height;
+    CHECK(tt_set_status(first, "", "") == TT_ERROR_HANDLE);
+    CHECK(tt_set_status(window, NULL, "") == TT_ERROR_VALUE);
+    CHECK(tt_set_status(window, "", NULL) == TT_ERROR_VALUE && !w->has_bottom_line);
+    CHECK(tt_set_status(window, "Line 1,\ncolumn 1", "") == 0);
+    CHECK(strcmp(w->status, "Line 1,?column 1") == 0);
+    settle();
+    CHECK(it(panel)->rect.height == height - TTI_HELP_HEIGHT - TTI_BORDER);
+    CHECK(is_drawn_completely());
+    CHECK(tt_set_status(window, "Line 1, column 2", "Invalid Unicode, use Save As") == 0);
+    CHECK(!w->arrange); /* only the line is drawn again */
+    settle();
+    CHECK(is_drawn_completely());
+    CHECK(tt_set_help(first, "The first one") == 0 && tt_set_focus(first) == 0);
+    settle();
+    CHECK(strcmp(help(), "The first one") == 0 && is_drawn_completely());
+    CHECK(tt_set_status(window, "", "") == 0);
+    settle();
+    CHECK(is_drawn_completely());
+
+    CHECK(tt_window_size(window, &width, &height) == 0 && width == w->width && height == w->height);
+    CHECK(tt_window_size(window, NULL, &height) == TT_ERROR_VALUE);
+    CHECK(tt_window_size(first, &width, &height) == TT_ERROR_HANDLE);
+}
+
+/* The size that a window has is the one with which it opens again. */
+static void check_same_size(void)
+{
+    int width;
+    int height;
+    int new_width;
+    int new_height;
+    int second = tt_window("Second", TT_COLOURS_2);
+
+    CHECK(tt_window_size(second, &width, &height) == 0 && width == 0 && height == 0);
+    CHECK(tt_set_size(second, 457, 333) == 0 && tt_show(second) == 0);
+    settle();
+    CHECK(tt_window_size(second, &width, &height) == 0 && width > 0 && height > 0);
+    CHECK(tt_close(second) == 0);
+    second = tt_window("Second", TT_COLOURS_2);
+    CHECK(tt_set_size(second, width, height) == 0 && tt_show(second) == 0);
+    settle();
+    CHECK(tt_window_size(second, &new_width, &new_height) == 0);
+    CHECK(new_width == width && new_height == height);
+    CHECK(tt_close(second) == 0);
 }
 
 /* The list of places in a file chooser is one. */
@@ -611,6 +672,8 @@ int main(void)
     with_window(check_careful_menu);
     with_window(check_unreachable);
     with_window(check_help);
+    with_window(check_status);
+    with_window(check_same_size);
     with_window(check_careful);
     with_window(check_optional);
     with_window(check_optional_height);

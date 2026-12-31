@@ -1247,7 +1247,7 @@ static int to_units(int window, int *x, int *y)
 
 static void hover(int window, int what, int x, int y)
 {
-    if (tti_windows[window].has_help && dialog_of(window) < 0)
+    if (tti_windows[window].has_bottom_line && dialog_of(window) < 0)
         tti_windows[window].hovered = what == TTI_LEAVE ? -1 : item_at(window, x, y);
 }
 

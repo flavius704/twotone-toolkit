@@ -14,7 +14,7 @@ static struct {
     int question, yes, no, answer;   /* the dialog, and where its answer is shown */
     int coolant, cut, tool;          /* the page "Choices" */
     int speed, speed_text, progress, busy, more;
-    int measure;                     /* the page "Text" */
+    int measure, area;               /* the page "Text" */
     int games, wood, woods, log;     /* the page "Data" */
     int black[2], coloured;          /* the places for pictures */
     int photo;                       /* is the first one a photograph? */
@@ -209,11 +209,12 @@ static void text_page(int page)
 
     grid = tt_panel(page, "Text area");
     tt_weight(grid, 1, 1);
-    tt_area(grid, "Pirma frezuoti skyles, tada kont\xC5\xABr\xC4\x85.\n"
-                  "Plok\xC5\xA1t\xC4\x97 18 mm, perpjauti 1,5 mm giliau.\n"
-                  "Klausimai: Flavius\n\nSecond side tomorrow.\n\n"
-                  "A long line is broken at words, and it is broken again when the window gets "
-                  "another size. Nothing is added to the text for that.\n\nThe end.");
+    parts.area = tt_area(
+        grid, "Pirma frezuoti skyles, tada kont\xC5\xABr\xC4\x85.\n"
+              "Plok\xC5\xA1t\xC4\x97 18 mm, perpjauti 1,5 mm giliau.\n"
+              "Klausimai: Flavius\n\nSecond side tomorrow.\n\n"
+              "A long line is broken at words, and it is broken again when the window gets "
+              "another size. Nothing is added to the text for that.\n\nThe end.");
 }
 
 /* ---- Data ---- */
@@ -623,11 +624,26 @@ static int press(int item)
     return ask(item);
 }
 
+/* Where the cursor of the text area is, as an editor would show it. */
+static int show_place(void)
+{
+    char line[80];
+    tt_text_info info;
+    int result = tt_text_state(parts.area, &info);
+
+    if (result != 0)
+        return result;
+    snprintf(line, sizeof line, "Line %ld, column %ld", (long)info.line, (long)info.column);
+    return tt_set_status(parts.window, line, info.changed ? "Changed" : "");
+}
+
 static int run(void)
 {
     int result = build();
     tt_event event;
 
+    if (result == 0)
+        result = show_place();
     while (result >= 0 && (result = tt_wait(&event, -1)) == 1) {
         if (event.type == TT_EVENT_CLOSE && event.window == parts.window)
             return 0;
@@ -648,6 +664,9 @@ static int run(void)
             result = tell_row("Chosen", event.item);
         if (event.type == TT_EVENT_ACTIVATE && event.item == parts.games)
             result = tell_row("Started", event.item);
+        if (event.item == parts.area &&
+            (event.type == TT_EVENT_CURSOR || event.type == TT_EVENT_CHANGE))
+            result = show_place();
         if (event.type == TT_EVENT_SORT)
             result = tt_add(parts.log, "Sorted by another column");
         if (event.type == TT_EVENT_ANSWER)

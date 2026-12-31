@@ -859,7 +859,7 @@ static void need_window(int window_item, int *width, int *height)
         *width = greater(*width, limited(bar));
         *height += TTI_MENU_BAR_HEIGHT + TTI_BORDER;
     }
-    if (tti_windows[tti_items[window_item].window].has_help)
+    if (tti_windows[tti_items[window_item].window].has_bottom_line)
         *height += TTI_HELP_HEIGHT + TTI_BORDER;
     *width = *width > SIZE_MOST ? SIZE_MOST : *width;
     *height = *height > SIZE_MOST ? SIZE_MOST : *height;
@@ -907,7 +907,7 @@ int tti_layout_place(int window_item, tti_rect inside)
         rect.y += TTI_MENU_BAR_HEIGHT + TTI_BORDER;
         rect.height -= TTI_MENU_BAR_HEIGHT + TTI_BORDER;
     }
-    if (tti_windows[tti_items[window_item].window].has_help)
+    if (tti_windows[tti_items[window_item].window].has_bottom_line)
         rect.height -= TTI_HELP_HEIGHT + TTI_BORDER;
     make_room(window_item, rect.width);
     tti_windows[tti_items[window_item].window].is_narrow = is_narrow;

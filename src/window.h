@@ -31,7 +31,9 @@ typedef struct {
     int has_keyboard;     /* what the user types arrives here: only then a cursor is shown */
     int colours;          /* TT_COLOURS_... */
     int coloured;         /* how many items may have colours of their own */
-    int has_help;         /* a line at the bottom explains things: tt_set_help() */
+    int has_bottom_line;  /* tt_set_help() or tt_set_status() was used */
+    char *status;         /* what stands there without an explanation, or NULL */
+    char *notice;         /* and at its right, on black */
     const char *explained; /* the text that was drawn there last */
     int hovered;          /* what the pointer is over, if there is that line; or -1 */
     int has_optional;     /* tt_set_optional() was used */
@@ -56,6 +58,8 @@ void tti_window_close(int window);
 
 void tti_window_changed(int window, tti_rect rect);
 void tti_window_changed_all(int window);
+/* The line at the bottom has another text, or is there from now on. */
+void tti_window_bottom_line(int window);
 /* Something changed that decides about sizes. The layout is worked out in the
  * next update, once, however many items were added. */
 void tti_window_arrange(int window);

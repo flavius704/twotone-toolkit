@@ -337,13 +337,28 @@ void tti_paint_menu_line(tti_picture *picture, tti_rect rect)
                                                            TTI_BORDER}), TTI_INK);
 }
 
-void tti_paint_help(tti_picture *picture, tti_rect rect, const char *text)
+void tti_paint_help(tti_picture *picture, tti_rect rect, const char *text, const char *notice)
 {
+    tti_rect black;
+
     rect = tti_rect_sane(rect);
     tti_fill(picture, rect, TTI_PAPER);
     tti_fill(picture, (tti_rect){rect.x, rect.y, rect.width, TTI_BORDER}, TTI_INK);
     rect = tti_rect_sane((tti_rect){rect.x + TTI_MARGIN, rect.y + TTI_BORDER,
                                     rect.width - 2 * TTI_MARGIN, rect.height - TTI_BORDER});
+    if (notice[0] != '\0') {
+        /* It gets its room first, and the text what is left. */
+        int width = tti_text_width(&tti_font_normal, notice);
+        black = rect;
+        black.width = width < rect.width ? width : rect.width;
+        black.x += rect.width - black.width;
+        rect = tti_rect_sane((tti_rect){rect.x, rect.y, black.x - TTI_MARGIN - TTI_GAP - rect.x,
+                                        rect.height});
+        /* Black up to the edge of the window. */
+        tti_fill(picture, (tti_rect){black.x - TTI_MARGIN, black.y,
+                                     black.width + 2 * TTI_MARGIN, black.height}, TTI_INK);
+        tti_paint_text(picture, black, &tti_font_normal, notice, TTI_AT_LEFT, TTI_PAPER);
+    }
     tti_paint_text(picture, rect, &tti_font_normal, text, TTI_AT_LEFT, TTI_INK);
 }
 

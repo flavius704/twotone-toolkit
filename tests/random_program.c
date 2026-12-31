@@ -470,7 +470,10 @@ static void call_something(void)
              break;
     case 84: set_any_picture(); break;
     case 86: keep(tt_context_menu(any_handle())); break;
-    case 87: check(tt_set_help(any_handle(), any_text())); break;
+    case 87:
+        check(below(2) ? tt_set_help(any_handle(), any_text())
+                       : tt_set_status(any_handle(), any_text(), any_text()));
+        break;
     case 88: check(tt_set_optional(any_handle(), below(3))); break;
     case 89:
         check(below(2) ? tt_set_entry_heading(any_handle(), any_entry(), below(2))
@@ -497,8 +500,12 @@ static void call_something(void)
         break;
     case 98: check(tt_answer(any_handle(), copied, below(200))); break;
     case 99: check(tt_add_place(below(2) ? "/usr/share" : any_text())); break;
-    case 85: check(tt_picture_size(any_handle(), descriptors, below(9) ? descriptors + 1 : NULL));
-             break;
+    case 85:
+        check(below(2) ? tt_picture_size(any_handle(), descriptors,
+                                         below(9) ? descriptors + 1 : NULL)
+                       : tt_window_size(any_handle(), descriptors,
+                                        below(9) ? descriptors + 1 : NULL));
+        break;
     default: break;
     }
 }

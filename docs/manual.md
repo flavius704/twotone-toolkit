@@ -300,6 +300,7 @@ the font. Four functions change that:
 int tt_weight(int item, int columns, int rows);
 int tt_span(int item, int columns, int rows);
 int tt_set_size(int item, int width, int height);
+int tt_window_size(int window, int *width, int *height);
 int tt_set_optional(int item, int optional);
 ```
 
@@ -315,6 +316,8 @@ int tt_set_optional(int item, int optional);
   can also be told to take less, down to about half of that. For a window it is the size that it
   opens with, but it never opens smaller than what is in it needs. Later the user, or the desktop, can make it smaller than that.
   Then something is cut off, or lies over something else.
+- `tt_window_size()` tells how large a window is now. Keep it, and give it to `tt_set_size()` at the
+  next start.
 - A scrolled area without a title that is all a page of `tt_pages()` holds has no frame of its
   own, and its bar stands at the edge of the page. So a page with a lot in it scrolls in a small
   window.
@@ -736,6 +739,7 @@ int tt_context_menu(int item);
 int tt_set_key(int item, int key, int modifiers);
 int tt_set_focus(int item);
 int tt_set_help(int item, const char *text);
+int tt_set_status(int window, const char *text, const char *notice);
 ```
 
 ```c
@@ -790,6 +794,10 @@ for instance into the first field. That also works before `tt_show()`. `tt_set_h
 part in a line at the bottom of the window, which is seen while the user is at that part. The line
 is there as soon as one part has such a text, and is empty for the others. Keep it
 short: it does not make the window wider, and ends with dots.
+
+`tt_set_status()` puts something of your own into the same line, such as "Line 1, column 1", and at
+the right, on black, a notice that must not be missed, or `""`. An explanation covers the text while
+the user is at a part that has one, but never the notice.
 
 **Escape** has work of its own: it closes a menu or a list, and brings the old value back while a
 number is being typed. If none of that is there, it presses a button that has it as its key, and

@@ -262,6 +262,11 @@ TT_PUBLIC int tt_context_menu(int item);
  * the user is at, and if that has none, of what it lies in. Also for menu items. At most
  * 1000 bytes. */
 TT_PUBLIC int tt_set_help(int item, const char *text);
+/* What the program has to say all the time, in the same line: "Line 1, column 1". The notice
+ * stands at the right on black, for what the user must not miss, or is "". The line is
+ * there after the first call, also if both are "". While there is an explanation, it covers
+ * the text, but not the notice. At most 1000 bytes each. */
+TT_PUBLIC int tt_set_status(int window, const char *text, const char *notice);
 
 /* The item covers several cells of its grid. */
 TT_PUBLIC int tt_span(int item, int columns, int rows);
@@ -281,6 +286,9 @@ TT_PUBLIC int tt_set_optional(int item, int optional);
  * height by themselves, and can also be lower, down to half of that. A button knows its size
  * better. 0: as needed. */
 TT_PUBLIC int tt_set_size(int item, int width, int height);
+/* How large a window is now, for tt_set_size() at the next start. 0 and 0 before it is
+ * seen. */
+TT_PUBLIC int tt_window_size(int window, int *width, int *height);
 /* Of a window, this is the title. A number takes only tt_set_value(). */
 TT_PUBLIC int tt_set_text(int item, const char *text);
 

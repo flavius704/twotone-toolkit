@@ -156,6 +156,6 @@ void tti_paint_menu_line(tti_picture *picture, tti_rect rect);
 /* A black square with a letter, beside a question. */
 void tti_paint_sign(tti_picture *picture, tti_rect rect, const char *sign);
 /* The line at the bottom of a window that explains something. */
-void tti_paint_help(tti_picture *picture, tti_rect rect, const char *text);
+void tti_paint_help(tti_picture *picture, tti_rect rect, const char *text, const char *notice);
 
 #endif

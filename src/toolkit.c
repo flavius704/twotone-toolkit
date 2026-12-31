@@ -369,7 +369,6 @@ int tt_context_menu(int handle)
 int tt_set_help(int handle, const char *text)
 {
     int item = tti_find_own(handle);
-    tti_window *w;
 
     if (item < 0)
         return item;
@@ -380,11 +379,54 @@ int tt_set_help(int handle, const char *text)
     if (tti_text_replace(&tti_items[item].help, text) != 0)
         return TT_ERROR_MEMORY;
     tti_text_repair(tti_items[item].help);
-    w = &tti_windows[tti_items[item].window];
-    if (!w->has_help)
-        tti_window_arrange(tti_items[item].window);
-    w->has_help = 1;
-    w->explained = NULL; /* the same memory can have another text now */
+    tti_window_bottom_line(tti_items[item].window);
+    return 0;
+}
+
+int tt_set_status(int handle, const char *text, const char *notice)
+{
+    int window = tti_window_find(handle);
+    tti_window *w;
+    char *status, *said;
+
+    if (window < 0)
+        return window;
+    if (!tti_text_acceptable(text, TTI_TITLE_MOST) || !tti_text_acceptable(notice, TTI_TITLE_MOST))
+        return TT_ERROR_VALUE;
+    w = &tti_windows[window];
+    status = tti_text_copy(text);
+    said = tti_text_copy(notice);
+    if (status == NULL || said == NULL) {
+        free(status);
+        free(said);
+        return TT_ERROR_MEMORY;
+    }
+    tti_text_repair(status);
+    tti_text_repair(said);
+    /* A program may say it again after every event. The first time there is none yet. */
+    if (w->status != NULL && strcmp(w->status, status) == 0 && strcmp(w->notice, said) == 0) {
+        free(status);
+        free(said);
+        return 0;
+    }
+    free(w->status);
+    free(w->notice);
+    w->status = status;
+    w->notice = said;
+    tti_window_bottom_line(window);
+    return 0;
+}
+
+int tt_window_size(int handle, int *width, int *height)
+{
+    int window = tti_window_find(handle);
+
+    if (window < 0)
+        return window;
+    if (width == NULL || height == NULL)
+        return TT_ERROR_VALUE;
+    *width = tti_windows[window].width;
+    *height = tti_windows[window].height;
     return 0;
 }
 

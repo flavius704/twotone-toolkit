@@ -445,7 +445,7 @@ static void draw_asking_details(int scale)
     tti_paint_section(&picture, (tti_rect){322, 86, 204, 36}, "Mounted", 1);
     tti_paint_sign(&picture, (tti_rect){560, 12, 44, 44}, "!");
     tti_paint_help(&picture, (tti_rect){0, 196, 640, 34},
-                   "Opens the chosen file. Nothing moves until you press Start.");
+                   "Opens the chosen file. Nothing moves until you press Start.", "");
     compare("asking", &picture);
     tti_picture_free(&picture);
 }
@@ -503,7 +503,7 @@ static void draw_chooser(tti_picture *picture)
     button(picture, 694, 528, 87, "Cancel", 0);
     button(picture, 790, 528, 70, "Open", 0);
     tti_paint_help(picture, (tti_rect){18, 586, 855, 34},
-                   "Help line: opens the chosen file. Nothing moves until you press Start.");
+                   "Help line: opens the chosen file. Nothing moves until you press Start.", "");
 }
 
 static void draw_asking(void)
