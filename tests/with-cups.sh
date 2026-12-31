@@ -4,6 +4,9 @@
 # /etc/cups are empty, so that nothing else can even be found. Elsewhere that is not possible, and
 # it only runs if TEST_CUPS=1 says that this is a machine for tests.
 # What would go to the printer is kept: $CUPS_ROOT/jobs/1.options and 1.data.
+# Programs ask CUPS through its socket, as usual, or with CUPS_BY_PORT=1 through a port. Only then
+# does CUPS say correctly where the names of the options are. Otherwise its library tries port 80
+# again for each of them, which on the BSDs takes some seconds for every window.
 # Usage: with-cups.sh PROGRAM [ARGUMENTS]   77: cannot be tested here
 if [ -z "$INSIDE" ] && [ "$(uname)" = Linux ]; then
     unshare -rmn true 2> /dev/null || { echo "No namespaces of our own here"; exit 77; }
@@ -25,7 +28,7 @@ grep -q '^application/pdf[[:space:]]' "$data"/mime/*.convs 2> /dev/null ||
     { echo "This CUPS has no filter for PDF files"; exit 77; }
 
 root=$(mktemp -d /tmp/twotone-cups-XXXXXX) || exit 1
-port=$((20000 + $$ % 20000))
+port=$((20000 + $$ % 10000 * 2)) # and the next one, for CUPS
 mkdir -p "$root/bin/backend" "$root/spool/tmp" "$root/cache" "$root/state" "$root/log" \
     "$root/home" "$root/jobs"
 for part in daemon filter cgi-bin notifier; do ln -s "$theirs/$part" "$root/bin/$part"; done
@@ -56,6 +59,7 @@ END
 cat > "$root/cupsd.conf" <<END
 LogLevel debug
 Listen $root/socket
+Listen localhost:$((port + 1))
 Browsing No
 WebInterface No
 DefaultAuthType None
@@ -71,6 +75,7 @@ DefaultAuthType None
 </Policy>
 END
 export CUPS_SERVER="$root/socket" HOME="$root/home" CUPS_ROOT="$root" CUPS_SERVERROOT="$root"
+[ -z "$CUPS_BY_PORT" ] || CUPS_SERVER=localhost:$((port + 1))
 
 cupsd -f -c "$root/cupsd.conf" -s "$root/cups-files.conf" > "$root/log/out" 2>&1 &
 cupsd=$!

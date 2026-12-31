@@ -229,7 +229,7 @@ foreach(server ${servers})
         set_tests_properties(test_print_printers_${server} test_print_cups_${server} PROPERTIES
             LABELS server SKIP_RETURN_CODE 77 TIMEOUT 120)
         set_property(TEST test_print_cups_${server} PROPERTY
-            ENVIRONMENT "TT_PRINT_HELPER=$<TARGET_FILE:twotone-print>")
+            ENVIRONMENT "TT_PRINT_HELPER=$<TARGET_FILE:twotone-print>;CUPS_BY_PORT=1")
     endif()
     set_property(TEST test_cut_${server} APPEND PROPERTY ENVIRONMENT
         "ASAN_OPTIONS=fast_unwind_on_malloc=0")

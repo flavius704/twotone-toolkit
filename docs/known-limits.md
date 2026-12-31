@@ -81,6 +81,12 @@ These are not our faults, but a program that uses TT/AT can meet them.
 - **Printing: "At 22:30" on the day when summer time ends.** CUPS knows only times of day, so it
   takes the next 22:30 after now. If that is more than 24 hours away, which is possible only on this
   one day, it prints a day too early.
+- **Printing: on the BSDs it can take some seconds until a printer is known.** The window says
+  "Asking the printer..." for that long, 6 seconds in our test on OpenBSD. CUPS has names for the
+  options of a printer, and when it is asked through its socket, as usual, it says that they are at
+  `http://localhost/`, without its port. So its library tries port 80 in vain, again for each name.
+  Such names that only the printer knows are missing then, on all systems. With
+  `CUPS_SERVER=localhost:631`, if CUPS listens there, neither happens.
 - **Printing: a few options of a printer are not in its table:** those that want a text, and
   numbers with 1000 values or more. They stay as the printer has them.
 - **X: an input method that hangs, or ends in the middle of a question.** Xlib waits for its
