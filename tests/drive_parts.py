@@ -165,7 +165,11 @@ def asking():
     at_rest()
     x, y, width, height = window("Choose a folder")[1:5]
     user.click(x + 300, y + 34)
+    # Until the folder is there, "Choose" only means to go there: nobody chooses what is not seen.
+    rows = (x + 270, y + 130, 300, 300)
+    shown = black_part(*rows)
     user.do("key a ctrl", "key slash", "key u", "key s", "key r", "key Return")
+    wait_until(lambda: black_part(*rows) != shown, "the folder")
     at_rest()
     answered("Choose a folder", "the folder", before, f"move {x + width - 51} {y + height - 36}",
              f"move {x + width - 50} {y + height - 36}", "down", "up")
