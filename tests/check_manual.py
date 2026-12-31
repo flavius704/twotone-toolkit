@@ -47,7 +47,7 @@ public = names(r"TT_PUBLIC [\w ]*\**(tt_\w+)\(", header)
 types = names(r"\} (tt_\w+);", header)
 described = names(r"\btt_\w+", manual) - types
 constants = names(r"\bTT_[A-Z0-9_]+\b", header) - {"TT_PUBLIC"}
-mentioned = names(r"\bTT_[A-Z0-9_]+\b", manual) - {"TT_BACKEND", "TT_SCALE"}
+mentioned = names(r"\bTT_[A-Z0-9_]+\b", manual) - {"TT_BACKEND", "TT_SCALE", "TT_HAS_PRINT"}
 if len(public) < 80 or len(constants) < 50:
     faults.append("Too little was found in the header")
 for missing in sorted(public - described) + sorted(constants - mentioned):

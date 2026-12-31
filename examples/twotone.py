@@ -27,6 +27,9 @@ EVENT_CURSOR = 12
 EVENT_TAB_CLOSE = 13
 EVENT_TAB_NEW = 14
 EVENT_HANDED = 15
+EVENT_PAPER = 16
+EVENT_PAGE = 17
+EVENT_PRINTED = 18
 
 KEY_BACKSPACE = 8
 KEY_TAB = 9
@@ -90,6 +93,10 @@ TABS_HIDE_ONE = 4
 
 FONT_SAME_WIDTH = 1
 
+PRINT_SELECTION = 1
+
+DRAW_FILLED = -1
+
 FILE_OPEN = 1
 FILE_SAVE = 2
 FILE_FOLDER = 3
@@ -122,6 +129,13 @@ class TextInfo(ctypes.Structure):
 class Range(ctypes.Structure):
     """tt_range"""
     _fields_ = [("from_", ctypes.c_int64), ("to", ctypes.c_int64)]
+
+
+class PaperInfo(ctypes.Structure):
+    """tt_paper_info"""
+    _fields_ = [(name, ctypes.c_int32) for name in (
+        "width", "height", "real_width", "real_height", "selection")] + [
+        ("reserved", ctypes.c_int32 * 11)]
 
 
 class Error(Exception):

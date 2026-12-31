@@ -16,6 +16,11 @@ Faults and limits that we know of, as of December 2026.
   and letters are not joined.
 - **Fonts without Latin letters are not offered** in the font window, because the sample could not
   be read in them. A program can still use such a font by its name.
+- **On paper, all letters are drawn one after the other**, as in a window: from left to right, not
+  joined, and without the finer distances between certain pairs. A letter that the chosen font does
+  not have is a box.
+- **A PDF file is not compressed**, because that would need another library. A page of text takes
+  little more than the text itself, but a photo takes 3 bytes for each pixel.
 - **A line of more than 32 KB in a text area** can have a row that ends early, about every 64 KB.
   That is only on the screen: the text itself stays as it is.
 - **A menu that is higher than the screen** does not scroll. With 800 pixels, that is about 19

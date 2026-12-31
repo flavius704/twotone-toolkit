@@ -1,0 +1,462 @@
+/* Makes PDF files without a window, and looks at them from inside: the numbers in the file, the
+ * places of its objects, and the fonts that were cut down. check_pdf.py looks at them from
+ * outside, with other people's programs.
+ * Usage: test_pdf [FOLDER FONT TEXT_FILE NAME]: writes the text into FOLDER/NAME.pdf */
+#include "check.h"
+#include "font.h"
+#include "pdf.h"
+#include "pdf_font.h"
+#include "random.h"
+#include "truetype.h"
+#include "twotone.h"
+#ifdef TWOTONE_TRUETYPE
+#include "font_libraries.h"
+#endif
+
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static const tti_placed a4 = {180000, 267000, 20000, 15000, 180000};
+
+static void add_text(tti_drawing *drawing, int face, int size, int x, int y, const char *text,
+                     int length)
+{
+    tti_drawing_add(drawing, &(tti_drawn){.what = TTI_DRAWN_TEXT,
+                                          .numbers = {face, size, 0, x, y},
+                                          .length = length,
+                                          .bytes = (const unsigned char *)text});
+}
+
+/* ---- Numbers ---- */
+
+static const char *decimal(int64_t number, int places)
+{
+    static char text[100];
+    tti_pdf_file pdf = {.file = tmpfile()};
+    size_t length;
+
+    tti_put_decimal(&pdf, number, places);
+    rewind(pdf.file);
+    length = fread(text, 1, sizeof text - 1, pdf.file);
+    text[length] = '\0';
+    CHECK(pdf.at == (int64_t)length && pdf.error == 0);
+    fclose(pdf.file);
+    return text;
+}
+
+static void check_numbers(void)
+{
+    CHECK(strcmp(decimal(0, 3), "0 ") == 0);
+    CHECK(strcmp(decimal(12500, 3), "12.5 ") == 0);
+    CHECK(strcmp(decimal(-12005, 3), "-12.005 ") == 0);
+    CHECK(strcmp(decimal(-5, 3), "-0.005 ") == 0);
+    CHECK(strcmp(decimal(7000, 3), "7 ") == 0);
+    CHECK(strcmp(decimal(750000000, 9), "0.75 ") == 0);
+    CHECK(tti_ratio(10, 1, 4) == 3 && tti_ratio(-10, 1, 4) == -3 && tti_ratio(9, 1, 4) == 2);
+    CHECK(tti_ratio(180000, INT64_C(1000000000) * 72, INT64_C(25400) * 180000) == 2834646);
+    CHECK(tti_ratio(INT64_C(3000000000000), 1000, 3000) == INT64_C(1000000000000));
+}
+
+/* ---- Text ---- */
+
+static void check_text(void)
+{
+    tti_faces faces = {0};
+    tti_face *face;
+    int number;
+
+    CHECK(tti_faces_find(&faces, "", &number) == 0);
+    face = faces.all[number];
+    CHECK(tti_walk_width(face, 16, "abc", 3) == 24 && tti_walk_width(face, 32, "abc", 3) == 48);
+    CHECK(tti_walk_width(face, 1000, "a", 1) == 500 && tti_walk_width(face, 1, "a", 1) == 1);
+    CHECK(tti_walk_width(face, 16, "\t", 1) == 64 && tti_walk_width(face, 16, "ab\tc", 4) == 72);
+    CHECK(tti_walk_width(face, 16, "12345678\t", 9) == 128);
+    /* An accent has no width, an invalid byte and a zero are boxes. */
+    CHECK(tti_walk_width(face, 16, "e\xCC\x8C", 3) == 8);
+    CHECK(tti_walk_width(face, 16, "\xFF\0a", 3) == 24);
+    CHECK(tti_walk_width(face, 16, "\xC4", 1) == 8);
+    CHECK(tti_walk_fitting(face, 16, "one two three", 13, 1000) == 13);
+    CHECK(tti_walk_fitting(face, 16, "one two three", 13, 8 * 7) == 8);
+    CHECK(tti_walk_fitting(face, 16, "one two three", 13, 8 * 6) == 4);
+    CHECK(tti_walk_fitting(face, 16, "onetwothree", 11, 8 * 6) == 6);
+    CHECK(tti_walk_fitting(face, 16, "one", 3, 0) == 1);
+    CHECK(tti_walk_fitting(face, 16, "", 0, 9) == 0);
+    CHECK(tti_walk_fitting(face, 16, "\xC4\x85\xC4\x85", 4, 8) == 2);
+    CHECK(tti_walk_fitting(face, 1000000, "one", 3, 2147483647) == 3);
+    tti_faces_free(&faces);
+}
+
+/* ---- The whole file ---- */
+
+static char *read_all(FILE *file, long *length)
+{
+    char *bytes;
+
+    fseek(file, 0, SEEK_END);
+    *length = ftell(file);
+    rewind(file);
+    bytes = calloc(1, (size_t)*length + 1);
+    if (bytes == NULL || fread(bytes, 1, (size_t)*length, file) != (size_t)*length)
+        exit(2);
+    return bytes;
+}
+
+static int occurs(const char *bytes, long length, const char *what)
+{
+    int count = 0;
+    size_t size = strlen(what);
+
+    for (long i = 0; i + (long)size <= length; i++)
+        count += memcmp(bytes + i, what, size) == 0;
+    return count;
+}
+
+/* The list at the end has to lead to each object, and no place can be left out. */
+static void check_objects(const char *bytes, long length)
+{
+    const char *end = bytes + length;
+    const char *start = NULL;
+    long list;
+    int count = 0;
+
+    for (const char *c = end - 9; c > bytes && start == NULL; c--)
+        if (memcmp(c, "startxref", 9) == 0)
+            start = c;
+    CHECK(start != NULL && sscanf(start, "startxref %ld", &list) == 1);
+    CHECK(sscanf(bytes + list, "xref 0 %d", &count) == 1 && count > 5);
+    list = strstr(bytes + list, "f \n") + 3 - bytes;
+    for (int i = 1; i < count; i++) {
+        char expected[40];
+        long at = strtol(bytes + list + 20 * (i - 1), NULL, 10);
+        snprintf(expected, sizeof expected, "%d 0 obj\n", i);
+        CHECK(at > 0 && at < length && strncmp(bytes + at, expected, strlen(expected)) == 0);
+    }
+}
+
+static void check_file(void)
+{
+    enum { PAGES = 1000 };
+    tti_faces faces = {0};
+    tti_drawing drawing = {0};
+    FILE *file = tmpfile();
+    tti_pdf *pdf = tti_pdf_new(file, &faces);
+    char *bytes;
+    long length;
+    int number, system_error;
+
+    CHECK(tti_faces_find(&faces, "", &number) == 0);
+    for (int i = 0; i < PAGES; i++) {
+        char text[100];
+        tti_drawing_clear(&drawing);
+        snprintf(text, sizeof text, "Page (%d) \\ \xC4\x85", i);
+        for (int line = 0; line < 60; line++)
+            add_text(&drawing, number, 16, 0, line * 16, text, (int)strlen(text));
+        tti_pdf_page(pdf, 210000, 297000);
+        tti_pdf_draw(pdf, &drawing, &a4);
+        tti_pdf_page_end(pdf);
+    }
+    tti_pdf_finish(pdf, "Test (\xC4\x85)");
+    CHECK(tti_pdf_error(pdf, &system_error) == 0);
+    bytes = read_all(file, &length);
+    CHECK(strncmp(bytes, "%PDF-1.4\n", 9) == 0 && strcmp(bytes + length - 6, "%%EOF\n") == 0);
+    CHECK(occurs(bytes, length, "/Type /Page /Parent") == PAGES);
+    CHECK(occurs(bytes, length, "/MediaBox [0 0 595.276 841.89 ]") == PAGES);
+    CHECK(occurs(bytes, length, "[(Page \\(999\\) \\\\ \x80)]TJ") == 60);
+    CHECK(occurs(bytes, length, "/Title <FEFF005400650073007400200028010500") == 1);
+    check_objects(bytes, length);
+    /* About as much as the text, and the font once. */
+    CHECK(length < PAGES * 60 * 45);
+    free(bytes);
+    tti_pdf_free(pdf);
+    fclose(file);
+    tti_faces_free(&faces);
+    tti_drawing_free(&drawing);
+}
+
+/* A disk that is full. */
+static void check_full(void)
+{
+    FILE *file = fopen("/dev/full", "wb");
+    tti_faces faces = {0};
+    tti_pdf *pdf;
+    int system_error;
+
+    if (file == NULL)
+        return;
+    pdf = tti_pdf_new(file, &faces);
+    tti_pdf_page(pdf, 210000, 297000);
+    tti_pdf_page_end(pdf);
+    tti_pdf_finish(pdf, "");
+    CHECK(tti_pdf_error(pdf, &system_error) == TT_ERROR_SYSTEM && system_error != 0);
+    tti_pdf_free(pdf);
+    fclose(file);
+}
+
+/* More letters than fit into one font, and every kind of thing that can be drawn, with numbers
+ * that make no sense. */
+static void check_much(void)
+{
+    static const int32_t odd[] = {0, 1, -1, 2147483647, -2147483647 - 1, 100000, 7};
+    tti_faces faces = {0};
+    tti_drawing drawing = {0};
+    FILE *file = tmpfile();
+    tti_pdf *pdf = tti_pdf_new(file, &faces);
+    char *bytes;
+    long length;
+    int number, system_error;
+
+    CHECK(tti_faces_find(&faces, "", &number) == 0);
+    for (int code = 0x80; code < 0x800; code++)
+        add_text(&drawing, number, 16, 0, 0,
+                 (char[]){(char)(0xC0 | code >> 6), (char)(0x80 | (code & 0x3F))}, 2);
+    for (int i = 0; i < 7 * 7 * 7; i++) {
+        int32_t a = odd[i % 7], b = odd[i / 7 % 7], c = odd[i / 49];
+        int32_t size = c < 0 ? 0 : c;
+        tti_drawing_add(&drawing, &(tti_drawn){.what = TTI_DRAWN_LINE,
+                                               .numbers = {a, b, c, a, size, 0xABCDEF}});
+        tti_drawing_add(&drawing, &(tti_drawn){.what = TTI_DRAWN_BOX,
+                                               .numbers = {a, b, size, size, i % 3 - 1, 0}});
+        tti_drawing_add(&drawing, &(tti_drawn){.what = TTI_DRAWN_UNITS,
+                                               .numbers = {a < 0 ? 0 : a, a <= 0 ? 0 : size}});
+        add_text(&drawing, number, size % 1000000 + 1, a, b, "x\ty", 3);
+    }
+    tti_drawing_add(&drawing, &(tti_drawn){.what = TTI_DRAWN_PICTURE,
+                                           .numbers = {0, 0, 10, 10, 9, 1, 0},
+                                           .length = 2,
+                                           .bytes = (const unsigned char *)"\xFF\x80"});
+    tti_pdf_page(pdf, 210000, 297000);
+    tti_pdf_draw(pdf, &drawing, &a4);
+    tti_pdf_page_end(pdf);
+    tti_pdf_finish(pdf, "");
+    CHECK(tti_pdf_error(pdf, &system_error) == 0);
+    bytes = read_all(file, &length);
+    CHECK(occurs(bytes, length, "/Subtype /Type3") == 1920 / 146 + 1);
+    CHECK(occurs(bytes, length, "/ImageMask true") == 1);
+    check_objects(bytes, length);
+    free(bytes);
+    tti_pdf_free(pdf);
+    fclose(file);
+    tti_faces_free(&faces);
+    tti_drawing_free(&drawing);
+}
+
+/* ---- The cut-down font ---- */
+
+#ifdef TWOTONE_TRUETYPE
+
+static const char letters_text[] = "The Quick Wood Elf 0123 (\\) \xC4\x84\xC4\x8C\xC4\x98\xC4\x96"
+                                   "\xC4\xAE\xC5\xA0\xC5\xB2\xC5\xAA\xC5\xBD\xC4\x85\xC4\x8D"
+                                   "\xC4\x99\xC4\x97\xC4\xAF\xC5\xA1\xC5\xB3\xC5\xAB\xC5\xBE";
+
+static void choose_letters(tti_face *face, tti_shape *letters)
+{
+    const char *text = letters_text;
+    int32_t code;
+    int other = 128;
+
+    memset(letters, 0, 256 * sizeof *letters);
+    while ((code = tti_next_character(&text)) > 0)
+        letters[code < 128 ? code : other++] = tti_face_shape(face, code);
+}
+
+static int same_outline(FT_Face a, unsigned glyph_a, FT_Face b, unsigned glyph_b)
+{
+    const FT_Outline *first = &a->glyph->outline;
+    const FT_Outline *second = &b->glyph->outline;
+
+    return tti_use.Load_Glyph(a, glyph_a, FT_LOAD_NO_SCALE) == 0 &&
+           tti_use.Load_Glyph(b, glyph_b, FT_LOAD_NO_SCALE) == 0 &&
+           a->glyph->advance.x == b->glyph->advance.x && first->n_points == second->n_points &&
+           first->n_contours == second->n_contours &&
+           (first->n_points == 0 ||
+            (memcmp(first->points, second->points,
+                    (size_t)first->n_points * sizeof *first->points) == 0 &&
+             memcmp(first->tags, second->tags, (size_t)first->n_points) == 0));
+}
+
+/* What FreeType reads in the small font has to be what it reads in the large one. */
+static void check_part(void)
+{
+    char name[] = "/tmp/twotone-pdf-XXXXXX";
+    tti_shape letters[256];
+    tti_faces faces = {0};
+    unsigned char *bytes;
+    size_t length;
+    FT_Face small;
+    FILE *file;
+    int number;
+
+    if (tti_faces_find(&faces, "sans", &number) != 0 ||
+        !tti_face_is_embeddable(faces.all[number])) {
+        fprintf(stderr, "No TrueType font here: that part is left out\n");
+        tti_faces_free(&faces);
+        return;
+    }
+    choose_letters(faces.all[number], letters);
+    CHECK(tti_truetype_part(faces.all[number], letters, &bytes, &length) == 0);
+    file = fdopen(mkstemp(name), "wb");
+    CHECK(fwrite(bytes, 1, length, file) == length && fclose(file) == 0);
+    CHECK(tti_use.New_Face(tti_freetype, name, 0, &small) == 0);
+    CHECK(small->num_charmaps == 2);
+    for (int map = 0; map < small->num_charmaps; map++) {
+        int is_symbols = small->charmaps[map]->platform_id == 3;
+        small->charmap = small->charmaps[map];
+        for (int i = 0; i < 256; i++) {
+            unsigned glyph = tti_use.Get_Char_Index(small, (FT_ULong)(is_symbols ? 0xF000 + i : i));
+            CHECK((glyph != 0) == (letters[i].glyph != 0));
+            CHECK(glyph == 0 || same_outline(faces.all[number]->system,
+                                             (unsigned)letters[i].glyph, small, glyph));
+        }
+    }
+    CHECK(tti_use.Load_Glyph(small, 0, FT_LOAD_NO_SCALE) == 0 &&
+          small->glyph->outline.n_points == 8);
+    tti_use.Done_Face(small);
+    unlink(name);
+    free(bytes);
+    tti_faces_free(&faces);
+}
+
+static long large_number(void) { return (long)next_number() << 15 | next_number(); }
+
+/* Font files that somebody has damaged. FreeType opens many of them nevertheless. */
+static void check_damaged(void)
+{
+    enum { ROUNDS = 400 };
+    char name[] = "/tmp/twotone-pdf-XXXXXX";
+    tti_faces faces = {0};
+    FT_Face good;
+    char *bytes;
+    long length;
+    int fd = mkstemp(name);
+    int opened = 0, made = 0;
+    int number;
+
+    CHECK(fd >= 0);
+    if (tti_faces_find(&faces, "sans", &number) != 0 ||
+        !tti_face_is_embeddable(faces.all[number]))
+        goto out;
+    good = faces.all[number]->system;
+    length = (long)good->stream->size;
+    bytes = malloc((size_t)length);
+    CHECK(bytes != NULL && good->face_index == 0);
+    if (good->stream->base != NULL)
+        memcpy(bytes, good->stream->base, (size_t)length);
+    else
+        CHECK(good->stream->read(good->stream, 0, (unsigned char *)bytes, (size_t)length) ==
+              (unsigned long)length);
+    for (int round = 0; round < ROUNDS; round++) {
+        tti_shape letters[256];
+        tti_face face = *faces.all[number];
+        FT_Face damaged;
+        unsigned char *part;
+        size_t size;
+        int count = 1 + (int)(next_number() % 8);
+        long at[8];
+        char old[8];
+        for (int i = 0; i < count; i++) {
+            /* Half of them in the tables at the beginning, or in what these say. */
+            at[i] = (long)(large_number() % (i % 2 ? length : 4000));
+            old[i] = bytes[at[i]];
+            bytes[at[i]] = (char)next_number();
+        }
+        if (pwrite(fd, bytes, (size_t)length, 0) != length)
+            exit(2);
+        if (tti_use.New_Face(tti_freetype, name, 0, &damaged) == 0) {
+            opened++;
+            face.system = damaged;
+            face.known = calloc(1024, sizeof *face.known);
+            choose_letters(&face, letters);
+            for (int i = 200; i < 256; i++)
+                letters[i] = (tti_shape){i, (int)(large_number() % (damaged->num_glyphs + 1)), 500};
+            if (round % 16 == 0) /* more than the font has */
+                letters[200].glyph = 70000;
+            if (tti_truetype_part(&face, letters, &part, &size) == 0) {
+                made++;
+                free(part);
+            }
+            free(face.known);
+            tti_use.Done_Face(damaged);
+        }
+        while (count-- > 0)
+            bytes[at[count]] = old[count];
+    }
+    CHECK(opened > ROUNDS / 4 && made > ROUNDS / 8);
+    printf("of %d damaged fonts, FreeType opened %d, and %d were cut down\n", ROUNDS, opened, made);
+    free(bytes);
+out:
+    close(fd);
+    unlink(name);
+    tti_faces_free(&faces);
+}
+
+#else
+
+static void check_part(void) {}
+static void check_damaged(void) {}
+
+#endif
+
+/* ---- For check_pdf.py ---- */
+
+static int write_file(const char *folder, const char *font, const char *text_file,
+                      const char *name)
+{
+    enum { SIZE = 12, ROWS = 80 }; /* so that every row fits */
+    char path[1000];
+    tti_faces faces = {0};
+    tti_drawing drawing = {0};
+    FILE *file = fopen(text_file, "rb");
+    char *text;
+    char *line;
+    long length;
+    tti_pdf *pdf;
+    int number, system_error, error;
+    int row = 0;
+
+    if (file == NULL || tti_faces_find(&faces, font, &number) != 0)
+        return 77;
+    text = read_all(file, &length);
+    fclose(file);
+    snprintf(path, sizeof path, "%s/%s.pdf", folder, name);
+    file = fopen(path, "wb");
+    if (file == NULL)
+        return 2;
+    pdf = tti_pdf_new(file, &faces);
+    line = text;
+    while (*line != '\0') {
+        char *end = strchr(line, '\n');
+        add_text(&drawing, number, SIZE, 0, row * SIZE, line, (int)(end - line));
+        line = end + 1;
+        if (++row < ROWS && *line != '\0')
+            continue;
+        tti_pdf_page(pdf, 210000, 297000);
+        tti_pdf_draw(pdf, &drawing, &a4);
+        tti_pdf_page_end(pdf);
+        tti_drawing_clear(&drawing);
+        row = 0;
+    }
+    tti_pdf_finish(pdf, name);
+    error = tti_pdf_error(pdf, &system_error);
+    printf("%s\n", tti_face_is_embeddable(faces.all[number]) ? "TrueType" : "Type 3");
+    tti_pdf_free(pdf);
+    fclose(file);
+    tti_faces_free(&faces);
+    tti_drawing_free(&drawing);
+    free(text);
+    return error == 0 ? 0 : 1;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 5)
+        return write_file(argv[1], argv[2], argv[3], argv[4]);
+    check_numbers();
+    check_text();
+    check_file();
+    check_full();
+    check_much();
+    check_part();
+    check_damaged();
+    return CHECK_RESULT();
+}

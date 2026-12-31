@@ -57,7 +57,13 @@ enum {
                               * for what the program did itself */
     TT_EVENT_TAB_CLOSE = 13, /* item: a page. The user wants to close it, see tt_set_tabs() */
     TT_EVENT_TAB_NEW = 14,   /* item: pages. The user wants a new one */
-    TT_EVENT_HANDED = 15     /* item: for tt_handed(). value: how many files there are */
+    TT_EVENT_HANDED = 15,    /* item: for tt_handed(). value: how many files there are */
+    TT_EVENT_PAPER = 16,     /* item: a print. The size of its pages is known, or is another one
+                              * now: read it with tt_paper(), and call tt_set_pages() */
+    TT_EVENT_PAGE = 17,      /* item: a print, value: a page. Draw it now, 1 is the first, and
+                              * then call tt_page_done() */
+    TT_EVENT_PRINTED = 18    /* item: a print that is over. value: 1, or 0 if the user has
+                              * cancelled it, or an error. tt_answer() has the words for it */
 };
 
 /* Keys are Unicode characters. Keys that are not characters have numbers above
@@ -92,7 +98,7 @@ typedef struct {
     int32_t x, y;        /* in logical units */
     int32_t fd;
     int32_t age;         /* see below */
-    int32_t value;       /* of TT_EVENT_ANSWER and TT_EVENT_LOADED */
+    int32_t value;       /* see the events */
     int32_t reserved[6]; /* 0 */
 } tt_event;              /* always 64 bytes */
 
@@ -608,6 +614,78 @@ TT_PUBLIC int tt_hand_over(const char *program, const char *const *files, int co
 TT_PUBLIC int tt_handed(int item, int number, char *buffer, int size);
 /* These files are not needed any more: whoever waits can go on. Always call this. */
 TT_PUBLIC int tt_handed_done(int item);
+
+/* Lets the user print something. It returns at once, with a handle for this print, and the
+ * program goes on. name is what is printed, such as the name of a file. TT_PRINT_SELECTION:
+ * something is selected, so the user can choose to print only that. The rest are three events:
+ *
+ * 1. TT_EVENT_PAPER: tt_paper() says how much room there is on a page. Work out how many pages
+ *    that makes, and tell it with tt_set_pages(). It can come again, when the user takes another
+ *    paper. TT_ERROR_NOT_SUPPORTED: this library was built without printing, see
+ *    twotone_options.h.
+ * 2. TT_EVENT_PAGE: draw the page with this number, and call tt_page_done(). The same page can be
+ *    asked for several times, in any order: to look at it, and to print it.
+ * 3. TT_EVENT_PRINTED: it is over. tt_answer() says where it went, or what has failed. The handle
+ *    is valid until the next tt_wait(). tt_close() takes a print back: then no event comes. */
+enum { TT_PRINT_SELECTION = 1 };
+TT_PUBLIC int tt_print(int window, const char *name, int flags);
+typedef struct {
+    int32_t width, height;           /* of the room on a page, in the usual units, see below */
+    int32_t real_width, real_height; /* in thousandths of a millimetre */
+    int32_t selection;               /* 1: the user wants only what is selected */
+    int32_t reserved[11];            /* 0 */
+} tt_paper_info;
+TT_PUBLIC int tt_paper(int print, tt_paper_info *info);
+/* How many pages there are, and which one the user sees at the moment, or 0. -1 pages: not known
+ * yet. Then pages are asked for until you say how many there are. If one is asked for that does
+ * not exist, call this first, and then tt_page_done() without having drawn anything. */
+TT_PUBLIC int tt_set_pages(int print, int count, int current);
+TT_PUBLIC int tt_page_done(int print);
+
+/* Drawing. The first parameter is what to draw on: a print, between TT_EVENT_PAGE and
+ * tt_page_done(). At other times, it is TT_ERROR_VALUE.
+ *
+ * 0, 0 is the upper left corner, and y goes down. What is outside of the area is not seen. The
+ * usual units are those of a window, so that a text of size 16 is about as large on paper as it
+ * is there: 96 of them are an inch.
+ *
+ * The area, the font and the colour hold until you change them. Each page begins with what you
+ * have set while no page was being drawn, for instance after TT_EVENT_PAPER. */
+
+/* From here on, the area is so many of your own units wide and high, for instance 200000 and
+ * 100000 for a drawing in thousandths of a millimetre. Nothing gets distorted: if the area has
+ * another shape, some of it stays free at the right or at the bottom. All numbers are in these
+ * units then, also the size of a font. With real_width and real_height, everything has its true
+ * size. 0, 0: the usual units again. */
+TT_PUBLIC int tt_draw_area(int on, int width, int height);
+/* As for tt_set_font(), but the bundled font has every size, too, and so has any other: 1 to
+ * 1000000. Without this call it is the bundled one in size 16. 1: that exact font is not there,
+ * and the bundled one is used. */
+TT_PUBLIC int tt_draw_font(int on, const char *name, int size);
+/* 0xRRGGBB, for all that follows. It is black at first. TT_ERROR_COLOURS for others than black
+ * and white, if the window has only two colours. */
+TT_PUBLIC int tt_draw_colour(int on, int colour);
+/* One line of text. x, y is the upper left corner of the line, not of the letters, and the next
+ * one stands a size further down. length is how many bytes of the text are taken, but never more
+ * than up to the 0 at its end; -1: all of it. At most 1000000 are possible. A tab goes to the next
+ * place that is a multiple of 8 spaces from x. Line breaks are not for this function: like
+ * everything that is no letter, they are shown as a box. */
+TT_PUBLIC int tt_draw_text(int on, int x, int y, const char *text, int length);
+/* How wide it will be. You can also ask while no page is being drawn. */
+TT_PUBLIC int tt_draw_width(int on, const char *text, int length);
+/* How many bytes of the text fit into this width: up to a space, if there is one, and at least
+ * one letter. Draw them, go on behind them, and a long line is broken into rows. */
+TT_PUBLIC int tt_draw_fitting(int on, const char *text, int length, int width);
+/* The width is that of the line, whose ends are round. 0: as thin as it can still be seen. */
+TT_PUBLIC int tt_draw_line(int on, int x1, int y1, int x2, int y2, int width);
+/* line is the width of its line, which lies inside. 0: as thin as it can still be seen.
+ * TT_DRAW_FILLED: no line, the whole box has the colour. */
+enum { TT_DRAW_FILLED = -1 };
+TT_PUBLIC int tt_draw_box(int on, int x, int y, int width, int height, int line);
+/* A picture of any size, which is made to fit into this box. The rest is as for
+ * tt_set_picture(). In a picture with two colours, only the ink is drawn. */
+TT_PUBLIC int tt_draw_picture(int on, int x, int y, int width, int height, int format,
+                              int pixels_wide, int pixels_high, int stride, const void *pixels);
 
 /* Draws what changed, then waits for an event.
  * Returns 1 with an event, 0 when the time is over, or an error.

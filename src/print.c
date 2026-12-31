@@ -1,0 +1,681 @@
+/* Files larger than 2 GB on 32-bit systems. */
+#define _FILE_OFFSET_BITS 64
+
+#include "print.h"
+#include "ask.h"
+#include "drawing.h"
+#include "event.h"
+#include "item.h"
+#include "pdf.h"
+#include "saving.h"
+#include "system_font.h"
+#include "window.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+/* A4 with some room around, in thousandths of a millimetre. */
+enum { PAPER_WIDTH = 210000, PAPER_HEIGHT = 297000 };
+enum { LEFT = 20000, RIGHT = 10000, ABOVE = 15000, BELOW = 15000 };
+enum { UNITS_PER_INCH = 96, INCH = 25400 };
+enum { USUAL_SIZE = 16 };
+enum { WHITE = 0xFFFFFF };
+
+enum { NOT_SAID = -2, NOT_KNOWN = -1 }; /* how many pages there are */
+
+enum {
+    CHOOSING, /* the user looks at the window */
+    MAKING,   /* the pages, one after another */
+    SAVING,
+    OVER      /* the program is to be told */
+};
+
+/* What holds for the next text or line. */
+typedef struct {
+    int face, size;
+    int32_t colour;
+    int width, height; /* the units of the program; 0: the usual ones */
+} style;
+
+struct tti_print {
+    int window, dialog; /* handles, as all these */
+    int line, save, cancel;
+    int question; /* where to save, or 0 */
+    char *name;
+    int flags;
+    int is_colourful;
+
+    tti_faces faces;
+    tti_drawing drawing; /* the page that the program draws now */
+    style base, now;     /* for the start of each page, and for this one */
+    tti_placed placed;
+
+    int is_told;  /* the program knows the paper */
+    int count;    /* of pages */
+    int current;
+    int wanted;   /* the page that the program should draw, or 0 */
+    int is_asked; /* and it knows that */
+
+    int stage;
+    FILE *file;
+    tti_pdf *pdf;
+    char *path;
+    tti_saving *saving;
+    int result;
+    char *words;
+};
+
+/* ---- The end ---- */
+
+static void stop_making(tti_print *print)
+{
+    print->wanted = print->is_asked = 0;
+    tti_pdf_free(print->pdf);
+    print->pdf = NULL;
+    if (print->file != NULL)
+        fclose(print->file);
+    print->file = NULL;
+}
+
+/* words can be NULL. */
+static void end(tti_print *print, int result, const char *words)
+{
+    stop_making(print);
+    print->stage = OVER;
+    print->result = result;
+    free(print->words);
+    print->words = words == NULL ? NULL : tti_text_copy(words);
+    if (print->words != NULL)
+        tti_text_repair(print->words);
+}
+
+static void end_with_error(tti_print *print, int error, int system_error)
+{
+    end(print, error, error == TT_ERROR_SYSTEM && system_error != 0 ? strerror(system_error)
+                                                                    : tt_error_text(error));
+}
+
+const char *tti_print_words(const tti_print *print)
+{
+    return print->words == NULL ? "" : print->words;
+}
+
+/* ---- The pages ---- */
+
+/* A file without a name, which is gone when it is closed. */
+static FILE *open_unnamed(void)
+{
+    const char *folder = getenv("TMPDIR");
+    char name[1000];
+    FILE *file;
+    int fd;
+
+    if (folder == NULL || folder[0] != '/' || strlen(folder) > sizeof name - 40)
+        folder = "/tmp";
+    snprintf(name, sizeof name, "%s/twotone-print-XXXXXX", folder);
+    fd = mkstemp(name);
+    if (fd < 0)
+        return NULL;
+    unlink(name);
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+    file = fdopen(fd, "w+b");
+    if (file == NULL)
+        close(fd);
+    return file;
+}
+
+static void want(tti_print *print, int page)
+{
+    char text[100];
+
+    print->wanted = page;
+    print->is_asked = 0;
+    if (print->count > 0)
+        snprintf(text, sizeof text, "Making page %d of %d", page, print->count);
+    else
+        snprintf(text, sizeof text, "Making page %d", page);
+    tt_set_text(print->line, text);
+}
+
+static void start_making(tti_print *print)
+{
+    print->file = open_unnamed();
+    if (print->file == NULL) {
+        end_with_error(print, TT_ERROR_SYSTEM, errno);
+        return;
+    }
+    print->pdf = tti_pdf_new(print->file, &print->faces);
+    if (print->pdf == NULL) {
+        end_with_error(print, TT_ERROR_MEMORY, 0);
+        return;
+    }
+    print->stage = MAKING;
+    tt_set_enabled(print->save, 0);
+    want(print, 1);
+}
+
+static void finish_making(tti_print *print)
+{
+    int system_error;
+    int error;
+
+    tti_pdf_finish(print->pdf, print->name);
+    error = tti_pdf_error(print->pdf, &system_error);
+    if (error != 0) {
+        end_with_error(print, error, system_error);
+        return;
+    }
+    print->saving = tti_saving_start(fileno(print->file), print->path);
+    stop_making(print);
+    if (print->saving == NULL) {
+        end_with_error(print, TT_ERROR_MEMORY, 0);
+        return;
+    }
+    print->stage = SAVING;
+    tt_set_text(print->line, "Saving the file");
+}
+
+static void add_page(tti_print *print)
+{
+    int system_error;
+    int error;
+
+    tti_pdf_page(print->pdf, PAPER_WIDTH, PAPER_HEIGHT);
+    tti_pdf_draw(print->pdf, &print->drawing, &print->placed);
+    tti_pdf_page_end(print->pdf);
+    error = tti_pdf_error(print->pdf, &system_error);
+    if (error != 0)
+        end_with_error(print, error, system_error);
+}
+
+/* The program has drawn the page that was wanted. If it did not know how many there are, it may
+ * have found out just now that this one does not exist. */
+static void take_page(tti_print *print)
+{
+    int page = print->wanted;
+
+    if (print->count < 0 || page <= print->count)
+        add_page(print);
+    if (print->stage != MAKING)
+        return;
+    if (print->count >= 0 && page >= print->count)
+        finish_making(print);
+    else if (page == INT_MAX)
+        end_with_error(print, TT_ERROR_FULL, 0);
+    else
+        want(print, page + 1);
+}
+
+static void tell(tti_print *print, int type, int value)
+{
+    tt_event event = {.type = type, .window = print->window, .item = print->dialog, .value = value,
+                      .age = -1};
+
+    tti_event_add(&event);
+}
+
+static void look_at_saving(tti_print *print)
+{
+    int system_error;
+    int state = tti_saving_state(print->saving, &system_error);
+
+    if (state == 1)
+        return;
+    tti_saving_stop(print->saving);
+    print->saving = NULL;
+    if (state == 0)
+        end(print, 1, print->path);
+    else
+        end_with_error(print, state, system_error);
+}
+
+int tti_print_go_on(tti_print *print)
+{
+    if (print->stage == SAVING)
+        look_at_saving(print);
+    if (print->stage == OVER) {
+        tell(print, TT_EVENT_PRINTED, print->result);
+        return 1;
+    }
+    if (!print->is_told) {
+        print->is_told = 1;
+        tell(print, TT_EVENT_PAPER, 0);
+        return 1;
+    }
+    if (print->wanted == 0 || print->is_asked)
+        return 0;
+    print->is_asked = 1;
+    print->now = print->base;
+    tti_drawing_clear(&print->drawing);
+    if (print->base.width > 0)
+        tti_drawing_add(&print->drawing, &(tti_drawn){.what = TTI_DRAWN_UNITS,
+                                                      .numbers = {print->base.width,
+                                                                  print->base.height}});
+    tell(print, TT_EVENT_PAGE, print->wanted);
+    return 1;
+}
+
+/* ---- The window ---- */
+
+int tti_print_dialog(const tti_print *print) { return print->dialog; }
+
+int tti_print_question(const tti_print *print) { return print->question; }
+
+static void show_count(tti_print *print)
+{
+    char text[100];
+
+    if (print->count == NOT_SAID)
+        snprintf(text, sizeof text, "Counting the pages");
+    else if (print->count == NOT_KNOWN)
+        snprintf(text, sizeof text, "On A4. How many pages it will be is not known yet");
+    else
+        snprintf(text, sizeof text, "%d page%s of A4", print->count, print->count == 1 ? "" : "s");
+    tt_set_text(print->line, text);
+    tt_set_enabled(print->save, print->count > 0 || print->count == NOT_KNOWN);
+}
+
+int tti_print_open(tti_print **made, int window, const char *name, int flags)
+{
+    enum { WIDTH = 460 };
+    tti_print *print = calloc(1, sizeof *print);
+    char title[TTI_TITLE_MOST + 20];
+    int grid, space;
+    int error;
+
+    if (print == NULL)
+        return TT_ERROR_MEMORY;
+    snprintf(title, sizeof title, "Print \"%s\"", name);
+    print->dialog = tt_dialog(window, title);
+    if (print->dialog < 0) {
+        error = print->dialog;
+        free(print);
+        return error;
+    }
+    print->window = window;
+    print->flags = flags;
+    print->count = NOT_SAID;
+    print->base.size = USUAL_SIZE;
+    print->now = print->base;
+    print->placed = (tti_placed){PAPER_WIDTH - LEFT - RIGHT, PAPER_HEIGHT - ABOVE - BELOW, LEFT,
+                                 ABOVE, PAPER_WIDTH - LEFT - RIGHT};
+    print->is_colourful =
+        tti_windows[tti_window_find(print->dialog)].colours == TT_COLOURS_FULL;
+    print->name = tti_text_copy(name);
+    print->line = tt_label(print->dialog, "");
+    grid = tt_grid(print->dialog, 3);
+    space = tt_label(grid, "");
+    print->cancel = tt_button(grid, "Cancel");
+    print->save = tt_button(grid, "Save as PDF file...");
+    if (print->name == NULL || print->line < 0 || grid < 0 || space < 0 || print->cancel < 0 ||
+        print->save < 0) {
+        tt_close(print->dialog);
+        tti_print_free(print);
+        return TT_ERROR_MEMORY;
+    }
+    tt_set_size(print->line, WIDTH, 0);
+    tt_weight(space, 1, 0);
+    tt_set_key(print->save, TT_KEY_ENTER, 0);
+    tt_set_focus(print->cancel);
+    show_count(print);
+    error = tt_show(print->dialog);
+    if (error < 0) {
+        tt_close(print->dialog);
+        tti_print_free(print);
+        return error;
+    }
+    *made = print;
+    return 0;
+}
+
+void tti_print_free(tti_print *print)
+{
+    stop_making(print);
+    tti_saving_stop(print->saving);
+    tti_drawing_free(&print->drawing);
+    tti_faces_free(&print->faces);
+    free(print->name);
+    free(print->path);
+    free(print->words);
+    free(print);
+}
+
+/* "notes.txt" becomes "notes.pdf". */
+static void ask_where(tti_print *print)
+{
+    char name[TTI_TITLE_MOST + 10];
+    char *point;
+
+    snprintf(name, sizeof name - 4, "%s", print->name);
+    for (char *c = name; *c != '\0'; c++)
+        if (*c == '/' || *c == '\n')
+            *c = '-';
+    point = strrchr(name, '.');
+    if (point == NULL || point == name)
+        point = name + strlen(name);
+    memcpy(point, ".pdf", 5);
+    print->question = tt_ask_file(print->dialog, TT_FILE_SAVE, "Save as PDF file", name,
+                                  "PDF files (*.pdf)\nAll files (*)");
+    if (print->question < 0) {
+        end_with_error(print, print->question, 0);
+        print->question = 0;
+    }
+}
+
+static void take_path(tti_print *print, int is_chosen)
+{
+    int length = is_chosen ? tt_answer(print->question, NULL, 0) : -1;
+    char *path = length < 0 ? NULL : malloc((size_t)length + 1);
+
+    if (path != NULL) {
+        tt_answer(print->question, path, length + 1);
+        free(print->path);
+        print->path = path;
+        start_making(print);
+    } else if (is_chosen) {
+        end_with_error(print, TT_ERROR_MEMORY, 0);
+    }
+    print->question = 0;
+}
+
+void tti_print_event(tti_print *print, const tt_event *event)
+{
+    if (print->stage == OVER)
+        return;
+    if (event->type == TT_EVENT_ANSWER)
+        take_path(print, event->value);
+    else if (event->type == TT_EVENT_PRESS && event->item == print->save)
+        ask_where(print);
+    else if (event->type == TT_EVENT_CLOSE ||
+             (event->type == TT_EVENT_PRESS && event->item == print->cancel)) {
+        if (print->saving == NULL || !tti_saving_is_last_step(print->saving))
+            end(print, 0, NULL);
+    }
+}
+
+/* ---- What a program calls ---- */
+
+int tt_print(int window, const char *name, int flags)
+{
+    if (tti_server == NULL)
+        return TT_ERROR_NOT_STARTED;
+    if (!tti_text_acceptable(name, TTI_TITLE_MOST) || (flags & ~TT_PRINT_SELECTION) != 0)
+        return TT_ERROR_VALUE;
+    return tti_ask_print(window, name, flags);
+}
+
+/* The usual units: as large on paper as they are in a window, more or less. */
+static int usual_units(int length) { return (int)tti_ratio(length, UNITS_PER_INCH, INCH); }
+
+int tt_paper(int job, tt_paper_info *info)
+{
+    const tti_print *print = tti_ask_find_print(job);
+
+    if (print == NULL)
+        return TT_ERROR_HANDLE;
+    if (info == NULL)
+        return TT_ERROR_VALUE;
+    memset(info, 0, sizeof *info);
+    info->width = usual_units(print->placed.width);
+    info->height = usual_units(print->placed.height);
+    info->real_width = print->placed.width;
+    info->real_height = print->placed.height;
+    return 0;
+}
+
+int tt_set_pages(int job, int count, int current)
+{
+    tti_print *print = tti_ask_find_print(job);
+
+    if (print == NULL)
+        return TT_ERROR_HANDLE;
+    if (count < -1 || current < 0 || (count >= 0 && current > count))
+        return TT_ERROR_VALUE;
+    print->count = count;
+    print->current = current;
+    if (print->stage == CHOOSING)
+        show_count(print);
+    return 0;
+}
+
+/* The one whose page is being drawn. */
+static int find_page(int job, tti_print **print)
+{
+    *print = tti_ask_find_print(job);
+    return *print == NULL ? TT_ERROR_HANDLE : (*print)->is_asked ? 0 : TT_ERROR_VALUE;
+}
+
+int tt_page_done(int job)
+{
+    tti_print *print;
+    int error = find_page(job, &print);
+
+    if (error != 0)
+        return error;
+    print->is_asked = 0;
+    print->now = print->base;
+    take_page(print);
+    return 0;
+}
+
+/* What is set between two pages holds for all that follow. */
+static void set_style(tti_print *print, const style *new_style)
+{
+    print->now = *new_style;
+    if (!print->is_asked)
+        print->base = *new_style;
+}
+
+int tt_draw_area(int job, int width, int height)
+{
+    tti_print *print = tti_ask_find_print(job);
+    style changed;
+
+    if (print == NULL)
+        return TT_ERROR_HANDLE;
+    if (width < 0 || height < 0 || (width == 0) != (height == 0))
+        return TT_ERROR_VALUE;
+    changed = print->now;
+    changed.width = width;
+    changed.height = height;
+    set_style(print, &changed);
+    if (!print->is_asked)
+        return 0;
+    tti_drawing_add(&print->drawing,
+                    &(tti_drawn){.what = TTI_DRAWN_UNITS, .numbers = {width, height}});
+    return print->drawing.is_failed ? TT_ERROR_MEMORY : 0;
+}
+
+int tt_draw_font(int job, const char *name, int size)
+{
+    tti_print *print = tti_ask_find_print(job);
+    style changed;
+    int result;
+
+    if (print == NULL)
+        return TT_ERROR_HANDLE;
+    if (!tti_text_acceptable(name, TTI_TITLE_MOST) || size < 1 || size > TTI_DRAWN_SIZE_MOST)
+        return TT_ERROR_VALUE;
+    changed = print->now;
+    result = tti_faces_find(&print->faces, name, &changed.face);
+    if (result < 0)
+        return result;
+    changed.size = size;
+    set_style(print, &changed);
+    return result;
+}
+
+int tt_draw_colour(int job, int colour)
+{
+    tti_print *print = tti_ask_find_print(job);
+    style changed;
+
+    if (print == NULL)
+        return TT_ERROR_HANDLE;
+    if (colour < 0 || colour > WHITE)
+        return TT_ERROR_VALUE;
+    if (!print->is_colourful && colour != 0 && colour != WHITE)
+        return TT_ERROR_COLOURS;
+    changed = print->now;
+    changed.colour = colour;
+    set_style(print, &changed);
+    return 0;
+}
+
+/* length is the most that is taken, or -1. The 0 at the end of the text always ends it, so a
+ * program cannot make us read what is behind it. Returns the real length, or an error. */
+static int text_length(const char *text, int length)
+{
+    size_t most = length < 0 || length > TTI_DRAWN_TEXT_MOST ? TTI_DRAWN_TEXT_MOST + 1
+                                                             : (size_t)length;
+
+    if (text == NULL || length < -1)
+        return TT_ERROR_VALUE;
+    most = strnlen(text, most);
+    return most > TTI_DRAWN_TEXT_MOST ? TT_ERROR_VALUE : (int)most;
+}
+
+/* The one that is used if the program has said nothing, too. NULL if there is no memory. */
+static tti_face *face_of(tti_print *print, int *number)
+{
+    *number = print->now.face;
+    if (print->faces.count == 0 && tti_faces_find(&print->faces, "", number) < 0)
+        return NULL;
+    return print->faces.all[*number];
+}
+
+int tt_draw_width(int job, const char *text, int length)
+{
+    tti_print *print = tti_ask_find_print(job);
+    tti_face *face;
+    int number;
+
+    if (print == NULL)
+        return TT_ERROR_HANDLE;
+    length = text_length(text, length);
+    if (length < 0)
+        return length;
+    face = face_of(print, &number);
+    return face == NULL ? TT_ERROR_MEMORY : tti_walk_width(face, print->now.size, text, length);
+}
+
+int tt_draw_fitting(int job, const char *text, int length, int width)
+{
+    tti_print *print = tti_ask_find_print(job);
+    tti_face *face;
+    int number;
+
+    if (print == NULL)
+        return TT_ERROR_HANDLE;
+    length = text_length(text, length);
+    if (length < 0 || width < 0)
+        return TT_ERROR_VALUE;
+    face = face_of(print, &number);
+    return face == NULL ? TT_ERROR_MEMORY
+                        : tti_walk_fitting(face, print->now.size, text, length, width);
+}
+
+static int add(tti_print *print, const tti_drawn *drawn)
+{
+    tti_drawing_add(&print->drawing, drawn);
+    return print->drawing.is_failed ? TT_ERROR_MEMORY : 0;
+}
+
+int tt_draw_text(int job, int x, int y, const char *text, int length)
+{
+    tti_print *print;
+    int error = find_page(job, &print);
+    int number;
+
+    if (error != 0)
+        return error;
+    length = text_length(text, length);
+    if (length < 0)
+        return length;
+    if (face_of(print, &number) == NULL)
+        return TT_ERROR_MEMORY;
+    return add(print, &(tti_drawn){.what = TTI_DRAWN_TEXT,
+                                   .numbers = {number, print->now.size, print->now.colour, x, y},
+                                   .length = length,
+                                   .bytes = (const unsigned char *)text});
+}
+
+int tt_draw_line(int job, int x1, int y1, int x2, int y2, int width)
+{
+    tti_print *print;
+    int error = find_page(job, &print);
+
+    if (error != 0)
+        return error;
+    if (width < 0)
+        return TT_ERROR_VALUE;
+    return add(print, &(tti_drawn){.what = TTI_DRAWN_LINE,
+                                   .numbers = {x1, y1, x2, y2, width, print->now.colour}});
+}
+
+int tt_draw_box(int job, int x, int y, int width, int height, int line)
+{
+    tti_print *print;
+    int error = find_page(job, &print);
+
+    if (error != 0)
+        return error;
+    if (width < 0 || height < 0 || line < TT_DRAW_FILLED)
+        return TT_ERROR_VALUE;
+    return add(print, &(tti_drawn){.what = TTI_DRAWN_BOX,
+                                   .numbers = {x, y, width, height, line, print->now.colour}});
+}
+
+static void copy_colours(unsigned char *to, const unsigned char *row, int width)
+{
+    for (int i = 0; i < width; i++) {
+        uint32_t pixel;
+        memcpy(&pixel, row + 4 * (size_t)i, sizeof pixel);
+        *to++ = (unsigned char)(pixel >> 16);
+        *to++ = (unsigned char)(pixel >> 8);
+        *to++ = (unsigned char)pixel;
+    }
+}
+
+int tt_draw_picture(int job, int x, int y, int width, int height, int format, int pixels_wide,
+                    int pixels_high, int stride, const void *pixels)
+{
+    tti_print *print;
+    int error = find_page(job, &print);
+    int is_rgb = format == TT_PICTURE_RGB;
+    int64_t row = is_rgb ? 3 * (int64_t)pixels_wide : ((int64_t)pixels_wide + 7) / 8;
+    unsigned char *to;
+
+    if (error != 0)
+        return error;
+    if (width < 0 || height < 0 || pixels == NULL || format < TT_PICTURE_BITS ||
+        format > TT_PICTURE_PHOTO || pixels_wide < 1 || pixels_high < 1 ||
+        pixels_wide > TTI_PICTURE_SIDE_MOST || pixels_high > TTI_PICTURE_SIDE_MOST ||
+        stride < (is_rgb ? 4 * (int64_t)pixels_wide : row))
+        return TT_ERROR_VALUE;
+    if (is_rgb && !print->is_colourful)
+        return TT_ERROR_COLOURS;
+    to = tti_drawing_add_room(
+        &print->drawing,
+        &(tti_drawn){.what = TTI_DRAWN_PICTURE,
+                     .numbers = {x, y, width, height, pixels_wide, pixels_high,
+                                 is_rgb                       ? -1
+                                 : format == TT_PICTURE_PHOTO ? 0 /* the darker one is black */
+                                                              : print->now.colour},
+                     .length = row * pixels_high});
+    if (to == NULL)
+        return TT_ERROR_MEMORY;
+    for (int i = 0; i < pixels_high; i++) {
+        const unsigned char *from = (const unsigned char *)pixels + (size_t)i * (size_t)stride;
+        if (is_rgb)
+            copy_colours(to, from, pixels_wide);
+        else
+            memcpy(to, from, (size_t)row);
+        to += row;
+    }
+    return 0;
+}

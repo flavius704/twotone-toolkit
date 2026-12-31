@@ -37,6 +37,14 @@ if(TWOTONE_TRUETYPE)
     set_tests_properties(test_system_font PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
+if(TWOTONE_CUPS)
+    twotone_test(test_pdf)
+    if(TWOTONE_TRUETYPE)
+        target_compile_definitions(test_pdf PRIVATE TWOTONE_TRUETYPE)
+        target_include_directories(test_pdf PRIVATE ${TRUETYPE_INCLUDE_DIRS})
+    endif()
+endif()
+
 add_test(NAME exported_names
     COMMAND sh ${PROJECT_SOURCE_DIR}/tools/check-exports.sh $<TARGET_FILE:twotone>)
 
@@ -73,6 +81,11 @@ if(TWOTONE_DEMO)
     add_test(NAME install COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/check-install.sh
         ${CMAKE_COMMAND} ${PROJECT_BINARY_DIR})
     set_tests_properties(install PROPERTIES RESOURCE_LOCK install)
+endif()
+if(PYTHON3 AND TWOTONE_CUPS)
+    add_test(NAME check_pdf COMMAND ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/check_pdf.py
+        $<TARGET_FILE:test_pdf>)
+    set_tests_properties(check_pdf PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 if(PYTHON3)
     add_test(NAME manual COMMAND ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/check_manual.py
@@ -115,6 +128,10 @@ foreach(name test_cut test_items test_structure test_choices test_text test_area
              test_fonts test_mounts random_program large_program)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
+if(TWOTONE_CUPS)
+    twotone_program(test_print)
+    target_include_directories(test_print PRIVATE ${PROJECT_SOURCE_DIR}/src)
+endif()
 if(TWOTONE_HAS_STRCOLL_L)
     target_compile_definitions(test_data PRIVATE TWOTONE_HAS_STRCOLL_L)
 endif()
@@ -177,6 +194,9 @@ foreach(server ${servers})
                  test_widths test_questions test_fonts)
         server_test(${name} ${server} $<TARGET_FILE:${name}>)
     endforeach()
+    if(TWOTONE_CUPS)
+        server_test(test_print ${server} $<TARGET_FILE:test_print>)
+    endif()
     set_property(TEST test_cut_${server} APPEND PROPERTY ENVIRONMENT
         "ASAN_OPTIONS=fast_unwind_on_malloc=0")
     if(CMAKE_SYSTEM_NAME STREQUAL "GNU")

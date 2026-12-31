@@ -1,7 +1,7 @@
 # The manual of the TwoTone Application Toolkit
 
 This is for people who write a program with TwoTone. It is written in C, and [chapter
-14](#14-other-languages) says how to do the same in other languages. `twotone.h` has a few more
+15](#15-other-languages) says how to do the same in other languages. `twotone.h` has a few more
 details of each function. Whole programs are in [`examples/`](../examples): the same shopping list
 in C, C++, Python and Rust.
 
@@ -16,12 +16,13 @@ in C, C++, Python and Rust.
 9. [Menus, keys and help](#9-menus-keys-and-help)
 10. [Asking the user](#10-asking-the-user)
 11. [Pictures, colours, fonts and icons](#11-pictures-colours-fonts-and-icons)
-12. [Waiting, threads and other event loops](#12-waiting-threads-and-other-event-loops)
-13. [Programs that move something](#13-programs-that-move-something)
-14. [Other languages](#14-other-languages)
-15. [Errors](#15-errors)
-16. [Limits](#16-limits)
-17. [Trying a program](#17-trying-a-program)
+12. [Printing and drawing](#12-printing-and-drawing)
+13. [Waiting, threads and other event loops](#13-waiting-threads-and-other-event-loops)
+14. [Programs that move something](#14-programs-that-move-something)
+15. [Other languages](#15-other-languages)
+16. [Errors](#16-errors)
+17. [Limits](#17-limits)
+18. [Trying a program](#18-trying-a-program)
 
 ## 1. The first window
 
@@ -97,7 +98,7 @@ something happens. Nothing is seen before it is called. It returns
 - a negative number if something is wrong. Then stop: the display server may be gone.
 
 While your program calculates, its window stands still. For work that takes longer, see
-[chapter 12](#12-waiting-threads-and-other-event-loops).
+[chapter 13](#13-waiting-threads-and-other-event-loops).
 
 What happened stands in a `tt_event`. `event.type` says which of the other fields mean something:
 
@@ -119,7 +120,7 @@ What happened stands in a `tt_event`. `event.type` says which of the other field
 | `TT_EVENT_DESCRIPTOR` | a file that you watch has data | `fd` |
 
 `event.age` says how many milliseconds ago the user did it, or -1 if that is not known; see
-[chapter 13](#13-programs-that-move-something). `event.item` always is the handle that you got
+[chapter 14](#14-programs-that-move-something). `event.item` always is the handle that you got
 when you made the item. What your program does itself, for instance with `tt_set_value()`, is
 not reported.
 
@@ -618,7 +619,7 @@ does nothing. **If the user goes elsewhere or presses a button, the old number c
 your program hears nothing of it: whoever types 900 where 600 is the most, and presses "Start",
 starts with the number from before. So write the range beside the field, and show what your
 program is going to do with the number. If a wrong number can do harm, do not use `tt_number()`
-for it: [chapter 13](#13-programs-that-move-something) has another way.
+for it: [chapter 14](#14-programs-that-move-something) has another way.
 
 ## 8. Lists, tables and logs
 
@@ -772,7 +773,7 @@ short: it does not make the window wider, and ends with dots.
 **Escape** has work of its own: it closes a menu or a list, and brings the old value back while a
 number is being typed. If none of that is there, it presses a button that has it as its key, and
 without such a button it closes a dialog. For a stop button this is different, see
-[chapter 13](#13-programs-that-move-something).
+[chapter 14](#14-programs-that-move-something).
 
 ## 10. Asking the user
 
@@ -943,7 +944,127 @@ program for both needs that file, too:
 The icon itself is `~/.local/share/icons/hicolor/48x48/apps/garden-planner.png`, and others beside
 it for more sizes.
 
-## 12. Waiting, threads and other event loops
+## 12. Printing and drawing
+
+```c
+int tt_print(int window, const char *name, int flags);
+int tt_paper(int print, tt_paper_info *info);
+int tt_set_pages(int print, int count, int current);
+int tt_page_done(int print);
+int tt_draw_area(int on, int width, int height);
+int tt_draw_font(int on, const char *name, int size);
+int tt_draw_colour(int on, int colour);
+int tt_draw_text(int on, int x, int y, const char *text, int length);
+int tt_draw_width(int on, const char *text, int length);
+int tt_draw_fitting(int on, const char *text, int length, int width);
+int tt_draw_line(int on, int x1, int y1, int x2, int y2, int width);
+int tt_draw_box(int on, int x, int y, int width, int height, int line);
+int tt_draw_picture(int on, int x, int y, int width, int height, int format,
+                    int pixels_wide, int pixels_high, int stride, const void *pixels);
+```
+
+`tt_print()` opens the print window and returns at once, with a handle for this print. Your program
+goes on, and draws a page whenever it is asked for one:
+
+| Event | What to do |
+|---|---|
+| `TT_EVENT_PAPER` | Read with `tt_paper()` how much room there is on a page, and say with `tt_set_pages()` how many pages that makes. It comes again when the user takes another paper |
+| `TT_EVENT_PAGE` | Draw the page `event.value`, the first is 1, and then call `tt_page_done()`. They can come in any order, and more than once |
+| `TT_EVENT_PRINTED` | It is over. `event.value` is 1, or 0 if the user has cancelled it, or an error. `tt_answer()` says where it went, or what has failed |
+
+`event.item` is the handle of the print each time. This prints a list of lines:
+
+```c
+enum { SIZE = 16 };
+static const char *const lines[] = {"flour", "sugar", "butter", "eggs"};
+enum { LINES = sizeof lines / sizeof *lines };
+static int on_a_page;
+tt_paper_info paper;
+
+if (event.type == TT_EVENT_PAPER) {
+    tt_paper(event.item, &paper);
+    on_a_page = paper.height / SIZE;
+    tt_set_pages(event.item, (LINES + on_a_page - 1) / on_a_page, 0);
+} else if (event.type == TT_EVENT_PAGE) {
+    int first = (event.value - 1) * on_a_page;
+    for (int i = first; i < LINES && i < first + on_a_page; i++)
+        tt_draw_text(event.item, 0, (i - first) * SIZE, lines[i], -1);
+    tt_page_done(event.item);
+} else if (event.type == TT_EVENT_PRINTED && event.value < 0) {
+    char reason[500];
+    tt_answer(event.item, reason, sizeof reason);
+    tt_ask(window, "Print", reason, "OK", NULL, NULL);
+}
+```
+
+`tt_set_pages()` also gets the page that the user is looking at, so that it can be printed alone; 0 if
+there is none. If your program does not know how many pages there are without drawing all of them, it
+says -1. Then it is asked for one after the other. If it is asked for one that does not exist, it
+says how many there are, and then calls `tt_page_done()`.
+
+With `TT_PRINT_SELECTION`, the user can choose to print only what is selected. `selection` in
+`tt_paper_info` says whether they did.
+
+**What you draw stays what it is.** A text on the page is text: it can be searched and copied in the
+PDF file, and is sharp at any size. So nothing here is made of pixels, and there are no functions for
+that.
+
+**Units.** 0, 0 is the upper left corner of the area, and y goes down. The usual units are those of a
+window: 96 are an inch, so a text of size 16 is about as large on paper as it is on the screen. `width`
+and `height` in `tt_paper_info` are in these units. All numbers are whole ones. If that is too coarse,
+`tt_draw_area()` divides the area into as many units of your own as you like:
+
+```c
+int print = event.item;
+tt_paper_info paper;
+
+/* A plate of 300 x 200 mm, in thousandths of a millimetre, as large as the paper allows. */
+tt_draw_area(print, 300000, 200000);
+tt_draw_box(print, 0, 0, 300000, 200000, 0);
+
+/* Or everything in its true size. */
+tt_paper(print, &paper);
+tt_draw_area(print, paper.real_width, paper.real_height);
+tt_draw_line(print, 10000, 10000, 60000, 10000, 500); /* 5 cm long, half a millimetre wide */
+```
+
+Nothing gets distorted by it: if the area has another shape, some of it stays free. The size of a font
+is in these units, too.
+
+**Text.** `tt_draw_font()` takes the names of `tt_set_font()`, but any size. `tt_draw_text()` draws one
+line. Its place is the upper left corner of the line, so the next one stands one size further down.
+`length` is the number of bytes to draw, or -1 for the whole text.
+A long line is broken with `tt_draw_fitting()`, which says how many bytes fit into a width:
+
+```c
+int print = event.item;
+const char *text = "A long line, which does not fit into 200 units";
+
+tt_draw_font(print, "sans", 20);
+for (int y = 0; *text != '\0'; y += 20) {
+    int bytes = tt_draw_fitting(print, text, -1, 200);
+    tt_draw_text(print, 0, y, text, bytes);
+    text += bytes;
+}
+```
+
+The area, the font and the colour hold until you change them. Each page begins with what you have set
+while no page was being drawn, so set what holds for all of them after `TT_EVENT_PAPER`. That is also
+the time to measure: `tt_draw_width()` and `tt_draw_fitting()` work then, too.
+
+**Lines and boxes.** The width of a line can be 0: as thin as it can still be seen. The line of a box
+lies inside of it, and `TT_DRAW_FILLED` instead of its width fills the box.
+
+**Colours and pictures.** `tt_draw_colour()` is for all that follows. In a window with two colours, only
+black and white are possible, and only pictures with two colours. `tt_draw_picture()` takes the same
+formats as `tt_set_picture()`, and fits the picture into a box of any size. There is no black behind the
+white of a picture with two colours: only its ink is drawn.
+
+**Without printing.** The library can be built without this chapter. Then these functions return
+`TT_ERROR_NOT_SUPPORTED`. A program in C can also include `twotone_options.h`, where `TT_HAS_PRINT` is 1
+or 0.
+
+## 13. Waiting, threads and other event loops
 
 ```c
 int tt_wake(void);
@@ -986,7 +1107,7 @@ there is something to read. Read it then, otherwise the event comes again at onc
 `tt_descriptors()` says on what. [event-loops.md](event-loops.md) has the rules, and
 [`examples/countdown.py`](../examples/countdown.py) is a program of this kind.
 
-## 13. Programs that move something
+## 14. Programs that move something
 
 ```c
 int tt_set_stop(int item, int stop);
@@ -1056,7 +1177,7 @@ if (length < 1 || length >= (int)sizeof typed || *end != '\0' || seconds < 1 || 
 }
 ```
 
-## 14. Other languages
+## 15. Other languages
 
 Only `int`, texts and pointers to numbers cross the border to the library. So every language that
 can call C can use it, without a layer in between.
@@ -1114,7 +1235,7 @@ call("tt_quit")
 A `tt_event` is 16 numbers of 32 bits, in this order: `type`, `window`, `item`, `key`,
 `modifiers`, `x`, `y`, `fd`, `age`, `value`, and six that are 0.
 
-## 15. Errors
+## 16. Errors
 
 | | Number | |
 |---|---|---|
@@ -1134,7 +1255,7 @@ A `tt_event` is 16 numbers of 32 bits, in this order: `type`, `window`, `item`, 
 After an error nothing has changed, and the program can go on. Only `TT_ERROR_SERVER_LOST` is
 final. After `tt_quit()`, a program may call `tt_init()` again.
 
-## 16. Limits
+## 17. Limits
 
 | | At most |
 |---|---|
@@ -1158,7 +1279,7 @@ is pasted, and a message says so.
 order its rows are shown; other fonts than the bundled one except on
 buttons and in text areas.
 
-## 17. Trying a program
+## 18. Trying a program
 
 These variables in the environment help while you work on a program:
 

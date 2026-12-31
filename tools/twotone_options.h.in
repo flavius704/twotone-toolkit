@@ -1,0 +1,9 @@
+/* What this copy of the TwoTone Application Toolkit was built with. twotone.h does not need it:
+ * all functions are always there, and return TT_ERROR_NOT_SUPPORTED if they cannot work. */
+#ifndef TWOTONE_OPTIONS_H
+#define TWOTONE_OPTIONS_H
+
+/* 1 if tt_print() and the functions for drawing are there. */
+#define TT_HAS_PRINT @TT_HAS_PRINT@
+
+#endif

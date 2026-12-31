@@ -4,6 +4,7 @@ project(twotone VERSION 0.1.0 LANGUAGES C)
 option(TWOTONE_X "Build the X carrier" ON)
 option(TWOTONE_WAYLAND "Build the Wayland carrier" ON)
 option(TWOTONE_TRUETYPE "Use system fonts through fontconfig and FreeType" ON)
+option(TWOTONE_CUPS "Build the print window" ON)
 option(TWOTONE_TESTS "Build the tests" ON)
 # Not for users: a newer compiler has new warnings, and then nothing could be built.
 option(TWOTONE_WERROR "Warnings are errors, for work on the toolkit itself" OFF)
@@ -67,6 +68,7 @@ set(sources
     src/font.c
     src/font_table.c
     src/picture.c
+    src/font_libraries.c
     src/system_font.c
     src/one_copy.c
     src/paint.c
@@ -111,6 +113,17 @@ endif()
 if(TWOTONE_HAS_STRCOLL_L)
     list(APPEND definitions TWOTONE_HAS_STRCOLL_L)
 endif()
+
+if(TWOTONE_CUPS)
+    list(APPEND sources src/print.c src/saving.c src/face.c src/drawing.c src/pdf.c src/pdf_file.c
+        src/pdf_font.c src/truetype.c)
+    set(TT_HAS_PRINT 1)
+else()
+    list(APPEND sources src/print_off.c)
+    set(TT_HAS_PRINT 0)
+endif()
+# Tells a program what this library was built with.
+configure_file(tools/twotone_options.h.in include/twotone_options.h @ONLY)
 
 if(TWOTONE_X)
     pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
@@ -197,7 +210,8 @@ add_library(twotone_static STATIC $<TARGET_OBJECTS:twotone_objects>)
 set_target_properties(twotone_static PROPERTIES OUTPUT_NAME twotone)
 foreach(library twotone twotone_static)
     target_include_directories(${library} PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/include> $<INSTALL_INTERFACE:include>)
 endforeach()
 target_link_libraries(twotone PRIVATE ${libraries})
 # Only what we really use: wayland-client.pc asks for libm, and we do not.
@@ -212,7 +226,8 @@ configure_file(tools/twotone.pc.in twotone.pc @ONLY)
 
 install(TARGETS twotone twotone_static
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES include/twotone.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES include/twotone.h ${CMAKE_BINARY_DIR}/include/twotone_options.h
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/twotone.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 install(FILES README.md LICENSE THIRD-PARTY-NOTICES.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
 # In the same folders as in the repository, because they link to each other.

@@ -5,13 +5,14 @@
 #include "input.h"
 #include "item.h"
 #include "look.h"
+#include "print.h"
 #include "system_font.h"
 #include "toolkit.h"
 #include "window.h"
 
 #include <string.h>
 
-enum { NOTHING, MESSAGE, LINE, FILE_CHOOSER, FONT_CHOOSER };
+enum { NOTHING, MESSAGE, LINE, FILE_CHOOSER, FONT_CHOOSER, PRINT };
 enum { ANSWERS_MOST = 3 };
 
 /* One for each place in tti_windows. */
@@ -23,6 +24,7 @@ static struct {
     int is_answered; /* and closes when the program waits again */
     tti_chooser *chooser;
     tti_font_chooser *fonts;
+    tti_print *print;
 } questions[TTI_WINDOWS_MOST];
 static int answered_count;
 
@@ -163,6 +165,36 @@ int tt_ask_font(int window, const char *title, const char *name, int size, int f
     return tti_font_chooser_dialog(chooser);
 }
 
+int tti_ask_print(int window, const char *name, int flags)
+{
+    tti_print *print;
+    int question;
+    int error = tti_print_open(&print, window, name, flags);
+
+    if (error != 0)
+        return error;
+    question = tti_window_find(tti_print_dialog(print));
+    questions[question].kind = PRINT;
+    questions[question].print = print;
+    return tti_print_dialog(print);
+}
+
+tti_print *tti_ask_find_print(int handle)
+{
+    int question = tti_server == NULL ? -1 : tti_window_find(handle);
+
+    return question < 0 ? NULL : questions[question].print;
+}
+
+int tti_ask_go_on(void)
+{
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        if (questions[i].print != NULL && !questions[i].is_answered &&
+            tti_print_go_on(questions[i].print))
+            return 1;
+    return 0;
+}
+
 int tt_add_place(const char *path)
 {
     if (tti_server == NULL)
@@ -186,7 +218,17 @@ int tt_answer(int handle, char *buffer, int size)
         return tti_give_text(tti_chooser_path(questions[question].chooser), buffer, size);
     if (questions[question].kind == FONT_CHOOSER)
         return tti_give_text(tti_font_chooser_name(questions[question].fonts), buffer, size);
+    if (questions[question].kind == PRINT)
+        return tti_give_text(tti_print_words(questions[question].print), buffer, size);
     return TT_ERROR_HANDLE;
+}
+
+/* What it has asked itself, or 0. The answer to that is not for the program. */
+static int own_question(int question)
+{
+    if (questions[question].kind == FILE_CHOOSER)
+        return tti_chooser_message(questions[question].chooser);
+    return questions[question].kind == PRINT ? tti_print_question(questions[question].print) : 0;
 }
 
 /* The question that this event belongs to, or -1. */
@@ -206,9 +248,7 @@ static int question_of(const tt_event *event)
     if (window < 0 || questions[window].kind == NOTHING)
         return -1;
     /* A program can ask something above a question. Then the answer is for the program. */
-    if (event->type == TT_EVENT_ANSWER &&
-        (questions[window].kind != FILE_CHOOSER ||
-         tti_chooser_message(questions[window].chooser) != event->item))
+    if (event->type == TT_EVENT_ANSWER && own_question(window) != event->item)
         return -1;
     return window;
 }
@@ -222,6 +262,10 @@ static int answer_in(int question, const tt_event *event)
     }
     if (questions[question].kind == FONT_CHOOSER)
         return tti_font_chooser_event(questions[question].fonts, event);
+    if (questions[question].kind == PRINT) { /* it says itself when it is over */
+        tti_print_event(questions[question].print, event);
+        return -1;
+    }
     if (event->type == TT_EVENT_CLOSE)
         return 0;
     if (event->type != TT_EVENT_PRESS)
@@ -237,16 +281,24 @@ int tti_ask_event(tt_event *event)
     int question;
 
     /* The program may have a key that stops something. That works at any time. It does not
-     * know the messages of the file chooser. */
+     * know what our own windows have asked. */
     if (event->type == TT_EVENT_KEY) {
         question = event->window == 0 ? -1 : tti_window_find(event->window);
         if (question >= 0 && questions[question].kind == FONT_CHOOSER &&
             tti_font_chooser_key(questions[question].fonts, event))
             return 0;
-        for (int i = 0; i < TTI_WINDOWS_MOST; i++)
-            if (questions[i].kind == FILE_CHOOSER &&
-                tti_chooser_message(questions[i].chooser) == event->window)
-                event->window = tti_item_handle(tti_windows[i].item);
+        for (int round = 0; round < 2; round++) /* a message above the chooser of a print */
+            for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+                if (event->window != 0 && own_question(i) == event->window)
+                    event->window = tti_item_handle(tti_windows[i].item);
+        return 1;
+    }
+    if (event->type == TT_EVENT_PRINTED) {
+        question = tti_window_find(event->item);
+        if (question >= 0) {
+            questions[question].is_answered = 1;
+            answered_count++;
+        }
         return 1;
     }
     /* What the file chooser has asked is answered to the file chooser. */
@@ -281,6 +333,7 @@ void tti_ask_forget(int window)
 {
     tti_chooser *chooser = questions[window].chooser;
     tti_font_chooser *fonts = questions[window].fonts;
+    tti_print *print = questions[window].print;
 
     answered_count -= questions[window].is_answered;
     memset(&questions[window], 0, sizeof questions[window]);
@@ -288,6 +341,8 @@ void tti_ask_forget(int window)
         tti_chooser_free(chooser);
     if (fonts != NULL)
         tti_font_chooser_free(fonts);
+    if (print != NULL)
+        tti_print_free(print);
 }
 
 /* The carriers call it. */

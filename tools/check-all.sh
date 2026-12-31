@@ -54,7 +54,7 @@ for compiler in gcc clang; do
     build_and_test "$compiler-wayland" -DCMAKE_C_COMPILER=$compiler -DTWOTONE_X=OFF &
     pids="$pids $!"
     build_and_test "$compiler-x-plain" -DCMAKE_C_COMPILER=$compiler \
-        -DTWOTONE_WAYLAND=OFF -DTWOTONE_TRUETYPE=OFF &
+        -DTWOTONE_WAYLAND=OFF -DTWOTONE_TRUETYPE=OFF -DTWOTONE_CUPS=OFF &
     pids="$pids $!"
     builds="$builds $compiler-both $compiler-x $compiler-wayland $compiler-x-plain"
 done

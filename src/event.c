@@ -320,6 +320,9 @@ int tt_wait(tt_event *event, int timeout_ms)
         /* Before sleeping, nothing may be left to do. */
         if (queue_length > 0 || queue_failed || tti_windows_waiting())
             continue;
+        /* Only now, so that the user can stop a print between two pages. */
+        if (tti_ask_go_on())
+            continue;
         left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms;
         has_time = left != 0 || steps++ < STEPS_LEAST;
         is_busy = has_time ? tti_areas_work() : 1;

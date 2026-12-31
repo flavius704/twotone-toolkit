@@ -83,6 +83,7 @@ You need a C99 compiler, CMake 3.16 or newer, `pkg-config`, and what the options
 | `TWOTONE_X` | on | `libX11` |
 | `TWOTONE_WAYLAND` | on | `wayland-client`, `wayland-scanner`, `wayland-protocols`, `xkbcommon` |
 | `TWOTONE_TRUETYPE` | on | the headers of `freetype2` and `fontconfig` |
+| `TWOTONE_CUPS` | on | nothing; without it, there is no `tt_print()` |
 
 At least one of X and Wayland must be on. FreeType and fontconfig are loaded only when a
 program asks for a system font. The font Terminus is built in.
