@@ -358,6 +358,67 @@ static void check_focus_and_menu(void)
 }
 
 /* The scale from the resource that desktops set. */
+static void press(Window window)
+{
+    XEvent event;
+
+    memset(&event, 0, sizeof event);
+    event.xbutton.type = ButtonPress;
+    event.xbutton.window = window;
+    event.xbutton.button = Button1;
+    XSendEvent(outside, window, False, ButtonPressMask, &event);
+    event.xbutton.type = ButtonRelease;
+    XSendEvent(outside, window, False, ButtonReleaseMask, &event);
+    settle();
+}
+
+static int has_keyboard(Window window)
+{
+    Window focus;
+    int back;
+
+    XGetInputFocus(outside, &focus, &back);
+    return focus == window;
+}
+
+/* An old window manager that gives the keyboard to one window only: a click takes it to another
+ * one of ours, but never away from other programs, or behind the back of a modern one. */
+static void check_click_brings_keyboard(void)
+{
+    Window root = DefaultRootWindow(outside);
+    Atom supported = XInternAtom(outside, "_NET_SUPPORTED", False);
+    Atom active = XInternAtom(outside, "_NET_ACTIVE_WINDOW", False);
+    Window stranger = XCreateSimpleWindow(outside, root, 600, 400, 50, 50, 0, 0, 0);
+    Window first;
+    Window second;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    CHECK(tt_show(tt_window("First", 2)) == 0);
+    CHECK(tt_show(tt_window("Second", 2)) == 0);
+    XMapWindow(outside, stranger);
+    settle();
+    first = find_window("First");
+    second = find_window("Second");
+    XSetInputFocus(outside, first, RevertToParent, CurrentTime);
+    settle();
+    press(first);
+    CHECK(has_keyboard(first));
+    press(second);
+    CHECK(has_keyboard(second));
+    XSetInputFocus(outside, stranger, RevertToParent, CurrentTime);
+    press(first);
+    CHECK(has_keyboard(stranger));
+    XSetInputFocus(outside, first, RevertToParent, CurrentTime);
+    XChangeProperty(outside, root, supported, XA_ATOM, 32, PropModeReplace,
+                    (unsigned char *)&active, 1);
+    settle();
+    press(second);
+    CHECK(has_keyboard(first));
+    XDeleteProperty(outside, root, supported);
+    XDestroyWindow(outside, stranger);
+    tt_quit();
+}
+
 static void check_dpi(const char *resource, int scale)
 {
     Window window;
@@ -535,6 +596,7 @@ int main(int count, char **arguments)
     check_hostile_events();
     check_keys_that_are_down();
     check_focus_and_menu();
+    check_click_brings_keyboard();
     check_dpi("Xft.dpi:\t96\n", 1);
     check_dpi("a.b: c\nXft.dpi:\t143\nXft.x: 1\n", 1);
     check_dpi("Xft.dpi: 144", 2);

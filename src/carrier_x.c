@@ -966,6 +966,23 @@ static void present_now(Time time)
                SubstructureNotifyMask | SubstructureRedirectMask, &event);
 }
 
+/* With an old window manager the keyboard can stay with another window of ours: the twm of NetBSD
+ * leaves it with the main window as long as a tool window is open. The rules of X (ICCCM 4.1.7)
+ * let a program move the keyboard from one of its windows to another, but not take it from other
+ * programs. */
+static void take_keyboard(int window, Time time)
+{
+    Window focus = None;
+    int back;
+
+    if (windows[window].kind == TTI_MENU)
+        return;
+    XGetInputFocus(display, &focus, &back);
+    if (focus == windows[window].id || find_window(focus) < 0 || has_active_window())
+        return;
+    XSetInputFocus(display, windows[window].id, RevertToParent, time);
+}
+
 /* The window manager compares the time with that of the last key: who types somewhere else in
  * the meantime is not disturbed. Without one, the time is now, and only the server knows it. It
  * comes with the news about a change of our own. */
@@ -1480,6 +1497,8 @@ static void handle(XEvent *event)
     case ButtonPress:
     case ButtonRelease:
         tti_modifiers(modifiers_in(event->xbutton.state));
+        if (event->type == ButtonPress && event->xbutton.button <= Button3)
+            take_keyboard(window, event->xbutton.time);
         if (event->xbutton.button == Button1)
             tti_pointer(window, event->type == ButtonPress ? TTI_PRESS : TTI_RELEASE,
                         event->xbutton.x, event->xbutton.y, (uint32_t)event->xbutton.time);
