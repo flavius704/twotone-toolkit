@@ -711,7 +711,7 @@ static void check_quit_early(void)
     job = start(window, 1);
     choose_file(job, in_root("old.pdf"));
     settle();
-    press(button(question_of(question_of(job)), 0)); /* "Replace" */
+    press(part(question_of(question_of(job)), TTI_BUTTON, 0)); /* "Replace" */
     CHECK(wait_for(TT_EVENT_PAGE).value == 1);
     pthread_mutex_lock(&disk);
     is_owner_stuck = 1;

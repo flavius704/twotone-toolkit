@@ -269,7 +269,8 @@ void tti_window_placed(int window, int x, int y)
 
 static void draw_scroll(tti_picture *picture, const tti_item *item, int state)
 {
-    tti_paint_panel(picture, item->rect, item->text);
+    if (tti_layout_frame(item) > 0)
+        tti_paint_panel(picture, item->rect, item->text);
     tti_input_draw_bar(picture, (int)(item - tti_items));
     if (state & TTI_FOCUSED)
         tti_paint_inner_ring(picture, tti_layout_inside(item));
@@ -388,8 +389,10 @@ static void draw_list(tti_window *w, const tti_item *list)
         if (rect.y >= rows.y + rows.height)
             break;
         if (!is_empty(tti_rect_common(rect, w->changed)))
-            tti_paint_row(&w->picture, rect, tti_entries_text(list->entries, i, 0),
-                          tti_menu_row_state(i));
+            tti_paint_choice(&w->picture, rect, tti_entries_text(list->entries, i, 0),
+                             tti_entries_text(list->entries, i, 1),
+                             tti_menu_row_state(i) |
+                                 (list->entries->table[i].line ? TTI_WITH_LINE : 0));
     }
     w->picture.clip = clip;
 }

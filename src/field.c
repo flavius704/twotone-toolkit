@@ -54,12 +54,17 @@ void tti_field_free(tti_field *field)
 
 /* ---- Where the text is ---- */
 
+static int has_buttons(const tti_item *item)
+{
+    return item->kind == TTI_NUMBER && !item->is_plain;
+}
+
 /* The part of a number without the two buttons. */
 static tti_rect frame_of(const tti_item *item)
 {
     tti_rect rect = item->rect;
 
-    if (item->kind == TTI_NUMBER)
+    if (has_buttons(item))
         rect.width -= 2 * (TTI_SMALL_BUTTON + TTI_SMALL_GAP);
     return tti_rect_sane(rect);
 }
@@ -72,15 +77,32 @@ static tti_rect small_button(const tti_item *item, int is_plus)
                       TTI_SMALL_BUTTON, TTI_SMALL_BUTTON};
 }
 
+/* Whoever types over a number may write the unit, too. */
+static int read_typed(const tti_item *item, int *value)
+{
+    enum { LONGEST = 100 };
+    const char *text = tti_editor_text(&item->field->editor);
+    size_t length = strlen(text);
+    size_t unit = strlen(item->text);
+    char number[LONGEST];
+
+    while (length > 0 && text[length - 1] == ' ')
+        length--;
+    if (unit == 0 || length < unit || length - unit >= LONGEST ||
+        memcmp(text + length - unit, item->text, unit) != 0)
+        return tti_number_read(text, item->field->places, value);
+    memcpy(number, text, length - unit);
+    number[length - unit] = '\0';
+    return tti_number_read(number, item->field->places, value);
+}
+
 static int is_wrong(const tti_item *item)
 {
     int value;
 
     if (item->kind == TTI_NUMBER)
         return item->field->is_changed &&
-               !(tti_number_read(tti_editor_text(&item->field->editor), item->field->places,
-                                 &value) &&
-                 value >= item->least && value <= item->most);
+               !(read_typed(item, &value) && value >= item->least && value <= item->most);
     return item->field->wrong;
 }
 
@@ -101,10 +123,27 @@ static int marks_of(const tti_item *item)
            (item->field->revealed ? TTI_REVEALED : 0);
 }
 
+/* What the unit of a number takes at the end, with the space before it. */
+static int unit_width(const tti_item *item)
+{
+    if (item->kind != TTI_NUMBER || item->text[0] == '\0')
+        return 0;
+    return tti_text_width(&tti_font_normal, item->text) + tti_font_normal.width / 2;
+}
+
+/* The room for the text itself. */
+static tti_rect room_of(const tti_item *item, int cut, int state)
+{
+    tti_rect room = tti_field_room(frame_of(item), cut, state);
+
+    room.width -= unit_width(item);
+    return tti_rect_sane(room);
+}
+
 /* Where the text of one line begins, and at which ends it is cut. */
 static int start_of(const tti_item *item, int *cut)
 {
-    tti_rect room = tti_field_room(frame_of(item), 0, marks_of(item));
+    tti_rect room = room_of(item, 0, marks_of(item));
     int width = width_until(item->field, item->field->editor.text.length);
 
     *cut = 0;
@@ -124,7 +163,7 @@ static void show_in_line(int index)
     enum { MARK = TTI_CUT_WIDTH + TTI_CUT_GAP - TTI_FIELD_PADDING };
     tti_item *item = &tti_items[index];
     tti_field *field = item->field;
-    int room = tti_field_room(frame_of(item), 0, marks_of(item)).width;
+    int room = room_of(item, 0, marks_of(item)).width;
     int hidden = width_until(field, field->editor.text.length) - room;
     int cursor = width_until(field, field->editor.cursor);
 
@@ -178,16 +217,18 @@ static void draw_line(tti_picture *picture, const tti_item *item, int state)
 {
     const tti_field *field = item->field;
     const tti_editor *editor = &field->editor;
-    tti_rect frame = frame_of(item);
     tti_rect room;
     int cut;
     int start = start_of(item, &cut);
     tti_edited line = {&tti_font_normal, tti_editor_text(editor), (int)editor->text.length,
                        0, 0, -1, hides(field)};
 
-    tti_paint_field(picture, frame, cut, state);
-    room = tti_field_room(frame, cut, state);
-    if (line.length == 0 && item->text[0] != '\0') {
+    tti_paint_field(picture, frame_of(item), cut, state);
+    room = room_of(item, cut, state);
+    if (unit_width(item) > 0) {
+        tti_rect unit = tti_field_room(frame_of(item), cut, state);
+        tti_paint_text(picture, unit, &tti_font_normal, item->text, TTI_AT_RIGHT, TTI_INK);
+    } else if (line.length == 0 && item->text[0] != '\0') { /* the hint */
         tti_paint_text(picture, room, &tti_font_normal, item->text, TTI_AT_LEFT, TTI_INK);
         start = room.x;
     }
@@ -214,7 +255,7 @@ void tti_field_draw(tti_picture *picture, int index, int state)
         return;
     }
     draw_line(picture, item, state);
-    if (item->kind == TTI_NUMBER) {
+    if (has_buttons(item)) {
         int is_off = state & TTI_READ_ONLY ? TTI_DISABLED : state & TTI_DISABLED;
         tti_paint_small_button(picture, small_button(item, 0), "-",
                                is_off | (held == TTI_BELOW ? TTI_PRESSED : 0));
@@ -579,7 +620,7 @@ static void take_number(int index)
     if (!item->field->is_changed)
         return;
     if (!is_wrong(item))
-        tti_number_read(tti_editor_text(&item->field->editor), item->field->places, &value);
+        read_typed(item, &value);
     if (tti_items[index].value != value) {
         tti_field_set_number(index, value);
         tti_input_tell_change(index);
@@ -663,7 +704,7 @@ int tti_field_button_at(int index, int x, int y)
 {
     const tti_item *item = &tti_items[index];
 
-    if (item->kind != TTI_NUMBER)
+    if (!has_buttons(item))
         return is_on_eye(item, x, y) ? TTI_ABOVE : TTI_NOWHERE;
     return tti_rect_contains(small_button(item, 0), x, y)   ? TTI_BELOW
            : tti_rect_contains(small_button(item, 1), x, y) ? TTI_ABOVE

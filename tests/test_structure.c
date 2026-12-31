@@ -358,6 +358,45 @@ static void check_scrolling(void)
     CHECK(tt_close(window) == 0);
 }
 
+/* All that a page holds: no second frame, the bar stands at the edge, and other pages keep
+ * their place. */
+static void check_page_scroll(void)
+{
+    int window = tt_window("Pages", 2);
+    int pages = tt_pages(window);
+    int first = tt_page(pages, "First");
+    int scroll = tt_scroll(first, "");
+    int row = tt_button(scroll, "Row");
+    int second = tt_page(pages, "Second");
+    int button = tt_button(second, "Row");
+    tti_rect inside, room, bar;
+
+    for (int i = 0; i < 20; i++)
+        tt_button(scroll, "Row");
+    CHECK(tt_show(window) == 0);
+    settle();
+    CHECK(tti_windows[place_of(window)].least_height < 300);
+    resize(window, 300, 300);
+    inside = tti_layout_inside(item_of(pages));
+    room = tti_layout_inside(item_of(scroll));
+    bar = tti_layout_scroll_bar(item_of(scroll));
+    CHECK(item_of(scroll)->has_bar);
+    CHECK(room.x == inside.x && room.y == inside.y && room.height == inside.height);
+    CHECK(bar.x + bar.width == inside.x + inside.width && bar.height == inside.height);
+    CHECK(rect_of(row).x == inside.x + TTI_MARGIN && rect_of(row).y == inside.y + TTI_MARGIN);
+    CHECK(rect_of(button).x == rect_of(row).x && rect_of(button).y == rect_of(row).y);
+    CHECK(rect_of(button).width == rect_of(row).width + TTI_SCROLL_WIDTH);
+    tti_wheel(place_of(window), 50, 150, 1000000, 0);
+    CHECK(item_of(scroll)->offset == item_of(scroll)->content - item_of(scroll)->seen);
+    resize(window, 300, 1400);
+    CHECK(!item_of(scroll)->has_bar && rect_of(button).width == rect_of(row).width);
+    /* With something beside it, or a title, it is a part like any other. */
+    CHECK(tt_label(first, "Below") > 0);
+    settle();
+    CHECK(rect_of(scroll).x == rect_of(button).x && rect_of(row).x > rect_of(scroll).x);
+    CHECK(tt_close(window) == 0);
+}
+
 /* A program can be content with a lower scrolled area, but not with one that is of no use. */
 static void check_low_scroll(void)
 {
@@ -613,6 +652,7 @@ int main(void)
     check_pages();
     check_scrolling();
     check_sizes();
+    check_page_scroll();
     check_low_scroll();
     check_chosen_row();
     check_first_size();

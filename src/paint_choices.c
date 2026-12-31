@@ -135,6 +135,13 @@ void tti_paint_dropdown(tti_picture *picture, tti_rect rect, const char *text, i
 
 void tti_paint_row(tti_picture *picture, tti_rect rect, const char *text, int state)
 {
+    tti_paint_choice(picture, rect, text, "", state);
+}
+
+void tti_paint_choice(tti_picture *picture, tti_rect rect, const char *text, const char *note,
+                      int state)
+{
+    int note_width = tti_text_width(&tti_font_normal, note);
     int black = (state & TTI_PRESSED) && !(state & TTI_DISABLED);
 
     rect = tti_rect_sane(rect);
@@ -145,8 +152,20 @@ void tti_paint_row(tti_picture *picture, tti_rect rect, const char *text, int st
         tti_frame(picture, tti_rect_grown(rect, -1), TTI_BORDER, TTI_INK);
     if (black && (state & TTI_FOCUSED))
         tti_frame(picture, tti_rect_grown(rect, -TTI_FOCUS_GAP), 1, TTI_PAPER);
+    if (state & TTI_WITH_LINE)
+        tti_paint_menu_line(picture, rect);
     rect.x += TTI_MENU_PADDING;
     rect.width -= 2 * TTI_MENU_PADDING;
+    rect = tti_rect_sane(rect);
+    /* It never takes more than half of the room: the entry itself says more. */
+    if (note_width > rect.width / 2)
+        note_width = rect.width / 2;
+    if (note_width > 0) {
+        tti_rect end = {rect.x + rect.width - note_width, rect.y, note_width, rect.height};
+        tti_paint_text(picture, end, &tti_font_normal, note, TTI_AT_RIGHT,
+                       black ? TTI_PAPER : TTI_INK);
+        rect.width -= note_width + TTI_MENU_PADDING;
+    }
     tti_paint_text(picture, tti_rect_sane(rect), &tti_font_normal, text, TTI_AT_LEFT,
                    black ? TTI_PAPER : TTI_INK);
 }

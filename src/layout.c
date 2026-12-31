@@ -243,11 +243,13 @@ static void edges_of(const tti_item *item, int axis, int *before, int *after)
     int is_framed = item->kind == TTI_PANEL || item->kind == TTI_SCROLL;
 
     *before = *after = 0;
-    if (is_framed || item->kind == TTI_PAGES) {
+    if (is_framed) {
         *before = TTI_BORDER + TTI_MARGIN;
         *after = TTI_MARGIN + TTI_BORDER + TTI_WINDOW_SHADOW;
     }
-    if ((item->kind == TTI_PANEL && holds_bare(item)) || item->tabs != 0) {
+    if (item->kind == TTI_SCROLL && is_bare(item))
+        *before = *after = TTI_MARGIN;
+    if ((item->kind == TTI_PANEL && holds_bare(item)) || item->kind == TTI_PAGES) {
         *before = TTI_BORDER;
         *after = TTI_BORDER + TTI_WINDOW_SHADOW;
     }
@@ -255,7 +257,7 @@ static void edges_of(const tti_item *item, int axis, int *before, int *after)
         *before = axis == DOWN && tti_tabs_height((int)(item - tti_items)) > 0 ? TTI_BORDER : 0;
         *after = 0;
     }
-    if (item->kind == TTI_PAGE && tti_items[item->parent].tabs != 0 && !holds_bare(item))
+    if (item->kind == TTI_PAGE && !holds_bare(item))
         *before = *after = TTI_MARGIN; /* each page has its own */
     if (is_framed && axis == DOWN && item->text[0] != '\0')
         *before += TTI_TITLE_HEIGHT + TTI_BORDER;
@@ -298,7 +300,11 @@ static int need_pages(int pages, int axis)
         measure(i, axis);
         need = greater(need, need_of(&tti_items[i], axis));
     }
-    return axis == ACROSS ? greater(need, tti_tabs_need(pages) - TTI_MARGIN) : need;
+    if (axis == DOWN)
+        return need;
+    /* Tabs for documents begin at the edge, others are moved in a little. */
+    return greater(need, tti_tabs_need(pages) +
+                             (tti_items[pages].tabs != 0 ? -TTI_MARGIN : TTI_MARGIN));
 }
 
 static int option_width(const tti_item *item)
@@ -366,7 +372,8 @@ static int need_leaf(const tti_item *item, int axis)
     case TTI_FIELD: return axis == DOWN ? TTI_FIELD_HEIGHT : TTI_FIELD_WIDTH;
     case TTI_NUMBER:
         return axis == DOWN ? TTI_FIELD_HEIGHT
-                            : TTI_NUMBER_WIDTH + 2 * (TTI_SMALL_BUTTON + TTI_SMALL_GAP);
+                            : TTI_NUMBER_WIDTH + (item->is_plain ? 0 : 2 * (TTI_SMALL_BUTTON +
+                                                                            TTI_SMALL_GAP));
     case TTI_AREA:
         return axis == DOWN ? TTI_AREA_LINES_LEAST * TTI_AREA_LINE + 2 * TTI_AREA_ABOVE +
                                   (item->has_bar_below ? TTI_SCROLL_WIDTH : 0) +
@@ -593,6 +600,10 @@ tti_rect tti_layout_inside(const tti_item *item)
     tti_rect rect = item->rect;
     int above = TTI_BORDER;
 
+    if (item->kind == TTI_SCROLL && is_bare(item)) {
+        rect.width -= item->has_bar ? TTI_SCROLL_WIDTH : 0;
+        return tti_rect_sane(rect);
+    }
     if (fills_window(item)) {
         above = tti_tabs_height((int)(item - tti_items));
         above += above > 0 ? TTI_BORDER : 0;
@@ -633,13 +644,18 @@ tti_rect tti_layout_bar_below(const tti_item *item)
 }
 
 /* A table, a log or a picture that is all that a panel holds. It fills the panel, and has
- * no frame of its own. On a page of document tabs, a text area and a list, too. */
+ * no frame of its own. On a page of document tabs, a text area and a list, too. A scrolled
+ * area without a title does the same on every page. */
 static int is_bare(const tti_item *item)
 {
     const tti_item *around = &tti_items[item->parent];
     int is_document = around->kind == TTI_PAGE && tti_items[around->parent].tabs != 0;
 
-    if (around->first != around->last || (around->kind != TTI_PANEL && !is_document))
+    if (around->first != around->last)
+        return 0;
+    if (item->kind == TTI_SCROLL)
+        return around->kind == TTI_PAGE && item->text[0] == '\0';
+    if (around->kind != TTI_PANEL && !is_document)
         return 0;
     return item->kind == TTI_TABLE || item->kind == TTI_LOG || item->kind == TTI_PICTURE ||
            (is_document && (item->kind == TTI_AREA || item->kind == TTI_LIST));

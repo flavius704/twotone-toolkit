@@ -17,6 +17,7 @@ enum {
     TTI_DOWNWARDS = 512,
     TTI_WITH_EYE = 1024, /* a password: a button at its end shows it */
     TTI_REVEALED = 2048, /* and it is shown now */
+    TTI_WITH_LINE = 4096, /* above an entry of a drop-down list */
     TTI_DOCUMENT = 4096  /* a tab that the user can open and close */
 };
 
@@ -71,6 +72,9 @@ void tti_paint_heading(tti_picture *picture, tti_rect rect, const char *text, in
 void tti_paint_section(tti_picture *picture, tti_rect rect, const char *text, int has_line);
 /* One row of a list. */
 void tti_paint_row(tti_picture *picture, tti_rect rect, const char *text, int state);
+/* One entry of an open drop-down list, with another text at its right, or "". */
+void tti_paint_choice(tti_picture *picture, tti_rect rect, const char *text, const char *note,
+                      int state);
 
 /* A number between two others. */
 typedef struct {

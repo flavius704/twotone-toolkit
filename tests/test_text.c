@@ -304,6 +304,52 @@ static void check_number(void)
     CHECK(value_of(number) == 295); /* an arrow alone changes nothing */
 }
 
+/* With a unit, and without the buttons. */
+static void check_plain_number(void)
+{
+    int number = tt_number(window, 0);
+    int field = tt_field(window, "");
+    tti_rect rect;
+
+    CHECK(tt_set_unit(field, "%") == TT_ERROR_HANDLE && tt_set_unit(number, NULL) < 0);
+    CHECK(tt_set_number_buttons(field, 0) == TT_ERROR_HANDLE);
+    CHECK(tt_set_range(number, 10, 400, 1) == 0 && tt_set_value(number, 100) == 0);
+    settle();
+    CHECK(tti_items[tti_item_find(number)].need_width ==
+          TTI_NUMBER_WIDTH + 2 * (TTI_SMALL_BUTTON + TTI_SMALL_GAP));
+    CHECK(tt_set_unit(number, "%") == 0 && tt_set_number_buttons(number, 0) == 0);
+    settle();
+    CHECK(has(number, "100")); /* only the number */
+    CHECK(tti_items[tti_item_find(number)].need_width == TTI_NUMBER_WIDTH);
+    /* Where the button was. */
+    rect = tti_items[tti_item_find(number)].rect;
+    click(number, rect.width - 5, 5, 0);
+    CHECK(value_of(number) == 100 && heard(number) == 0);
+    key(window, TT_KEY_UP, TT_CTRL);
+    CHECK(value_of(number) == 101 && heard(number) == TT_EVENT_CHANGE);
+    for (const char *const *good = (const char *const[]){"50", "50%", " 50 % ", NULL};
+         *good != NULL; good++) {
+        CHECK(tt_set_value(number, 101) == 0);
+        key(window, 'a', TT_CTRL);
+        type(*good);
+        key(window, TT_KEY_ENTER, 0);
+        CHECK(value_of(number) == 50 && heard(number) == TT_EVENT_CHANGE && has(number, "50"));
+    }
+    for (const char *const *bad = (const char *const[]){"%", "60%%", "60 mm", "500%", "6%0", NULL};
+         *bad != NULL; bad++) {
+        key(window, 'a', TT_CTRL);
+        type(*bad);
+        key(window, TT_KEY_ENTER, 0);
+        CHECK(value_of(number) == 50 && heard(number) == 0);
+        key(window, TT_KEY_ESCAPE, 0);
+    }
+    CHECK(tt_set_unit(number, "") == 0 && tt_set_number_buttons(number, 1) == 0);
+    settle();
+    rect = tti_items[tti_item_find(number)].rect;
+    click(number, rect.width - 5, 5, 0);
+    CHECK(value_of(number) == 51);
+}
+
 static void check_reading(void)
 {
     char text[TTI_NUMBER_SIZE];
@@ -961,7 +1007,8 @@ int main(int argc, char **argv)
                                            check_forgotten, check_resized,
                                            check_cursor_at_end, check_eye,
                                            check_late_answer, check_bar,
-                                           check_number, check_area, check_repeats,
+                                           check_number, check_plain_number,
+                                           check_area, check_repeats,
                                            check_repeats_in_menu, check_alt_and_mouse,
                                            check_own_menu, check_too_long};
 

@@ -12,6 +12,7 @@ typedef struct {
     int tag; /* means something to the program only */
     unsigned char disabled, selected;
     unsigned char heading; /* of a list: only a title for those below. Always disabled */
+    unsigned char line;    /* of a drop-down list: it has a line above it */
 } tti_entry;
 
 typedef struct {

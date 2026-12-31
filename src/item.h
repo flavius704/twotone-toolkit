@@ -75,6 +75,7 @@ typedef struct {
 
     const tti_font *font;
     int disabled, stop, centred;
+    int is_plain;   /* a number without the two buttons */
     int ticks;      /* a menu entry that can be ticked: then it has a value, 0 or 1 */
     int has_colours;  /* tt_set_colours(), and these: */
     tti_pair colours; /* of the text and of what is behind it */

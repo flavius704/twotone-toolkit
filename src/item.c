@@ -109,7 +109,10 @@ static int add_parts(tti_item *item)
     case TTI_LIST:
     case TTI_TABLE:
         item->value = -1;
-        item->entries = tti_entries_new(item->kind == TTI_TABLE ? item->columns : 1);
+        /* The second text in a drop-down list stands at the right. */
+        item->entries = tti_entries_new(item->kind == TTI_TABLE      ? item->columns
+                                        : item->kind == TTI_DROPDOWN ? 2
+                                                                     : 1);
         return item->entries != NULL;
     case TTI_PICTURE: return (item->image = tti_image_new()) != NULL;
     default: return 1;

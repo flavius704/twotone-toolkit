@@ -409,7 +409,11 @@ static void call_something(void)
              break;
     case 58: check(tt_set_read_only(any_handle(), below(4) == 0)); break;
     case 59: check(tt_set_valid(any_handle(), below(2))); break;
-    case 60: check(tt_set_hint(any_handle(), any_text())); break;
+    case 60:
+        check(below(3) == 0   ? tt_set_unit(any_handle(), any_text())
+              : below(2) == 0 ? tt_set_number_buttons(any_handle(), below(2))
+                              : tt_set_hint(any_handle(), any_text()));
+        break;
     case 61: check(tt_set_focus(any_handle())); break;
     case 62:
     case 63: keep(tt_list(any_handle())); break;
@@ -441,7 +445,10 @@ static void call_something(void)
     case 86: keep(tt_context_menu(any_handle())); break;
     case 87: check(tt_set_help(any_handle(), any_text())); break;
     case 88: check(tt_set_optional(any_handle(), below(3))); break;
-    case 89: check(tt_set_entry_heading(any_handle(), any_entry(), below(2))); break;
+    case 89:
+        check(below(2) ? tt_set_entry_heading(any_handle(), any_entry(), below(2))
+                       : tt_set_entry_line(any_handle(), any_entry(), below(2)));
+        break;
     case 90: check(tt_set_careful(any_handle(), below(2))); break;
     case 91: keep(tt_line(any_handle())); break;
     case 92: keep(tt_menu_item(any_handle(), any_text())); break;

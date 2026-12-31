@@ -215,7 +215,8 @@ TT_PUBLIC int tt_check(int parent, const char *text);
 /* Several options, of which the user can choose one. They stand in 1 to 64 columns.
  * tt_add() adds them. The value is the number of the chosen one, or -1 for none. */
 TT_PUBLIC int tt_options(int parent, int columns);
-/* The same, but only the chosen one is seen until the user opens the list. */
+/* The same, but only the chosen one is seen until the user opens the list. There, the text
+ * in column 1 stands at the right of the entry: see tt_set_cell(). */
 TT_PUBLIC int tt_dropdown(int parent);
 /* A handle that the user moves between two values. tt_set_range() says which. Beside
  * the handle, a click moves it by a tenth: it does not jump there. */
@@ -297,12 +298,14 @@ TT_PUBLIC int tt_count(int item); /* also how many pages there are */
 TT_PUBLIC int tt_set_entry_enabled(int item, int entry, int enabled);
 /* Lists only: this entry is a title for those below it. The user cannot choose it. */
 TT_PUBLIC int tt_set_entry_heading(int item, int entry, int heading);
+/* Drop-down lists only: a line above this entry, where another group of them begins. */
+TT_PUBLIC int tt_set_entry_line(int item, int entry, int line);
 /* A number of your own for an entry, such as the one in your database. It stays with the
  * entry when others are removed. It is 0 until you set it. */
 TT_PUBLIC int tt_set_tag(int item, int entry, int tag);
 TT_PUBLIC int tt_tag(int item, int entry, int *tag);
-/* The texts of an entry. All but tables have only column 0. tt_cell() copies the text in
- * the same way as tt_text(). */
+/* The texts of an entry. All but tables have only column 0, and drop-down lists 0 and 1.
+ * tt_cell() copies the text in the same way as tt_text(). */
 TT_PUBLIC int tt_set_cell(int item, int entry, int column, const char *text);
 TT_PUBLIC int tt_cell(int item, int entry, int column, char *buffer, int size);
 
@@ -478,6 +481,11 @@ TT_PUBLIC int tt_password(int parent);
  * 195, and never a value outside of the limits. Escape brings the old number back.
  * Ctrl with the arrows up and down does what the buttons do. */
 TT_PUBLIC int tt_number(int parent, int places);
+/* Numbers only: this stands behind the number, inside the frame, such as "%". The user does
+ * not have to type it. "" is none. */
+TT_PUBLIC int tt_set_unit(int item, const char *unit);
+/* Numbers only: 0 takes the two buttons away. The keys still work. */
+TT_PUBLIC int tt_set_number_buttons(int item, int shown);
 /* Copies the text of a field, an area, or of anything else that has one. Returns how
  * many bytes it has, without the 0 at its end. If size is not greater than that, only
  * as many whole letters are copied as fit. With size 0, buffer can be NULL. TT_ERROR_FULL

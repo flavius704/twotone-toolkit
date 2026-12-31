@@ -312,9 +312,12 @@ int tt_set_optional(int item, int optional);
 - `tt_span()` lets an item cover several cells.
 - `tt_set_size()` gives a least size to lists, tables, logs, text areas, scrolled areas and
   pictures, with their frame. A scrolled area takes about 140 by itself, if there is more in it, and
-  can also be told to take less, down to about half of that. For a window it is the size that it opens with, but it never opens
-  smaller than what is in it needs. Later the user, or the desktop, can make it smaller than that.
+  can also be told to take less, down to about half of that. For a window it is the size that it
+  opens with, but it never opens smaller than what is in it needs. Later the user, or the desktop, can make it smaller than that.
   Then something is cut off, or lies over something else.
+- A scrolled area without a title that is all a page of `tt_pages()` holds has no frame of its
+  own, and its bar stands at the edge of the page. So a page with a lot in it scrolls in a small
+  window.
 - `tt_set_optional()`: this item goes away while the window is too narrow for all.
 
 `tt_span()` and `tt_set_optional()` are only for what stands directly in a grid.
@@ -469,6 +472,8 @@ int tt_text(int item, char *buffer, int size);
 int tt_set_read_only(int item, int read_only);
 int tt_set_valid(int item, int valid);
 int tt_set_hint(int item, const char *hint);
+int tt_set_unit(int item, const char *unit);
+int tt_set_number_buttons(int item, int shown);
 ```
 
 | Part | |
@@ -612,6 +617,10 @@ tt_set_value(width, 195);        /* 19.5 */
 The two buttons, or Ctrl with the arrows up and down, change it by one step, from the value that
 is there. The user can also type a value between the steps.
 
+`tt_set_unit(width, "%")` shows a unit behind the number, inside the frame. The user does not have
+to type it. Where several numbers stand close together, `tt_set_number_buttons(width, 0)` takes the
+two buttons away; the keys still work.
+
 What the user types counts when it is finished: with Enter, by going elsewhere, or by pressing a
 button or its key. Then `TT_EVENT_CHANGE` comes first, and after it the event of the button. A
 value outside of the range never counts. While it stands there, the field shows a sign, and Enter
@@ -638,6 +647,7 @@ int tt_set_tag(int item, int entry, int tag);
 int tt_tag(int item, int entry, int *tag);
 int tt_set_entry_enabled(int item, int entry, int enabled);
 int tt_set_entry_heading(int item, int entry, int heading);
+int tt_set_entry_line(int item, int entry, int line);
 ```
 
 **A row is not a handle.** Rows have the numbers 0, 1, 2 and so on. `tt_add()` puts a row at the
@@ -647,7 +657,10 @@ stays with the row, and `tt_tag()` reads it. `tt_count()` says how many rows the
 functions also work with options and drop-down lists.
 
 The user cannot choose a row after `tt_set_entry_enabled(list, row, 0)`. In a list,
-`tt_set_entry_heading(list, row, 1)` makes a row the title of those below it.
+`tt_set_entry_heading(list, row, 1)` makes a row the title of those below it. In a drop-down list,
+`tt_set_entry_line(list, row, 1)` draws a line above an entry, where another group begins, and
+`tt_set_cell(list, row, 1, "usual")` puts a second text at the right of an entry. It is seen while
+the list is open.
 
 In a table, `tt_add()` sets the text of the first column, and `tt_set_cell()` that of the others.
 `tt_cell()` reads them, in the same way as `tt_text()`, and in a list with column 0:

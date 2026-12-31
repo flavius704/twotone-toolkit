@@ -133,6 +133,19 @@ int tt_set_entry_heading(int handle, int entry, int heading)
     return 0;
 }
 
+int tt_set_entry_line(int handle, int entry, int line)
+{
+    int item = find_entry(handle, entry);
+
+    if (item < 0)
+        return item;
+    if (tti_items[item].kind != TTI_DROPDOWN)
+        return TT_ERROR_HANDLE;
+    tti_items[item].entries->table[entry].line = line != 0;
+    tti_input_changed(item);
+    return 0;
+}
+
 int tt_set_tag(int handle, int entry, int tag)
 {
     int item = find_entry(handle, entry);

@@ -303,6 +303,59 @@ static void check_dropdown_pointer(int window, int list)
     CHECK(tti_menu_window() < 0 && value_of(list) == 3);
 }
 
+/* Black pixels in this part of the open list. */
+static int ink_in(int popup, tti_rect rect)
+{
+    const tti_picture *picture = &tti_windows[popup].picture;
+    tti_rect pixels = tti_picture_pixels(picture, rect);
+    int count = 0;
+
+    for (int y = pixels.y; y < pixels.y + pixels.height; y++)
+        for (int x = pixels.x; x < pixels.x + pixels.width; x++)
+            count += picture->bits[(size_t)y * (size_t)picture->stride + (size_t)x / 8] >>
+                         (x % 8) & 1;
+    return count;
+}
+
+/* A text at the right of an entry, and a line above one. */
+static void check_dropdown_groups(void)
+{
+    int window = tt_window("Groups", 2);
+    int list = tt_dropdown(window);
+    int options = tt_options(window, 1);
+    char text[20];
+    tti_rect rows[3];
+    int popup;
+
+    for (int i = 0; i < 3; i++)
+        CHECK(tt_add(list, "entry") == i);
+    CHECK(tt_add(options, "one") == 0);
+    CHECK(tt_set_cell(list, 1, 1, "usual") == 0 && tt_set_cell(list, 1, 2, "x") == TT_ERROR_VALUE);
+    CHECK(tt_cell(list, 1, 1, text, sizeof text) == 5 && strcmp(text, "usual") == 0);
+    CHECK(tt_set_cell(options, 0, 1, "x") == TT_ERROR_VALUE);
+    CHECK(tt_set_entry_line(list, 2, 1) == 0 && tt_set_entry_line(list, 3, 1) == TT_ERROR_VALUE);
+    CHECK(tt_set_entry_line(options, 0, 1) == TT_ERROR_HANDLE);
+    CHECK(tt_show(window) == 0);
+    settle();
+    open_with_keyboard(window, list);
+    settle();
+    popup = tti_menu_window();
+    CHECK(popup >= 0);
+    for (int i = 0; i < 3; i++) {
+        rows[i] = tti_layout_row(item_of(list), i);
+        rows[i].x += rows[i].width / 2;
+        rows[i].width /= 2;
+    }
+    if (popup >= 0) {
+        CHECK(ink_in(popup, rows[1]) > 50);
+        rows[2].height = TTI_BORDER;
+        CHECK(ink_in(popup, rows[2]) >= rows[2].width / 2);
+        rows[1].height = TTI_BORDER;
+        CHECK(ink_in(popup, rows[1]) == 0);
+    }
+    CHECK(tt_close(window) == 0);
+}
+
 static void check_dropdown(void)
 {
     int window = tt_window("Drop-down", 2);
@@ -448,6 +501,7 @@ int main(void)
     check_checkbox();
     check_options();
     check_dropdown();
+    check_dropdown_groups();
     check_slider();
     check_progress();
     tt_quit();

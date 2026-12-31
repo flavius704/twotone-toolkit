@@ -70,8 +70,8 @@ typedef struct {
     char media[130], until[8];
 } tti_job_settings;
 /* 0, or an error. Its texts belong to the wishes and to the abilities. Free all. */
-int tti_wishes_settings(const tti_wishes *wishes, const tti_abilities *now, const tti_sheets *sheets,
-                        time_t at, tti_job_settings *settings);
+int tti_wishes_settings(const tti_wishes *wishes, const tti_abilities *now,
+                        const tti_sheets *sheets, time_t at, tti_job_settings *settings);
 /* "22:30" here, as "20:30" in Greenwich, for the next time that it is so late. 0 if it is no
  * time. result can be NULL. */
 int tti_time_to_utc(const char *text, time_t now, char result[8]);

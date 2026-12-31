@@ -565,6 +565,33 @@ int tt_set_hint(int handle, const char *hint)
     return 0;
 }
 
+int tt_set_unit(int handle, const char *unit)
+{
+    int item = tti_find_kind(handle, TTI_NUMBER);
+
+    if (item < 0)
+        return item;
+    if (!tti_text_acceptable(unit, TTI_TEXT_MOST))
+        return TT_ERROR_VALUE;
+    if (tti_text_replace(&tti_items[item].text, unit) != 0)
+        return TT_ERROR_MEMORY;
+    tti_field_fit(item);
+    tti_input_changed(item);
+    return 0;
+}
+
+int tt_set_number_buttons(int handle, int shown)
+{
+    int item = tti_find_kind(handle, TTI_NUMBER);
+
+    if (item < 0)
+        return item;
+    tti_input_disabled(item); /* the user can be holding one */
+    tti_items[item].is_plain = !shown;
+    tti_window_arrange(tti_items[item].window);
+    return 0;
+}
+
 /* The place of a button, checkbox or menu item, or an error. */
 static int find_pressable(int handle)
 {
