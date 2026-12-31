@@ -282,6 +282,12 @@ static void check_one_side(void)
     CHECK(says(sent(&simple, "sides"), "one-sided"));
     wishes.is_landscape = 0;
     CHECK(says(sent(&simple, "sides"), "two-sided-long-edge"));
+    /* Not on a wide paper of the user's own, but this printer has none, so it is taken back. */
+    wishes.own_width = 200000;
+    wishes.own_height = 100000;
+    CHECK(!tti_wishes_can_turn(&wishes, &simple, TTI_TURN_BOOK));
+    tti_wishes_fit(&wishes, &simple);
+    CHECK(wishes.own_width == 0 && wishes.turn == TTI_TURN_BOOK);
     one_edge.count = 1;
 }
 

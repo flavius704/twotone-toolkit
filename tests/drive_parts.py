@@ -5,7 +5,8 @@ import os
 import sys
 import tempfile
 
-from desktop import at_rest, black_part, open_menu, Program, User, wait_shown, wait_until, window
+from desktop import (at_rest, black_part, open_menu, Program, User, wait_shown, wait_until, window,
+                     windows)
 
 user = User()
 program = Program(sys.argv[1])
@@ -19,10 +20,14 @@ def part(x, y, width, height):
     return black_part(left + x, top + y, width, height)
 
 
+def still(area):
+    """What is seen in this area, as soon as it does not change any more."""
+    return at_rest(lambda: (windows(), part(*area)))[1]
+
+
 def changes(area, what, *actions):
     """The actions change what is seen in this area."""
-    at_rest()
-    before = part(*area)
+    before = still(area)
     user.do(*actions)
     wait_until(lambda: part(*area) != before, what)
     at_rest(lambda: part(*area))
@@ -30,8 +35,7 @@ def changes(area, what, *actions):
 
 def opens(area, what, *actions):
     """The same, if a menu or a list opens there."""
-    at_rest()
-    before = part(*area)
+    before = still(area)
     open_menu(user, lambda: part(*area) != before,
               (left + area[0], top + area[1], area[2], area[3]), what, *actions)
     at_rest(lambda: part(*area))
@@ -65,7 +69,7 @@ def structure():
         wait_until(lambda: window("Dialog window")[5], "its focus")
         at_rest()
         x, y, width, height = window("Dialog window")[1:5]
-        shown = part(290, 430, 200, 30)
+        shown = still((290, 430, 200, 30))
         if how is None:
             # Like a hand, not in one jump: after that, Xwayland believes for a
             # moment that the pointer is elsewhere, and the click is lost.
@@ -117,11 +121,11 @@ def answered(title, what, before, *actions):
     user.do(*actions)
     wait_until(lambda: not window(title), f"the end of the window {title}")
     wait_until(lambda: part(*ANSWERS) != before, what)
-    at_rest()
+    still(ANSWERS)
 
 
 def printing():
-    before = part(*ANSWERS)
+    before = still(ANSWERS)
     user.do(*click(100, 510))
     title = 'Print "Parts Sampler"'
     wait_until(lambda: window(title) and window(title)[5], "the print window")
@@ -148,18 +152,18 @@ def asking():
     user.do(*click(462, 70))
     at_rest()
     for how in ("key Return", "key Escape"):
-        before = part(*ANSWERS)
+        before = still(ANSWERS)
         user.do(*click(100, 174))
         wait_until(lambda: window("Message") and window("Message")[5], "the message")
         at_rest()
         answered("Message", "its answer", before, how)
-    before = part(*ANSWERS)
+    before = still(ANSWERS)
     user.do(*click(100, 230))
     wait_until(lambda: window("Name of the copy") and window("Name of the copy")[5], "the line")
     at_rest()
     answered("Name of the copy", "the line that was typed", before, "key a", "key b", "key Return")
     # A folder that every system has. The chooser closes itself after the answer.
-    before = part(*ANSWERS)
+    before = still(ANSWERS)
     user.do(*click(100, 398))
     wait_until(lambda: window("Choose a folder") and window("Choose a folder")[5], "the chooser")
     at_rest()

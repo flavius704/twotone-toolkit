@@ -231,12 +231,13 @@ void tti_wishes_fit(tti_wishes *wishes, const tti_abilities *now)
     for (int i = wishes->count - 1; now != NULL && i >= 0; i--)
         if (!is_possible(now, &wishes->others[i]))
             remove_wish(wishes, i);
-    if (now != NULL && tti_wishes_turn(wishes, now) != wishes->turn)
-        wishes->turn = TTI_TURN_USUAL;
     if (!tti_own_paper(now, least, most) || wishes->own_width < least[0] ||
         wishes->own_width > most[0] || wishes->own_height < least[1] ||
         wishes->own_height > most[1])
         wishes->own_width = wishes->own_height = 0;
+    /* Last: at which edge the paper is turned depends on the paper. */
+    if (now != NULL && tti_wishes_turn(wishes, now) != wishes->turn)
+        wishes->turn = TTI_TURN_USUAL;
 }
 
 /* ---- The user's country ---- */

@@ -77,6 +77,21 @@ int fchown(int fd, uid_t user, gid_t group)
     return may_give_group ? 0 : -1;
 }
 
+/* The same for the clock, so that a print can last until a certain time is over. */
+static time_t set_time; /* 0: the real one */
+
+time_t time(time_t *result)
+{
+    struct timespec now;
+    time_t seconds = set_time;
+
+    if (seconds == 0 && clock_gettime(CLOCK_REALTIME, &now) == 0)
+        seconds = now.tv_sec;
+    if (result != NULL)
+        *result = seconds;
+    return seconds;
+}
+
 static const char *in_root(const char *name)
 {
     static char path[2][400];
@@ -1563,6 +1578,55 @@ static void check_quick_press(void)
     settle();
 }
 
+/* At this time of a day in the user's own place. */
+static time_t day_at(int hours, int minutes, int seconds)
+{
+    struct tm day = {.tm_year = 126, .tm_mon = 5, .tm_mday = 15, .tm_isdst = -1};
+
+    day.tm_hour = hours;
+    day.tm_min = minutes;
+    day.tm_sec = seconds;
+    return mktime(&day);
+}
+
+/* "At 22:30", pressed at one time, and the pages are there at another one. What CUPS is told. */
+static const char *held_until(time_t pressed, time_t made)
+{
+    static char until[20];
+    int job = start_office();
+    const char *line;
+
+    use(job, GENERAL, beside(job, "Pages", TTI_FIELD), "1");
+    use(job, JOB, beside(job, "Print", TTI_FIELD), "22:30");
+    wait_until_ready(job);
+    set_time = pressed;
+    press(button(job, SAVE));
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    set_time = made;
+    draw(job, 1);
+    CHECK(tt_page_done(job) == 0 && wait_for(TT_EVENT_PRINTED).value == 1);
+    set_time = 0;
+    line = strstr(file_text(in_root("job")), "job-hold-until ");
+    CHECK(line != NULL && sscanf(line, "job-hold-until %19s", until) == 1);
+    unlink(in_root("job.pdf"));
+    unlink(in_root("job"));
+    settle();
+    return until;
+}
+
+/* What counts is when "Print" was pressed: the next 22:30 after that. If it is over when the pages
+ * are there, the job must not wait until tomorrow. */
+static void check_time(void)
+{
+    time_t then = day_at(22, 30, 0);
+    char utc[20];
+
+    strftime(utc, sizeof utc, "%H:%M", gmtime(&then));
+    CHECK(strcmp(held_until(day_at(12, 0, 0), day_at(12, 0, 5)), utc) == 0);
+    CHECK(strcmp(held_until(day_at(22, 29, 58), day_at(22, 30, 3)), "no-hold") == 0);
+    CHECK(strcmp(held_until(day_at(22, 30, 3), day_at(22, 30, 8)), utc) == 0); /* tomorrow */
+}
+
 /* A printer that never says whether the settings go together: the window says what it waits for.
  * It prints on one side only, and does not offer more. */
 static void check_slow_printer(void)
@@ -1797,6 +1861,7 @@ static void check_printers(const char *helper)
     check_small_screen();
     check_what_is_wrong();
     check_quick_press();
+    check_time();
     check_slow_printer();
     check_tiny_paper();
     check_late_box(1);

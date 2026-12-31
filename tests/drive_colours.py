@@ -73,8 +73,7 @@ assert large_origin == large[:2] and small_origin == small[:2]
 # An open list lies over the picture, and nothing of it stays.
 click(large[2] - 10, large[1] - 25)
 wait_until(lambda: len(coloured()[LARGE]) < len(seen[LARGE]), "the list")
-at_rest()
-under = coloured()
+under = at_rest(coloured)
 assert check(under[LARGE], large_origin)[0][1] > large[1]
 assert under[SMALL] == seen[SMALL]
 user.do("key Down", "key Down")
@@ -87,8 +86,7 @@ wait_until(lambda: coloured() == seen, "the picture without the list")
 left, top = window("Colours")[1:3]
 user.do(f"move {left + small[0] + 20} {top + small[1] + 20}", "wheel 1")
 wait_until(lambda: coloured() != seen, "the scrolled picture")
-at_rest()
-half = coloured()
+half = at_rest(coloured)
 scrolled, origin = check(half[SMALL])
 assert full(half[SMALL]) and origin[1] < small_origin[1]
 assert scrolled[1] > origin[1], f"it lies over the title of the area: {scrolled} {origin} {small}"
