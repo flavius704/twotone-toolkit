@@ -115,8 +115,9 @@ if(TWOTONE_HAS_STRCOLL_L)
 endif()
 
 if(TWOTONE_CUPS)
-    list(APPEND sources src/print.c src/print_window.c src/print_sheets.c src/print_paint.c src/printers.c src/helper.c src/saving.c src/face.c src/drawing.c src/pdf.c src/pdf_file.c
-        src/pdf_font.c src/truetype.c)
+    list(APPEND sources src/print.c src/print_window.c src/print_sheets.c src/print_paint.c
+        src/print_preview.c src/printers.c src/helper.c src/saving.c src/face.c src/drawing.c src/pdf.c
+        src/pdf_file.c src/pdf_font.c src/truetype.c)
     set(TT_HAS_PRINT 1)
     set_property(SOURCE src/helper.c PROPERTY COMPILE_DEFINITIONS
         TWOTONE_PRINT_HELPER="${CMAKE_INSTALL_FULL_LIBEXECDIR}/twotone-print")

@@ -19,8 +19,6 @@
 #include <string.h>
 #include <unistd.h>
 
-/* Some room around the page, in thousandths of a millimetre. */
-enum { LEFT = 20000, RIGHT = 10000, ABOVE = 15000, BELOW = 15000 };
 enum { UNITS_PER_INCH = 96, INCH = 25400 };
 enum { USUAL_SIZE = 16 };
 enum { WHITE = 0xFFFFFF };
@@ -51,14 +49,21 @@ struct tti_print {
     tti_faces faces;
     tti_drawing drawing; /* the page that the program draws now */
     style base, now;     /* for the start of each page, and for this one */
-    int paper_width, paper_height;
-    tti_placed placed;
 
-    int is_told;  /* the program knows the paper */
-    int count;    /* of pages */
-    int current;
-    int wanted;   /* the page that the program should draw, or 0 */
-    int is_asked; /* and it knows that */
+    int is_told;       /* the program knows the paper */
+    int width, height; /* and this is the room that it has on a page */
+    int is_selection;  /* and only what is selected is to be printed */
+    int count;         /* of pages */
+    int asked;         /* the page that the program draws now, or 0 */
+    int is_stale;      /* nobody wants that one any more */
+
+    /* While the pages are made: */
+    tti_sheets sheets;
+    int place;    /* of the side of the paper that is made now: 0, 1 ... */
+    int slot;     /* the place on it for the next page */
+    int wanted;   /* the page that belongs there, or 0 */
+    int has_side; /* it has begun in the PDF */
+    int has_pages;
 
     int stage;
     FILE *file; /* for the PDF, or NULL */
@@ -74,7 +79,7 @@ struct tti_print {
 
 static void stop_making(tti_print *print)
 {
-    print->wanted = print->is_asked = 0;
+    print->wanted = print->asked = 0;
     tti_pdf_free(print->pdf);
     print->pdf = NULL;
     if (print->file != NULL)
@@ -134,13 +139,14 @@ static void want(tti_print *print, int page)
     char text[100];
 
     print->wanted = page;
-    print->is_asked = 0;
     if (print->count > 0)
         snprintf(text, sizeof text, "Making page %d of %d", page, print->count);
     else
         snprintf(text, sizeof text, "Making page %d", page);
     tti_print_window_say(print->choice, text);
 }
+
+static void go_to_next(tti_print *print);
 
 static void start_making(tti_print *print)
 {
@@ -154,7 +160,13 @@ static void start_making(tti_print *print)
         return;
     }
     print->stage = MAKING;
-    want(print, 1);
+    print->sheets = *tti_print_window_sheets(print->choice);
+    /* Nobody can begin with the last page before he knows which one that is. */
+    if (print->count == TTI_PRINT_NOT_KNOWN)
+        print->sheets.is_reversed = 0;
+    print->place = print->slot = print->has_side = 0;
+    print->is_stale = 1; /* it was for the preview */
+    go_to_next(print);
 }
 
 static void save(tti_print *print)
@@ -191,7 +203,7 @@ static void finish_making(tti_print *print)
     int system_error;
     int error;
 
-    if (print->count == 0) { /* a PDF file without a page is none */
+    if (!print->has_pages) { /* a PDF file without a page is none */
         end(print, TT_ERROR_VALUE, "There is no page to print");
         return;
     }
@@ -207,41 +219,92 @@ static void finish_making(tti_print *print)
         hand_over(print);
 }
 
+static void begin_side(tti_print *print)
+{
+    int width, height;
+
+    tti_sheets_side_size(&print->sheets, &width, &height);
+    tti_pdf_page(print->pdf, width, height);
+    if (print->sheets.is_upside_down)
+        tti_pdf_turn(print->pdf);
+    print->has_side = 1;
+}
+
+static void end_side(tti_print *print)
+{
+    if (print->has_side)
+        tti_pdf_page_end(print->pdf);
+    print->has_side = print->slot = 0;
+    print->place++;
+}
+
+/* From here on. Sides on which nothing stands are made on the way. */
+static void go_to_next(tti_print *print)
+{
+    const tti_sheets *sheets = &print->sheets;
+    int sides = print->count < 0 ? INT_MAX : tti_sheets_sides(sheets, print->count);
+    int page = 0;
+
+    while (page == 0 && print->place < tti_sheets_places(sheets, sides)) {
+        int side = tti_sheets_side_at(sheets, sides, print->place);
+        if (side > INT_MAX / TTI_A_SIDE_MOST - 1) {
+            end_with_error(print, TT_ERROR_FULL, 0);
+            return;
+        }
+        if (side < 0)
+            begin_side(print);
+        else if (print->slot < sheets->a_side)
+            page = tti_sheets_page(sheets, print->count, side * sheets->a_side + print->slot);
+        if (page == 0 && side >= 0 && print->slot == 0)
+            break; /* nobody knew that these were all */
+        if (page == 0)
+            end_side(print);
+    }
+    if (page != 0)
+        want(print, page);
+    else
+        finish_making(print);
+}
+
 static void add_page(tti_print *print)
 {
-    int system_error;
-    int error;
+    tti_placed placed = tti_sheets_place(&print->sheets, print->slot);
 
-    tti_pdf_page(print->pdf, print->paper_width, print->paper_height);
-    tti_pdf_draw(print->pdf, &print->drawing, &print->placed);
-    tti_pdf_page_end(print->pdf);
-    error = tti_pdf_error(print->pdf, &system_error);
-    if (error != 0)
-        end_with_error(print, error, system_error);
+    if (!print->has_side)
+        begin_side(print);
+    tti_pdf_draw(print->pdf, &print->drawing, &placed);
+    if (print->sheets.has_frames) {
+        tti_placed whole = tti_sheets_whole(&print->sheets);
+        tti_drawing frame = {0};
+        tti_sheets_add_frame(&print->sheets, print->slot, &frame);
+        tti_pdf_draw(print->pdf, &frame, &whole);
+        tti_drawing_free(&frame);
+    }
+    print->has_pages = 1;
 }
 
 /* The program has drawn the page that was wanted. If it did not know how many there are, it may
  * have found out just now that this one does not exist. */
 static void take_page(tti_print *print)
 {
-    int page = print->wanted;
+    int system_error;
+    int error;
 
-    if (print->count < 0 || page <= print->count)
+    if (print->count < 0 || print->wanted <= print->count)
         add_page(print);
-    if (print->stage != MAKING)
-        return;
-    if (print->count >= 0 && page >= print->count)
-        finish_making(print);
-    else if (page == INT_MAX)
-        end_with_error(print, TT_ERROR_FULL, 0);
+    print->wanted = 0;
+    print->slot++;
+    error = tti_pdf_error(print->pdf, &system_error);
+    if (error != 0)
+        end_with_error(print, error, system_error);
     else
-        want(print, page + 1);
+        go_to_next(print);
 }
 
 static void tell(tti_print *print, int type, int value)
 {
-    tt_event event = {.type = type, .window = print->window, .item = tti_print_dialog(print), .value = value,
-                      .age = -1};
+    tt_event event = {.type = type, .window = print->window, .item = tti_print_dialog(print),
+                      .value = value, .age = -1};
 
     tti_event_add(&event);
 }
@@ -261,33 +324,24 @@ static void look_at_saving(tti_print *print)
         end_with_error(print, state, system_error);
 }
 
-static int larger(int a, int b) { return a > b ? a : b; }
-
-/* Where the page is on this paper. The printer may need more room around it. */
-static void set_paper(tti_print *print, const tti_paper *paper)
-{
-    int left = larger(LEFT, paper->left), above = larger(ABOVE, paper->above);
-    int width = larger(1000, paper->width - left - larger(RIGHT, paper->right));
-    int height = larger(1000, paper->height - above - larger(BELOW, paper->below));
-
-    print->placed = (tti_placed){width, height, left, above, width};
-    print->paper_width = paper->width;
-    print->paper_height = paper->height;
-}
-
-/* The program has to count its pages again if they get another size. */
+/* The program has to count its pages again if they get another size, or if there are others. */
 static void look_at_paper(tti_print *print)
 {
-    tti_placed old = print->placed;
+    int is_selection = tti_print_window_wants_selection(print->choice);
+    int width, height;
 
     if (!tti_print_window_knows_paper(print->choice) || print->stage != CHOOSING)
         return;
-    set_paper(print, tti_print_window_paper(print->choice));
-    if (old.width != print->placed.width || old.height != print->placed.height) {
-        print->is_told = 0;
-        print->count = TTI_PRINT_NOT_SAID;
-        tti_print_window_count(print->choice, print->count);
-    }
+    tti_sheets_area(tti_print_window_sheets(print->choice), &width, &height);
+    if (width == print->width && height == print->height && is_selection == print->is_selection)
+        return;
+    print->width = width;
+    print->height = height;
+    print->is_selection = is_selection;
+    print->is_told = 0;
+    print->is_stale = 1;
+    print->count = TTI_PRINT_NOT_SAID;
+    tti_print_window_count(print->choice, print->count, 0);
 }
 
 static void look_at_printers(tti_print *print)
@@ -301,8 +355,23 @@ static void look_at_printers(tti_print *print)
     look_at_paper(print);
 }
 
+static void ask_for_page(tti_print *print, int page)
+{
+    print->asked = page;
+    print->is_stale = 0;
+    print->now = print->base;
+    tti_drawing_clear(&print->drawing);
+    if (print->base.width > 0)
+        tti_drawing_add(&print->drawing, &(tti_drawn){.what = TTI_DRAWN_UNITS,
+                                                      .numbers = {print->base.width,
+                                                                  print->base.height}});
+    tell(print, TT_EVENT_PAGE, page);
+}
+
 int tti_print_go_on(tti_print *print)
 {
+    int page;
+
     if (print->stage == SAVING)
         look_at_saving(print);
     if (print->stage != OVER)
@@ -311,22 +380,19 @@ int tti_print_go_on(tti_print *print)
         tell(print, TT_EVENT_PRINTED, print->result);
         return 1;
     }
+    /* One after another: the program finishes its page first, also if nobody wants it now. */
+    if (print->asked != 0)
+        return 0;
     if (!print->is_told) {
         print->is_told = 1;
         tell(print, TT_EVENT_PAPER, 0);
         return 1;
     }
-    if (print->wanted == 0 || print->is_asked)
-        return 0;
-    print->is_asked = 1;
-    print->now = print->base;
-    tti_drawing_clear(&print->drawing);
-    if (print->base.width > 0)
-        tti_drawing_add(&print->drawing, &(tti_drawn){.what = TTI_DRAWN_UNITS,
-                                                      .numbers = {print->base.width,
-                                                                  print->base.height}});
-    tell(print, TT_EVENT_PAGE, print->wanted);
-    return 1;
+    page = print->stage == CHOOSING ? tti_preview_page(tti_print_window_preview(print->choice))
+                                    : print->wanted;
+    if (page != 0)
+        ask_for_page(print, page);
+    return page != 0;
 }
 
 /* ---- The window ---- */
@@ -360,7 +426,7 @@ int tti_print_open(tti_print **made, int window, const char *name, int flags)
         tti_print_free(print);
         return error;
     }
-    set_paper(print, tti_print_window_paper(print->choice));
+    tti_sheets_area(tti_print_window_sheets(print->choice), &print->width, &print->height);
     print->is_colourful = tti_windows[tti_window_find(tti_print_dialog(print))].colours ==
                           TT_COLOURS_FULL;
     *made = print;
@@ -495,10 +561,11 @@ int tt_paper(int job, tt_paper_info *info)
     if (info == NULL)
         return TT_ERROR_VALUE;
     memset(info, 0, sizeof *info);
-    info->width = usual_units(print->placed.width);
-    info->height = usual_units(print->placed.height);
-    info->real_width = print->placed.width;
-    info->real_height = print->placed.height;
+    info->width = usual_units(print->width);
+    info->height = usual_units(print->height);
+    info->real_width = print->width;
+    info->real_height = print->height;
+    info->selection = print->is_selection;
     return 0;
 }
 
@@ -511,8 +578,7 @@ int tt_set_pages(int job, int count, int current)
     if (count < -1 || current < 0 || (count >= 0 && current > count))
         return TT_ERROR_VALUE;
     print->count = count;
-    print->current = current;
-    tti_print_window_count(print->choice, count);
+    tti_print_window_count(print->choice, count, current);
     return 0;
 }
 
@@ -520,19 +586,28 @@ int tt_set_pages(int job, int count, int current)
 static int find_page(int job, tti_print **print)
 {
     *print = tti_ask_find_print(job);
-    return *print == NULL ? TT_ERROR_HANDLE : (*print)->is_asked ? 0 : TT_ERROR_VALUE;
+    return *print == NULL ? TT_ERROR_HANDLE : (*print)->asked != 0 ? 0 : TT_ERROR_VALUE;
 }
 
 int tt_page_done(int job)
 {
     tti_print *print;
+    tti_print_preview *preview;
     int error = find_page(job, &print);
+    int page;
 
     if (error != 0)
         return error;
-    print->is_asked = 0;
+    page = print->asked;
+    print->asked = 0;
     print->now = print->base;
-    take_page(print);
+    preview = tti_print_window_preview(print->choice);
+    if (print->is_stale)
+        return 0;
+    if (print->stage == MAKING)
+        take_page(print);
+    else if (print->stage == CHOOSING && page == tti_preview_page(preview))
+        tti_preview_take(preview, &print->drawing, &print->faces);
     return 0;
 }
 
@@ -540,7 +615,7 @@ int tt_page_done(int job)
 static void set_style(tti_print *print, const style *new_style)
 {
     print->now = *new_style;
-    if (!print->is_asked)
+    if (print->asked == 0)
         print->base = *new_style;
 }
 
@@ -557,7 +632,7 @@ int tt_draw_area(int job, int width, int height)
     changed.width = width;
     changed.height = height;
     set_style(print, &changed);
-    if (!print->is_asked)
+    if (print->asked == 0)
         return 0;
     tti_drawing_add(&print->drawing,
                     &(tti_drawn){.what = TTI_DRAWN_UNITS, .numbers = {width, height}});

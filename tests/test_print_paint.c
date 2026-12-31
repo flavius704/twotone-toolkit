@@ -101,8 +101,8 @@ static void check_letters(void)
     static const char text[] = "The Wood Elf (8)";
     int wrong = 0;
 
-    draw_on(&whole, 1, SIDE, TTI_DRAWN_TEXT, (const int32_t[TTI_DRAWN_NUMBERS]){bundled, 16, 0, 2, 5},
-            text, 12);
+    draw_on(&whole, 1, SIDE, TTI_DRAWN_TEXT,
+            (const int32_t[TTI_DRAWN_NUMBERS]){bundled, 16, 0, 2, 5}, text, 12);
     for (int i = 0; i < 12; i++) {
         const unsigned char *rows = tti_font_letter(&tti_font_normal, text[i]);
         for (int y = 0; y < 16; y++)
@@ -110,8 +110,8 @@ static void check_letters(void)
                 wrong += at(2 + 8 * i + x, 5 + y) != (rows[y] >> x & 1 ? 0 : WHITE);
     }
     CHECK(wrong == 0);
-    draw_on(&whole, 1, SIDE, TTI_DRAWN_TEXT, (const int32_t[TTI_DRAWN_NUMBERS]){bundled, 32, 0, 0, 0},
-            "\xF0\x9F\x98\x80", 4);
+    draw_on(&whole, 1, SIDE, TTI_DRAWN_TEXT,
+            (const int32_t[TTI_DRAWN_NUMBERS]){bundled, 32, 0, 0, 0}, "\xF0\x9F\x98\x80", 4);
     CHECK(count_inked() > 40 && at(8, 16) == WHITE); /* no such letter: a box, and empty */
 }
 
@@ -174,7 +174,8 @@ static void check_odd(void)
         if (what == TTI_DRAWN_PICTURE)
             n[4] = n[5] = 2;
         if (round % 3 == 0)
-            placed = (tti_placed){1 + (int)(next_number() % 1000000), 1 + (int)(next_number() % 1000000),
+            placed = (tti_placed){1 + (int)(next_number() % 1000000),
+                                  1 + (int)(next_number() % 1000000),
                                   odd[next_number() % ODD] / 2, odd[next_number() % ODD] / 2,
                                   1 + (int)(next_number() % 10000000)};
         draw_on(&placed, round % 2, 1 + abs(odd[next_number() % ODD] / 2), what, n, bytes,
@@ -202,7 +203,8 @@ static int draw_page(const char *font, const char *path)
     for (int i = 0; i < 8; i++)
         add(&drawing, TTI_DRAWN_LINE,
             (const int32_t[TTI_DRAWN_NUMBERS]){0, 740, 80 * i, 940, i * 2, 0x0080FF}, NULL, 0);
-    add(&drawing, TTI_DRAWN_BOX, (const int32_t[TTI_DRAWN_NUMBERS]){0, 950, 680, 59, 3, 0}, NULL, 0);
+    add(&drawing, TTI_DRAWN_BOX, (const int32_t[TTI_DRAWN_NUMBERS]){0, 950, 680, 59, 3, 0}, NULL,
+        0);
     CHECK(tti_print_paint(&on, &drawing, &faces, &placed) == 0);
     fprintf(file, "P6\n298 421\n255\n");
     for (size_t i = 0; i < sizeof page / sizeof *page; i++) {

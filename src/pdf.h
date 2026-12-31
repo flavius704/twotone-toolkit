@@ -21,6 +21,7 @@ typedef struct {
 } tti_placed;
 
 void tti_pdf_page(tti_pdf *pdf, int width, int height);
+void tti_pdf_turn(tti_pdf *pdf); /* the page stands on its head. Before anything is drawn */
 void tti_pdf_draw(tti_pdf *pdf, const tti_drawing *drawing, const tti_placed *placed);
 void tti_pdf_page_end(tti_pdf *pdf);
 /* Writes the end of the file. title can be "". */

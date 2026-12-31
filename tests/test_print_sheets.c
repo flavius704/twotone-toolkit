@@ -17,10 +17,10 @@ static tti_sheets plain(void)
     sheets.percent = 100;
     sheets.paper_width = 210000;
     sheets.paper_height = 297000;
-    sheets.margins[TTI_LEFT] = 20000;
-    sheets.margins[TTI_RIGHT] = 10000;
-    sheets.margins[TTI_ABOVE] = 15000;
-    sheets.margins[TTI_BELOW] = 15000;
+    sheets.margins[TTI_EDGE_LEFT] = 20000;
+    sheets.margins[TTI_EDGE_RIGHT] = 10000;
+    sheets.margins[TTI_EDGE_ABOVE] = 15000;
+    sheets.margins[TTI_EDGE_BELOW] = 15000;
     return sheets;
 }
 
@@ -145,18 +145,18 @@ static void check_one(void)
     tti_sheets_side_size(&sheets, &width, &height);
     CHECK(width == 297000 && height == 210000);
     sheets.is_landscape = 0;
-    sheets.needs[TTI_BELOW] = 17000;
-    sheets.needs[TTI_ABOVE] = 4000;
-    CHECK(tti_sheets_margin_least(&sheets, TTI_BELOW) == 17000);
+    sheets.needs[TTI_EDGE_BELOW] = 17000;
+    sheets.needs[TTI_EDGE_ABOVE] = 4000;
+    CHECK(tti_sheets_margin_least(&sheets, TTI_EDGE_BELOW) == 17000);
     CHECK(tti_sheets_place(&sheets, 0).height == 265000);
     sheets.is_upside_down = 1;
-    CHECK(tti_sheets_margin_least(&sheets, TTI_ABOVE) == 17000);
-    CHECK(tti_sheets_margin_least(&sheets, TTI_BELOW) == 4000);
+    CHECK(tti_sheets_margin_least(&sheets, TTI_EDGE_ABOVE) == 17000);
+    CHECK(tti_sheets_margin_least(&sheets, TTI_EDGE_BELOW) == 4000);
     CHECK(tti_sheets_place(&sheets, 0).y == 17000);
     sheets.is_landscape = 1;
-    CHECK(tti_sheets_margin_least(&sheets, TTI_LEFT) == 17000);
-    CHECK(tti_sheets_margin_least(&sheets, TTI_RIGHT) == 17000);
-    CHECK(tti_sheets_margin_least(&sheets, TTI_ABOVE) == 0);
+    CHECK(tti_sheets_margin_least(&sheets, TTI_EDGE_LEFT) == 17000);
+    CHECK(tti_sheets_margin_least(&sheets, TTI_EDGE_RIGHT) == 17000);
+    CHECK(tti_sheets_margin_least(&sheets, TTI_EDGE_ABOVE) == 0);
 }
 
 static int shown_height(const tti_placed *placed)
@@ -182,10 +182,10 @@ static void check_any(const tti_sheets *sheets)
         const tti_placed *p = &all[i];
         all[i] = tti_sheets_place(sheets, i);
         CHECK(p->width > 0 && p->height > 0 && p->shown_width > 0);
-        CHECK(p->x >= tti_sheets_margin_least(sheets, TTI_LEFT));
-        CHECK(p->y >= tti_sheets_margin_least(sheets, TTI_ABOVE));
-        CHECK(p->x + p->shown_width <= width - tti_sheets_margin_least(sheets, TTI_RIGHT));
-        CHECK(p->y + shown_height(p) <= height - tti_sheets_margin_least(sheets, TTI_BELOW));
+        CHECK(p->x >= tti_sheets_margin_least(sheets, TTI_EDGE_LEFT));
+        CHECK(p->y >= tti_sheets_margin_least(sheets, TTI_EDGE_ABOVE));
+        CHECK(p->x + p->shown_width <= width - tti_sheets_margin_least(sheets, TTI_EDGE_RIGHT));
+        CHECK(p->y + shown_height(p) <= height - tti_sheets_margin_least(sheets, TTI_EDGE_BELOW));
         for (int j = 0; j < i; j++)
             CHECK(is_apart(p, &all[j]));
     }
@@ -264,7 +264,7 @@ static void check_area(void)
     tti_sheets_area(&sheets, &width, &height);
     CHECK(width == 180000 && height == 267000);
     CHECK(tti_sheets_place(&sheets, 0).shown_width > 180000);
-    sheets.margins[TTI_LEFT] = INT_MAX;
+    sheets.margins[TTI_EDGE_LEFT] = INT_MAX;
     tti_sheets_area(&sheets, &width, &height);
     CHECK(width == 210000 - 100000 - 10000);
 }

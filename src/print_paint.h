@@ -16,7 +16,7 @@ typedef struct {
 enum { TTI_PRINT_PAINT_MOST = 4096 };
 
 /* 0, or TT_ERROR_MEMORY. */
-int tti_print_paint(const tti_print_painting *on, const tti_drawing *drawing, const tti_faces *faces,
-              const tti_placed *placed);
+int tti_print_paint(const tti_print_painting *on, const tti_drawing *drawing,
+                    const tti_faces *faces, const tti_placed *placed);
 
 #endif

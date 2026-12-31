@@ -90,8 +90,36 @@ static int part(int dialog, int kind, int number)
     return 0;
 }
 
+/* What a label or a button says. */
+static int says(int item, const char *wanted)
+{
+    char text[1000] = "";
+
+    tt_text(item, text, sizeof text);
+    return strcmp(text, wanted) == 0;
+}
+
+/* Of the print window. */
 enum { CANCEL, SAVE };
-static int button(int dialog, int which) { return part(dialog, TTI_BUTTON, which); }
+static int button(int job, int which)
+{
+    int item = 0;
+
+    for (int i = 0; (item = part(job, TTI_BUTTON, i)) != 0; i++)
+        if (which == CANCEL ? says(item, "Cancel") : says(item, "Print") || says(item, "Save..."))
+            return item;
+    return 0;
+}
+
+/* The line at the bottom. */
+static int line_of(int job)
+{
+    int count = 0;
+
+    while (part(job, TTI_LABEL, count) != 0)
+        count++;
+    return part(job, TTI_LABEL, count - 1);
+}
 
 static void press(int item)
 {
@@ -137,6 +165,21 @@ static void choose_file(int job, const char *path)
     key(question, TT_KEY_ENTER, 0);
 }
 
+/* The preview has the program draw what is seen, until nothing is missing there. Returns how many
+ * pages that were. */
+static int draw_preview(int job)
+{
+    tt_event next;
+    int count = 0;
+
+    while (tt_wait(&next, 60) > 0)
+        if (next.type == TT_EVENT_PAGE && next.item == job) {
+            CHECK(tt_draw_text(job, 0, 0, "Preview", -1) == 0 && tt_page_done(job) == 0);
+            count++;
+        }
+    return count;
+}
+
 /* A print for which the number of pages is said already. */
 static int start(int in, int count)
 {
@@ -144,8 +187,9 @@ static int start(int in, int count)
 
     CHECK(job > 0);
     CHECK(wait_for(TT_EVENT_PAPER).item == job);
-    CHECK(tt_set_pages(job, count, 0) == 0);
     settle();
+    CHECK(tt_set_pages(job, count, 0) == 0);
+    CHECK(draw_preview(job) > 0);
     return job;
 }
 
@@ -226,6 +270,7 @@ static void check_way(void)
     CHECK(tt_set_pages(job, 0, 0) == 0 && (state(button(job, SAVE)) & TTI_DISABLED));
     CHECK(tt_set_pages(job, 3, 2) == 0 && !(state(button(job, SAVE)) & TTI_DISABLED));
     CHECK(is_drawn_completely());
+    CHECK(draw_preview(job) == 1 && is_drawn_completely());
     choose_file(job, in_root("a.pdf"));
     for (int page = 1; page <= 3; page++) {
         next = wait_for(TT_EVENT_PAGE);
@@ -270,6 +315,69 @@ static void check_unknown(void)
     unlink(in_root("b.pdf"));
 }
 
+/* The page that the preview wants next. It is empty. */
+static int seen_page(int job)
+{
+    int page = wait_for(TT_EVENT_PAGE).value;
+
+    CHECK(tt_page_done(job) == 0);
+    settle();
+    return page;
+}
+
+/* The arrows turn the sheets over, and only the page that is seen is drawn. */
+static void check_preview(int in)
+{
+    int job = start(in, 3);
+    int back = part(job, TTI_BUTTON, 0), forward = part(job, TTI_BUTTON, 1);
+    int place = part(job, TTI_LABEL, 2);
+    tt_event next;
+
+    CHECK(says(back, "<") && says(forward, ">") && says(place, "Side 1 of 3"));
+    CHECK((state(back) & TTI_DISABLED) && !(state(forward) & TTI_DISABLED));
+    press(forward);
+    CHECK(seen_page(job) == 2 && says(place, "Side 2 of 3") && !(state(back) & TTI_DISABLED));
+    press(forward);
+    CHECK(seen_page(job) == 3 && says(place, "Side 3 of 3") && (state(forward) & TTI_DISABLED));
+    press(back);
+    CHECK(seen_page(job) == 2);
+    /* Quicker than the program: the page on the way is finished, and then the right one comes. */
+    press(back);
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    press(forward);
+    CHECK(tt_page_done(job) == 0 && seen_page(job) == 2);
+    CHECK(tt_wait(&next, 0) == 0 && is_drawn_completely());
+    /* The third page is gone, and the second one can look different now. */
+    press(forward);
+    CHECK(seen_page(job) == 3);
+    CHECK(tt_set_pages(job, 2, 0) == 0);
+    CHECK(seen_page(job) == 2 && says(place, "Side 2 of 2"));
+    CHECK(tt_set_pages(job, 0, 0) == 0);
+    settle();
+    CHECK(says(place, "No page"));
+    press(button(job, CANCEL));
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 0);
+    settle();
+}
+
+/* Nobody knows how many there are, until one is wanted that does not exist. */
+static void check_unknown_preview(void)
+{
+    int job = start(window, -1);
+    int forward = part(job, TTI_BUTTON, 1), place = part(job, TTI_LABEL, 2);
+
+    CHECK(says(place, "Side 1"));
+    press(forward);
+    CHECK(seen_page(job) == 2 && says(place, "Side 2"));
+    press(forward);
+    CHECK(wait_for(TT_EVENT_PAGE).value == 3);
+    CHECK(tt_set_pages(job, 2, 0) == 0 && tt_page_done(job) == 0);
+    CHECK(seen_page(job) == 2 && says(place, "Side 2 of 2") && (state(forward) & TTI_DISABLED));
+    press(button(job, CANCEL));
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 0);
+    settle();
+}
+
 /* A PDF file must have a page. The old file is not replaced by nothing. */
 static void check_nothing(void)
 {
@@ -296,7 +404,7 @@ static int print_into(const char *path)
     settle();
     question = question_of(job); /* the file is there already */
     if (question != 0 && question_of(question) != 0) {
-        press(button(question_of(question), 0));
+        press(part(question_of(question), TTI_BUTTON, 0));
         CHECK(wait_for(TT_EVENT_PAGE).value == 1);
     }
     CHECK(tt_page_done(job) == 0);
@@ -370,7 +478,7 @@ static void check_giving_up(void)
     job = start(window, 1000);
     choose_file(job, in_root("old.pdf"));
     settle();
-    press(button(question_of(question_of(job)), 0)); /* "Replace" */
+    press(part(question_of(question_of(job)), TTI_BUTTON, 0)); /* "Replace" */
     for (int page = 1; page <= 10; page++) {
         CHECK(wait_for(TT_EVENT_PAGE).value == page);
         if (page == 10)
@@ -385,7 +493,7 @@ static void check_giving_up(void)
     job = start(window, 1);
     choose_file(job, in_root("old.pdf"));
     settle();
-    press(button(question_of(question_of(job)), 0));
+    press(part(question_of(question_of(job)), TTI_BUTTON, 0));
     CHECK(wait_for(TT_EVENT_PAGE).value == 1 && tt_page_done(job) == 0);
     CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
     settle();
@@ -556,7 +664,7 @@ static void check_names(void)
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
         int job = tt_print(window, names[i][0], 0);
         CHECK(wait_for(TT_EVENT_PAPER).item == job && tt_set_pages(job, 1, 0) == 0);
-        settle();
+        draw_preview(job);
         press(button(job, SAVE));
         settle();
         tt_text(part(question_of(job), TTI_FIELD, 1), text, sizeof text);
@@ -634,7 +742,7 @@ static void check_closing(void)
             wait_for(TT_EVENT_PAPER);
         if (step > 1) {
             CHECK(tt_set_pages(job, 1, 0) == 0);
-            settle(); /* nobody can press a button that is not there yet */
+            draw_preview(job); /* nobody can press a button that is not there yet */
             choose_file(job, in_root("closed.pdf"));
         }
         if (step > 2)
@@ -686,7 +794,7 @@ static void check_errors(void)
         choose_file(job, "/dev/full");
         settle();
         if (question_of(job) != 0 && question_of(question_of(job)) != 0)
-            press(button(question_of(question_of(job)), 0));
+            press(part(question_of(question_of(job)), TTI_BUTTON, 0));
     } else {
         choose_file(job, in_root("x.pdf"));
     }
@@ -708,13 +816,17 @@ static void check_errors(void)
 
 /* ---- With printers ---- */
 
-/* What a label or a button says. */
-static int says(int item, const char *wanted)
+/* Until nothing comes for this time. The pages for the preview stay empty. */
+static int count_papers(int milliseconds)
 {
-    char text[1000] = "";
+    int papers = 0;
 
-    tt_text(item, text, sizeof text);
-    return strcmp(text, wanted) == 0;
+    while (tt_wait(&event, milliseconds) > 0) {
+        papers += event.type == TT_EVENT_PAPER;
+        if (event.type == TT_EVENT_PAGE)
+            CHECK(tt_page_done(event.item) == 0);
+    }
+    return papers;
 }
 
 /* The helper is a program of its own, so it takes a moment. Returns how often the paper has
@@ -725,10 +837,8 @@ static int wait_until_says(int item, const char *wanted)
     int papers = 0;
 
     for (int patience = 400; patience > 0 && !says(item, wanted); patience--)
-        while (tt_wait(&event, 50) > 0)
-            papers += event.type == TT_EVENT_PAPER;
-    while (tt_wait(&event, 0) > 0)
-        papers += event.type == TT_EVENT_PAPER;
+        papers += count_papers(50);
+    papers += count_papers(0);
     if (!says(item, wanted)) {
         tt_text(item, text, sizeof text);
         fprintf(stderr, "\"%s\" and not \"%s\"\n", text, wanted);
@@ -737,7 +847,7 @@ static int wait_until_says(int item, const char *wanted)
     return papers;
 }
 
-enum { STATE = 1, LINE = 3 }; /* labels */
+enum { STATE = 1 }; /* a label */
 
 /* Opens the list, and chooses with this key. */
 static void choose_printer(int job, int symbol)
@@ -756,7 +866,7 @@ static int start_ready(const char *state)
 
     CHECK(wait_for(TT_EVENT_PAPER).item == job && tt_set_pages(job, 2, 0) == 0);
     CHECK(wait_until_says(part(job, TTI_LABEL, STATE), state) == 0);
-    settle();
+    draw_preview(job);
     return job;
 }
 
@@ -781,7 +891,7 @@ static void check_two_printers(void)
     /* The usual one is taken, although the other one was found first. */
     CHECK(tt_count(list) == 3 && tt_value(list, &value) == 0 && value == 1);
     CHECK(says(button(job, SAVE), "Print") && !(state(button(job, SAVE)) & TTI_DISABLED));
-    CHECK(says(part(job, TTI_LABEL, LINE), "2 pages of A4"));
+    CHECK(says(line_of(job), "2 pages of A4"));
     CHECK(is_drawn_completely());
     /* The keyboard is there from the beginning, although the button was disabled at first. */
     CHECK(tti_input_has_focus(tti_item_find(button(job, SAVE))));
@@ -804,7 +914,8 @@ static void check_two_printers(void)
           paper.real_height == 279400 - 15000 - 15000);
     CHECK(state(button(job, SAVE)) & TTI_DISABLED); /* the pages are not counted again yet */
     CHECK(tt_set_pages(job, 1, 0) == 0);
-    CHECK(says(part(job, TTI_LABEL, LINE), "1 page of US Letter"));
+    CHECK(says(line_of(job), "1 page of US Letter"));
+    CHECK(draw_preview(job) == 1);
     press(button(job, SAVE));
     draw_pages(job, 1);
     end = wait_for(TT_EVENT_PRINTED);
@@ -817,7 +928,7 @@ static void check_two_printers(void)
     /* A file, although there are printers. */
     job = start_ready(ready);
     choose_printer(job, TT_KEY_DOWN);
-    settle();
+    draw_preview(job);
     CHECK(says(button(job, SAVE), "Save...") && says(part(job, TTI_LABEL, STATE), ""));
     choose_file(job, in_root("a.pdf"));
     draw_pages(job, 2);
@@ -955,7 +1066,7 @@ static void check_no_answers(void)
     press(button(job, SAVE));
     draw_pages(job, 2);
     settle();
-    CHECK(says(part(job, TTI_LABEL, LINE), "Handing it over to the printer"));
+    CHECK(says(line_of(job), "Handing it over to the printer"));
     press(button(job, CANCEL));
     CHECK(wait_for(TT_EVENT_PRINTED).value == 0);
     unlink(in_root("job"));
@@ -996,6 +1107,7 @@ static void check_cups(void)
     wait_until_says(part(job, TTI_LABEL, STATE), "Ready. Nothing is waiting.");
     CHECK(tt_set_pages(job, 2, 0) == 0);
     CHECK(tt_count(part(job, TTI_DROPDOWN, 0)) == 2);
+    CHECK(draw_preview(job) == 1);
     press(button(job, SAVE));
     draw_pages(job, 2);
     CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
@@ -1054,6 +1166,9 @@ int main(int argc, char **argv)
     }
     check_way();
     check_unknown();
+    check_preview(window);
+    check_preview(plain);
+    check_unknown_preview();
     check_nothing();
     check_styles();
     check_first_font();

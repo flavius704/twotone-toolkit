@@ -320,6 +320,19 @@ void tti_pdf_page(tti_pdf *pdf, int width, int height)
     pdf->parts.count = 0;
 }
 
+void tti_pdf_turn(tti_pdf *pdf)
+{
+    int part = tti_pdf_number(&pdf->file);
+
+    add_number(pdf, &pdf->parts, part);
+    tti_pdf_stream(&pdf->file, part, "");
+    tti_put(&pdf->file, "-1 0 0 -1 ");
+    put_point(pdf, pdf->width);
+    put_point(pdf, pdf->height);
+    tti_put(&pdf->file, "cm");
+    tti_pdf_stream_end(&pdf->file);
+}
+
 void tti_pdf_draw(tti_pdf *pdf, const tti_drawing *drawing, const tti_placed *placed)
 {
     int part;

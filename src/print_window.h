@@ -1,8 +1,9 @@
-/* The window for printing: which printer, and what the user wants of it. It knows nothing of
- * pages: print.c makes those. */
+/* The window for printing: which printer, and what the user wants of it. It makes no pages:
+ * print.c does. */
 #ifndef TTI_PRINT_WINDOW_H
 #define TTI_PRINT_WINDOW_H
 
+#include "print_preview.h"
 #include "printers.h"
 #include "twotone.h"
 
@@ -27,17 +28,20 @@ int tti_print_window_dialog(const tti_print_window *window);
 int tti_print_window_event(tti_print_window *window, const tt_event *event, int is_choosing);
 int tti_print_window_news(tti_print_window *window);
 
-/* How many pages there are, or one of these. */
-enum { TTI_PRINT_NOT_SAID = -2, TTI_PRINT_NOT_KNOWN = -1 };
-void tti_print_window_count(tti_print_window *window, int count);
+/* How many pages there are, or TTI_PRINT_NOT_SAID and so on, and which one the user sees in the
+ * program, or 0. */
+void tti_print_window_count(tti_print_window *window, int count, int current);
 /* From here on there is only Cancel, and this line at the bottom. */
 void tti_print_window_say(tti_print_window *window, const char *text);
 
 /* A PDF file, and no printer. */
 int tti_print_window_is_file(const tti_print_window *window);
-/* 0 as long as the printer has not said what it has. Until then it is A4. */
+/* Which pages stand where on the paper. It is 0 as long as the printer has not said what it has;
+ * until then the paper is A4. */
 int tti_print_window_knows_paper(const tti_print_window *window);
-const tti_paper *tti_print_window_paper(const tti_print_window *window);
+const tti_sheets *tti_print_window_sheets(const tti_print_window *window);
+int tti_print_window_wants_selection(const tti_print_window *window);
+tti_print_preview *tti_print_window_preview(tti_print_window *window);
 /* The file with the pages is complete. */
 int tti_print_window_hand_over(tti_print_window *window, const char *title);
 /* Which printer has it, or why not. */

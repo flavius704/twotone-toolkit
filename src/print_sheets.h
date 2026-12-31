@@ -9,7 +9,7 @@
 
 #include <stddef.h>
 
-enum { TTI_LEFT, TTI_RIGHT, TTI_ABOVE, TTI_BELOW, TTI_EDGES };
+enum { TTI_EDGE_LEFT, TTI_EDGE_RIGHT, TTI_EDGE_ABOVE, TTI_EDGE_BELOW, TTI_EDGES };
 enum { TTI_PAGES_ALL, TTI_PAGES_ODD, TTI_PAGES_EVEN };
 /* In which order several pages stand on a side. */
 enum { TTI_ORDER_RIGHT, TTI_ORDER_DOWN, TTI_ORDER_LEFT, TTI_ORDER_DOWN_LEFT, TTI_ORDERS };
@@ -42,6 +42,9 @@ typedef struct {
 int tti_ranges_read(tti_ranges *ranges, const char *text, char *words, size_t size);
 void tti_ranges_all(tti_ranges *ranges);
 
+/* How many pages the program has, as long as it has not said it, and if it does not know. */
+enum { TTI_PRINT_NOT_SAID = -2, TTI_PRINT_NOT_KNOWN = -1 };
+
 /* The number of the page that is printed as this one, from 0 on. 0: there are not so many.
  * count is how many pages the program has, or -1. */
 int tti_sheets_page(const tti_sheets *sheets, int count, int number);
@@ -66,5 +69,9 @@ int tti_sheets_margin_most(const tti_sheets *sheets, int edge);
 void tti_sheets_area(const tti_sheets *sheets, int *width, int *height);
 /* Where that is on the side, for the first, second ... page there. */
 tti_placed tti_sheets_place(const tti_sheets *sheets, int number);
+/* A line around that page: a little outside, where the printer can still print it. A drawing for
+ * the whole side: tti_sheets_whole() is where it belongs. */
+void tti_sheets_add_frame(const tti_sheets *sheets, int number, tti_drawing *drawing);
+tti_placed tti_sheets_whole(const tti_sheets *sheets);
 
 #endif

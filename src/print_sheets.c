@@ -224,6 +224,8 @@ void tti_sheets_side_size(const tti_sheets *sheets, int *width, int *height)
     turn(tti_sheets_is_wide(sheets), sheets->paper_width, sheets->paper_height, width, height);
 }
 
+static int is_beside(int edge) { return edge == TTI_EDGE_LEFT || edge == TTI_EDGE_RIGHT; }
+
 /* A side that lies across can come out turned to the left or to the right: that is up to the
  * printer. So the larger one of both counts. */
 int tti_sheets_margin_least(const tti_sheets *sheets, int edge)
@@ -231,8 +233,8 @@ int tti_sheets_margin_least(const tti_sheets *sheets, int edge)
     const int *needs = sheets->needs;
 
     if (tti_sheets_is_wide(sheets))
-        return edge == TTI_LEFT || edge == TTI_RIGHT ? larger(needs[TTI_ABOVE], needs[TTI_BELOW])
-                                                     : larger(needs[TTI_LEFT], needs[TTI_RIGHT]);
+        return is_beside(edge) ? larger(needs[TTI_EDGE_ABOVE], needs[TTI_EDGE_BELOW])
+                               : larger(needs[TTI_EDGE_LEFT], needs[TTI_EDGE_RIGHT]);
     return needs[sheets->is_upside_down ? edge ^ 1 : edge]; /* the one opposite */
 }
 
@@ -242,7 +244,7 @@ int tti_sheets_margin_most(const tti_sheets *sheets, int edge)
 
     tti_sheets_side_size(sheets, &width, &height);
     return larger(tti_sheets_margin_least(sheets, edge),
-                  ((edge == TTI_LEFT || edge == TTI_RIGHT ? width : height) - AREA_LEAST) / 2);
+                  ((is_beside(edge) ? width : height) - AREA_LEAST) / 2);
 }
 
 typedef struct {
@@ -262,9 +264,9 @@ static place inside(const tti_sheets *sheets, int with_margins)
             edges[i] = smaller(larger(edges[i], sheets->margins[i]),
                                tti_sheets_margin_most(sheets, i));
     }
-    return (place){edges[TTI_LEFT], edges[TTI_ABOVE],
-                   larger(1000, width - edges[TTI_LEFT] - edges[TTI_RIGHT]),
-                   larger(1000, height - edges[TTI_ABOVE] - edges[TTI_BELOW])};
+    return (place){edges[TTI_EDGE_LEFT], edges[TTI_EDGE_ABOVE],
+                   larger(1000, width - edges[TTI_EDGE_LEFT] - edges[TTI_EDGE_RIGHT]),
+                   larger(1000, height - edges[TTI_EDGE_ABOVE] - edges[TTI_EDGE_BELOW])};
 }
 
 /* A page has the room that it would have alone, however many share a side: so a text has the
@@ -323,4 +325,36 @@ tti_placed tti_sheets_place(const tti_sheets *sheets, int number)
     room.x += column * (room.width + across);
     room.y += row * (room.height + down);
     return fit(width, height, room);
+}
+
+tti_placed tti_sheets_whole(const tti_sheets *sheets)
+{
+    int width, height;
+
+    tti_sheets_side_size(sheets, &width, &height);
+    return (tti_placed){width, height, 0, 0, width};
+}
+
+void tti_sheets_add_frame(const tti_sheets *sheets, int number, tti_drawing *drawing)
+{
+    enum { LINE = 150, AROUND = 1000 };
+    tti_placed page = tti_sheets_place(sheets, number);
+    tti_placed whole = tti_sheets_whole(sheets);
+    place room = inside(sheets, 0);
+    place used = inside(sheets, 1);
+    int height = (int)((int64_t)page.shown_width * page.height / page.width);
+    /* Two pages beside each other each get their line, also where they stand close. */
+    int around = sheets->a_side == 1 ? AROUND
+                                     : smaller(AROUND, smaller(gap_in(used.width),
+                                                               gap_in(used.height)) / 3);
+    int left = larger(page.x - around, room.x);
+    int above = larger(page.y - around, room.y);
+    int right = smaller(page.x + page.shown_width + around, room.x + room.width);
+    int below = smaller(page.y + height + around, room.y + room.height);
+
+    tti_drawing_add(drawing, &(tti_drawn){.what = TTI_DRAWN_UNITS,
+                                          .numbers = {whole.width, whole.height}});
+    tti_drawing_add(drawing, &(tti_drawn){.what = TTI_DRAWN_BOX,
+                                          .numbers = {left, above, right - left, below - above,
+                                                      LINE, 0}});
 }

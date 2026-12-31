@@ -35,7 +35,7 @@ typedef struct {
     side *sides; /* of the shape that comes next */
     crossing *crossings; /* as many */
     int count, room;
-    int cover[TTI_PRINT_PAINT_MOST]; /* how much of each pixel of a row is in the shape: 0 to FULL */
+    int cover[TTI_PRINT_PAINT_MOST]; /* how much of each pixel of a row is in it: 0 to FULL */
     int is_failed;
 
     /* The letter that is being followed. */
@@ -403,7 +403,10 @@ static void paint_pixel(const painter *p, const tti_drawn *drawn, int x, int y, 
     *pixel = mix(*pixel, n[6], cover);
 }
 
-static int whole(int64_t length) { return (int)((length + FAR * (int64_t)2) / PIXEL) - 2 * (FAR / PIXEL); }
+static int whole(int64_t length)
+{
+    return (int)((length + FAR * (int64_t)2) / PIXEL) - 2 * (FAR / PIXEL);
+}
 
 static void paint_picture(const painter *p, const tti_drawn *drawn)
 {
@@ -461,8 +464,8 @@ static void set_place(painter *p)
     p->below = between(p->above, of_paper(p, placed->y + shown_height), height);
 }
 
-int tti_print_paint(const tti_print_painting *on, const tti_drawing *drawing, const tti_faces *faces,
-              const tti_placed *placed)
+int tti_print_paint(const tti_print_painting *on, const tti_drawing *drawing,
+                    const tti_faces *faces, const tti_placed *placed)
 {
     painter *p = calloc(1, sizeof *p);
     size_t at = 0;

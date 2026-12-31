@@ -193,6 +193,38 @@ static void check_full(void)
     fclose(file);
 }
 
+/* A page that stands on its head: that is said before anything else on it. */
+static void check_turned(void)
+{
+    tti_faces faces = {0};
+    tti_drawing drawing = {0};
+    FILE *file = tmpfile();
+    tti_pdf *pdf = tti_pdf_new(file, &faces);
+    const char *turn;
+    char *bytes;
+    long length;
+    int number, system_error;
+
+    CHECK(tti_faces_find(&faces, "", &number) == 0);
+    add_text(&drawing, number, 16, 0, 0, "turned", 6);
+    tti_pdf_page(pdf, 210000, 297000);
+    tti_pdf_turn(pdf);
+    tti_pdf_draw(pdf, &drawing, &a4);
+    tti_pdf_page_end(pdf);
+    tti_pdf_finish(pdf, "");
+    CHECK(tti_pdf_error(pdf, &system_error) == 0);
+    bytes = read_all(file, &length);
+    CHECK(occurs(bytes, length, "-1 0 0 -1 595.276 841.89 cm") == 1);
+    turn = strstr(bytes, "-1 0 0 -1 ");
+    CHECK(turn != NULL && strstr(turn, "[(turned)]TJ") != NULL);
+    check_objects(bytes, length);
+    free(bytes);
+    tti_pdf_free(pdf);
+    fclose(file);
+    tti_faces_free(&faces);
+    tti_drawing_free(&drawing);
+}
+
 /* More letters than fit into one font, and every kind of thing that can be drawn, with numbers
  * that make no sense. */
 static void check_much(void)
@@ -739,6 +771,7 @@ int main(int argc, char **argv)
     check_text();
     check_file();
     check_full();
+    check_turned();
     check_much();
     check_page(argv[1], argv[2]);
     check_part();

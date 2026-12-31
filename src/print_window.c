@@ -11,14 +11,17 @@
 static const char LOOKING[] = "Looking for printers...";
 static const char SAVE_AS[] = "Save as PDF file...";
 
-/* What is written on when no printer says anything else. */
+/* What is written on when no printer says anything else, and what stays white around it. */
 static const tti_paper usual_paper = {.label = "A4", .width = 210000, .height = 297000};
+static const int usual_margins[TTI_EDGES] = {[TTI_EDGE_LEFT] = 20000, [TTI_EDGE_RIGHT] = 10000,
+                                             [TTI_EDGE_ABOVE] = 15000, [TTI_EDGE_BELOW] = 15000};
 
 struct tti_print_window {
     int dialog; /* a handle, as all these */
     int printer, state, line, go, cancel;
-    int pages;
-    int is_ready; /* the button "Print" */
+    tti_print_preview preview;
+    int pages;     /* of the program, or TTI_PRINT_NOT_SAID and so on */
+    int is_ready;  /* the button "Print" */
     int was_ready; /* it could begin, at least once */
     int is_busy;   /* the pages are being made */
     int is_handed; /* the printer has them */
@@ -33,16 +36,25 @@ struct tti_print_window {
     int is_known;       /* and what it can do */
     int is_answered;    /* or why that is not known */
     tti_paper paper;    /* its texts belong to the printers, or to nobody */
+    tti_sheets sheets;
 };
 
 int tti_print_window_dialog(const tti_print_window *window) { return window->dialog; }
 
 int tti_print_window_is_file(const tti_print_window *window) { return window->is_file; }
 
-const tti_paper *tti_print_window_paper(const tti_print_window *window)
+const tti_sheets *tti_print_window_sheets(const tti_print_window *window)
 {
-    return &window->paper;
+    return &window->sheets;
 }
+
+int tti_print_window_wants_selection(const tti_print_window *window)
+{
+    (void)window;
+    return 0;
+}
+
+tti_print_preview *tti_print_window_preview(tti_print_window *window) { return &window->preview; }
 
 int tti_print_window_knows_paper(const tti_print_window *window)
 {
@@ -147,11 +159,46 @@ static void show_line(tti_print_window *window)
     }
 }
 
-void tti_print_window_count(tti_print_window *window, int count)
+/* ---- The pages on the paper ---- */
+
+static void show_preview(tti_print_window *window)
 {
+    tti_preview_set(&window->preview, &window->sheets, window->pages);
+}
+
+static void set_paper(tti_print_window *window, const tti_paper *paper)
+{
+    tti_sheets *sheets = &window->sheets;
+
+    window->paper = *paper;
+    sheets->paper_width = paper->width;
+    sheets->paper_height = paper->height;
+    sheets->needs[TTI_EDGE_LEFT] = paper->left;
+    sheets->needs[TTI_EDGE_RIGHT] = paper->right;
+    sheets->needs[TTI_EDGE_ABOVE] = paper->above;
+    sheets->needs[TTI_EDGE_BELOW] = paper->below;
+    for (int edge = 0; edge < TTI_EDGES; edge++) {
+        int least = tti_sheets_margin_least(sheets, edge);
+        sheets->margins[edge] = least > usual_margins[edge] ? least : usual_margins[edge];
+    }
+}
+
+static void begin_sheets(tti_print_window *window)
+{
+    window->sheets.a_side = 1;
+    window->sheets.percent = 100;
+    tti_ranges_all(&window->sheets.pages);
+    set_paper(window, &usual_paper);
+}
+
+void tti_print_window_count(tti_print_window *window, int count, int current)
+{
+    (void)current;
     window->pages = count;
-    if (!window->is_busy)
-        show_line(window);
+    if (window->is_busy)
+        return;
+    show_line(window);
+    show_preview(window);
 }
 
 void tti_print_window_say(tti_print_window *window, const char *text)
@@ -159,6 +206,7 @@ void tti_print_window_say(tti_print_window *window, const char *text)
     window->is_busy = 1;
     tt_set_enabled(window->go, 0);
     tt_set_enabled(window->printer, 0);
+    tti_preview_enable(&window->preview, 0);
     tt_set_text(window->line, text);
 }
 
@@ -214,7 +262,7 @@ static void choose_file(tti_print_window *window)
     forget_chosen(window);
     window->is_file = 1;
     window->is_known = window->is_answered = 0;
-    window->paper = usual_paper;
+    set_paper(window, &usual_paper);
 }
 
 static void choose_printer(tti_print_window *window, int number)
@@ -224,7 +272,7 @@ static void choose_printer(tti_print_window *window, int number)
 
     tti_printers_forget(window->printers);
     /* The paper of the old one goes away with its answer. */
-    window->paper = usual_paper;
+    set_paper(window, &usual_paper);
     forget_chosen(window);
     window->chosen = tti_text_copy(all[number].name);
     window->label = tti_text_copy(all[number].label);
@@ -272,7 +320,7 @@ static int take_news(tti_print_window *window, int news)
     case TTI_PRINTERS_NO_LIST: end_of_list(window, tti_printers_words(window->printers)); break;
     case TTI_PRINTERS_KNOWN:
         window->is_known = window->is_answered = 1;
-        window->paper = *paper_of(tti_printers_abilities(window->printers));
+        set_paper(window, paper_of(tti_printers_abilities(window->printers)));
         break;
     case TTI_PRINTERS_NOT_KNOWN: window->is_answered = 1; break;
     case TTI_PRINTERS_PRINTED: window->is_handed = 1; return TTI_PRINT_HANDED;
@@ -299,6 +347,7 @@ int tti_print_window_news(tti_print_window *window)
         show_list(window);
         show_state(window);
         show_line(window);
+        show_preview(window);
     }
     return result;
 }
@@ -317,6 +366,7 @@ int tti_print_window_event(tti_print_window *window, const tt_event *event, int 
     }
     if (event->type == TT_EVENT_PRESS && event->item == window->go)
         return window->is_ready ? TTI_PRINT_GO : TTI_PRINT_NOTHING; /* it was, a moment ago */
+    tti_preview_event(&window->preview, event);
     if (event->type != TT_EVENT_CHANGE || event->item != window->printer ||
         tt_value(window->printer, &value) != 0)
         return TTI_PRINT_NOTHING;
@@ -327,6 +377,7 @@ int tti_print_window_event(tti_print_window *window, const tt_event *event, int 
         choose_printer(window, value);
     show_state(window);
     show_line(window);
+    show_preview(window);
     return TTI_PRINT_NOTHING;
 }
 
@@ -346,6 +397,7 @@ static int add_items(tti_print_window *window)
     enum { WIDTH = 300, LIST = 340 };
     int grid = tt_grid(window->dialog, 3);
     int space;
+    int error;
 
     tt_label(grid, "Printer");
     window->printer = tt_dropdown(grid);
@@ -353,6 +405,11 @@ static int add_items(tti_print_window *window)
     tt_set_size(window->printer, LIST, 0);
     tt_set_size(window->state, WIDTH, 0);
     tt_weight(window->printer, 1, 0); /* so the columns beside it are no wider than they must */
+    grid = tt_grid(window->dialog, 1);
+    tt_weight(grid, 0, 1);
+    error = tti_preview_make(&window->preview, grid);
+    if (error < 0)
+        return error;
     grid = tt_grid(window->dialog, 3);
     space = tt_label(grid, "");
     tt_weight(space, 1, 0);
@@ -378,7 +435,7 @@ int tti_print_window_open(tti_print_window **made, int owner, const char *name, 
     if (strlen(title) > TTI_TITLE_MOST) /* the name is long enough to know what it is */
         snprintf(title, sizeof title, "Print");
     window->pages = TTI_PRINT_NOT_SAID;
-    window->paper = usual_paper;
+    begin_sheets(window);
     window->dialog = error = tt_dialog(owner, title);
     if (error >= 0)
         error = add_items(window);
@@ -389,6 +446,7 @@ int tti_print_window_open(tti_print_window **made, int owner, const char *name, 
     if (error >= 0) {
         show_list(window);
         show_line(window);
+        show_preview(window);
         error = tt_show(window->dialog);
     }
     if (error < 0) {
@@ -404,6 +462,7 @@ int tti_print_window_open(tti_print_window **made, int owner, const char *name, 
 void tti_print_window_free(tti_print_window *window)
 {
     tti_printers_stop(window->printers);
+    tti_preview_free(&window->preview);
     free(window->no_printers);
     forget_chosen(window);
     free(window);
