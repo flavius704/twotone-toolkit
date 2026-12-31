@@ -87,6 +87,7 @@ typedef struct {
     int tab_shown;  /* the page that was brought into view last, a handle */
     int tabs_width; /* the room there was at that time */
     int optional;   /* it goes away when the window is too narrow */
+    int hidden;     /* tt_set_shown(): the program has put it away */
     char *help;     /* for the line at the bottom of the window, or NULL */
     struct {
         int key, modifiers;

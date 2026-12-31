@@ -40,10 +40,10 @@ static int has_no_cell(const tti_item *item)
     return tti_item_is_menu(item->kind) || item->stands_behind != 0;
 }
 
-/* An optional item may have no place now. */
+/* An optional item may have no place now, and one that the program hides has none. */
 static int is_absent(const tti_item *item)
 {
-    return has_no_cell(item) || (item->optional && is_narrow);
+    return has_no_cell(item) || item->hidden || (item->optional && is_narrow);
 }
 
 /* Fills the grid row by row, in the order the items were made. A window or a panel is a
@@ -63,7 +63,7 @@ static void fill_grid(int grid)
         int fits = 0;
         if (has_no_cell(item))
             continue;
-        /* An optional item that is absent keeps its cell, or all others would move up. */
+        /* An item that is absent keeps its cell, or all others would move up. */
         tti_items[grid].own_sizes |= item->weighted | item->optional;
         while (!fits) {
             if (column + width > columns) {
@@ -117,7 +117,7 @@ static int stretches(int index)
     case TTI_GRID:
         for (int i = tti_items[index].first; i >= 0; i = tti_items[i].next)
             if (tti_items[i].weighted && tti_items[i].weight_rows > 0 &&
-                !has_no_cell(&tti_items[i]))
+                !has_no_cell(&tti_items[i]) && !tti_items[i].hidden)
                 return 1;
         return is_even(index);
     default: return 0;
@@ -188,10 +188,12 @@ static void need_own(int grid, int axis, track *tracks)
             tracks[last].need = greater(tracks[last].need, need_of(item, axis));
     }
     /* Where only absent items are, there is not even a gap. */
-    for (int i = tti_items[grid].first; i >= 0 && is_narrow; i = tti_items[i].next) {
+    for (int i = tti_items[grid].first; i >= 0; i = tti_items[i].next) {
         const tti_item *item = &tti_items[i];
         int first = first_of(item, axis);
-        for (int t = first; item->optional && t < first + span_of(grid, item, axis); t++)
+        if (has_no_cell(item) || !is_absent(item))
+            continue;
+        for (int t = first; t < first + span_of(grid, item, axis); t++)
             if (!tracks[t].used)
                 tracks[t].need = -TTI_GAP;
     }
@@ -296,7 +298,7 @@ static int need_inside(int index, int axis)
     for (int t = 0; t < count; t++)
         sum += tracks[t].need + (t > 0 ? TTI_GAP : 0);
     free(tracks);
-    return limited(sum);
+    return sum < 0 ? 0 : limited(sum); /* if all of it is absent, not even the gaps count */
 }
 
 /* All pages get the room of the largest one, so that nothing moves when another
@@ -696,6 +698,8 @@ static void put(int index, int axis, int start, int length)
 /* What stands behind an option goes away together with it. */
 static int is_hidden(const tti_item *item)
 {
+    if (item->hidden)
+        return 1;
     if (item->stands_behind != 0)
         item = &tti_items[tti_item_find(item->stands_behind)];
     return is_absent(item);

@@ -275,17 +275,24 @@ static int is_open(int item)
     return 1;
 }
 
-/* Is it in a part that went away because the window is too narrow? */
+/* Is it in a part that the program hides, or that went away because the window is too
+ * narrow? */
 static int is_left_out(int item)
 {
-    if (!tti_windows[tti_items[item].window].is_narrow)
-        return 0;
-    if (tti_items[item].stands_behind != 0)
-        item = tti_item_find(tti_items[item].stands_behind);
-    while (item >= 0 && !tti_items[item].optional)
-        item = tti_items[item].parent;
-    return item >= 0;
+    int narrow = tti_windows[tti_items[item].window].is_narrow;
+
+    while (item >= 0) {
+        if (tti_items[item].hidden || (tti_items[item].optional && narrow))
+            return 1;
+        /* What stands behind an option goes away together with it. */
+        item = tti_items[item].stands_behind != 0 ? tti_item_find(tti_items[item].stands_behind)
+                                                  : tti_items[item].parent;
+    }
+    return 0;
 }
+
+/* Can the user see it, at least after scrolling? */
+static int is_present(int item) { return !is_left_out(item) && is_open(item); }
 
 static int can_focus(int item)
 {
@@ -449,6 +456,23 @@ static int is_in(int item, int outer)
     return item == outer;
 }
 
+/* What cannot be seen any more cannot be held either. */
+static void let_go_of_unseen(int window)
+{
+    int menu = tti_menu_window() < 0 ? -1 : tti_windows[tti_menu_window()].item;
+
+    if (menu >= 0 && tti_items[menu].kind == TTI_CONTEXT)
+        menu = tti_items[menu].belongs_to;
+    if (held.item >= 0 && !is_present(held.item))
+        tti_input_let_go();
+    if (key_held.item >= 0 && !is_present(key_held.item))
+        let_key_go();
+    if (menu >= 0 && !is_present(menu))
+        tti_menu_close();
+    if (tti_windows[window].hovered >= 0 && !is_present(tti_windows[window].hovered))
+        tti_windows[window].hovered = -1;
+}
+
 /* Whoever changes to another document wants to go on writing there. */
 void tti_input_enter_page(int pages)
 {
@@ -469,13 +493,7 @@ void tti_input_open_page(int pages, int number)
     if (tti_items[pages].value == number)
         return;
     tti_items[pages].value = number;
-    /* What cannot be seen any more cannot be held or have the focus. */
-    if (held.item >= 0 && !is_open(held.item))
-        tti_input_let_go();
-    if (key_held.item >= 0 && !is_open(key_held.item))
-        let_key_go();
-    if (tti_menu_window() >= 0 && !is_open(tti_windows[tti_menu_window()].item))
-        tti_menu_close();
+    let_go_of_unseen(tti_items[pages].window);
     if (w->focus >= 0 && !is_open(w->focus))
         set_focus(tti_items[pages].window, pages, w->focus_shown);
     if (tti_items[pages].tabs != 0 && was_inside)
@@ -509,6 +527,16 @@ void tti_input_remove(int item)
             w->coloured -= tti_items[i].kind == TTI_PICTURE;
             w->coloured -= tti_items[i].has_colours;
         }
+}
+
+void tti_input_hidden(int item)
+{
+    int window = tti_items[item].window;
+    int focus = tti_windows[window].focus;
+
+    let_go_of_unseen(window);
+    if (focus >= 0 && is_left_out(focus))
+        set_focus(window, -1, 0);
 }
 
 void tti_input_disabled(int item)
@@ -549,10 +577,12 @@ static int open_page_number(int pages, int number)
 static int around(int window, int item, int kind)
 {
     for (int i = item; i >= 0; i = tti_items[i].parent)
-        if (tti_items[i].kind == kind && (kind != TTI_SCROLL || tti_items[i].has_bar))
+        if (tti_items[i].kind == kind && (kind != TTI_SCROLL || tti_items[i].has_bar) &&
+            !is_left_out(i))
             return i;
     for (int i = tti_item_after_open(tti_windows[window].item); i >= 0; i = tti_item_after_open(i))
-        if (tti_items[i].kind == kind && (kind != TTI_SCROLL || tti_items[i].has_bar))
+        if (tti_items[i].kind == kind && (kind != TTI_SCROLL || tti_items[i].has_bar) &&
+            !is_left_out(i))
             return i;
     return -1;
 }
@@ -1440,9 +1470,6 @@ void tti_key_simplify(int *key, int *modifiers)
     if (!is_letter(*key) || !(*modifiers & (TT_CTRL | TT_ALT)))
         *modifiers &= ~TT_SHIFT;
 }
-
-/* Can the user see it, at least after scrolling? */
-static int is_present(int item) { return !is_left_out(item) && is_open(item); }
 
 /* A context menu is where the item is that it belongs to. */
 static int owner_of(int item)

@@ -475,7 +475,10 @@ static void call_something(void)
         check(below(2) ? tt_set_help(any_handle(), any_text())
                        : tt_set_status(any_handle(), any_text(), any_text()));
         break;
-    case 88: check(tt_set_optional(any_handle(), below(3))); break;
+    case 88:
+        check(below(2) ? tt_set_optional(any_handle(), below(3))
+                       : tt_set_shown(any_handle(), below(3)));
+        break;
     case 89:
         check(below(2) ? tt_set_entry_heading(any_handle(), any_entry(), below(2))
               : below(2) ? tt_set_entry_line(any_handle(), any_entry(), below(2))

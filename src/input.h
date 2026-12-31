@@ -59,6 +59,8 @@ int tti_input_keyboard_came(int window);
 void tti_input_show_keyboard(void);
 /* The program disabled this item, or took its entries away: nobody holds it. */
 void tti_input_disabled(int item);
+/* The program hides this item. What is in it does not have the focus any more either. */
+void tti_input_hidden(int item);
 
 /* TTI_PRESSED and so on, for painting an item. */
 int tti_input_state(int item);

@@ -281,6 +281,11 @@ TT_PUBLIC int tt_weight(int item, int columns, int rows);
  * back when there is room. When a window opens, there is. A grid with such an item has
  * columns and rows of their own sizes, as with tt_weight(). */
 TT_PUBLIC int tt_set_optional(int item, int optional);
+/* 0 hides an item with all that is in it, and 1 shows it again. While it is hidden, it takes
+ * no room, and neither the pointer nor a key reaches it. The others do not change their
+ * places in the grid. In one where all cells have the same size, the cell stays empty. Not for
+ * windows, pages and menus. */
+TT_PUBLIC int tt_set_shown(int item, int shown);
 /* The least size, in logical units, if it should be larger than the item needs. Of
  * a window it is the size it opens with, so it has no effect after tt_show(), and the
  * user can make the window smaller. Use it for scrolled areas. These take about 140 for the

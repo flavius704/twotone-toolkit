@@ -443,6 +443,24 @@ int tt_set_optional(int handle, int optional)
     return 0;
 }
 
+int tt_set_shown(int handle, int shown)
+{
+    int item = tti_find_own(handle);
+
+    if (item < 0)
+        return item;
+    if (tti_items[item].parent < 0 || tti_items[item].kind == TTI_PAGE ||
+        tti_item_is_of_menu(tti_items[item].kind))
+        return TT_ERROR_HANDLE;
+    if (tti_items[item].hidden == (shown == 0))
+        return 0;
+    tti_items[item].hidden = shown == 0;
+    if (!shown)
+        tti_input_hidden(item);
+    tti_window_arrange(tti_items[item].window);
+    return 0;
+}
+
 static int has_text(int kind)
 {
     switch (kind) {

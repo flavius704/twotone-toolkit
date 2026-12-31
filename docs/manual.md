@@ -294,7 +294,7 @@ int tt_line(int parent);
 
 What stands directly in a window, a panel or a page is as wide as that. They can lie in each
 other, up to 8 deep. How large everything is follows from the texts and from
-the font. Four functions change that:
+the font. These functions change that:
 
 ```c
 int tt_weight(int item, int columns, int rows);
@@ -302,6 +302,7 @@ int tt_span(int item, int columns, int rows);
 int tt_set_size(int item, int width, int height);
 int tt_window_size(int window, int *width, int *height);
 int tt_set_optional(int item, int optional);
+int tt_set_shown(int item, int shown);
 ```
 
 - `tt_weight()` says who gets the space that is left over. Without it, all cells of a grid are
@@ -322,6 +323,10 @@ int tt_set_optional(int item, int optional);
   own, and its bar stands at the edge of the page. So a page with a lot in it scrolls in a small
   window.
 - `tt_set_optional()`: this item goes away while the window is too narrow for all.
+- `tt_set_shown(item, 0)` hides an item with all that is in it, and 1 shows it again. While it is
+  hidden, it takes no room, and neither the pointer nor a key reaches it. If it had the keyboard,
+  nothing has it afterwards. The others keep their columns and rows, and in a grid whose cells are
+  all equal, the empty cell stays, too. It is not for windows, pages and menus.
 
 `tt_span()` and `tt_set_optional()` are only for what stands directly in a grid.
 

@@ -656,6 +656,102 @@ static void check_optional_height(void)
     CHECK(is_drawn_completely() && tt_close(own) == 0);
 }
 
+/* What the program hides takes no room, and nobody reaches it. */
+static void check_shown(void)
+{
+    int grid = tt_grid(window, 3);
+    int side = tt_panel(grid, "Side");
+    int inside = tt_button(side, "In the panel");
+    int choice = tt_dropdown(side);
+    int middle = tt_button(grid, "Middle");
+    int last_one = tt_button(grid, "Last");
+    int below = tt_label(window, "Below");
+    int pages = tt_pages(window);
+    int page = tt_page(pages, "Page");
+    int menu = tt_context_menu(inside);
+    const tti_window *w = &tti_windows[tti_window_find(window)];
+    tti_rect before[2];
+
+    tt_weight(middle, 1, 0);
+    tt_menu_item(menu, "Entry");
+    CHECK(tt_add(choice, "One") == 0 && tt_set_key(inside, 'k', TT_CTRL) == 0);
+    CHECK(tt_set_shown(window, 0) == TT_ERROR_HANDLE && tt_set_shown(page, 0) == TT_ERROR_HANDLE);
+    CHECK(tt_set_shown(menu, 0) == TT_ERROR_HANDLE && tt_set_shown(0, 0) == TT_ERROR_HANDLE);
+    settle();
+    before[0] = it(middle)->rect;
+    before[1] = it(below)->rect;
+    CHECK(before[0].x > TTI_MARGIN);
+
+    /* The user can be holding it, or can have opened its menu. */
+    CHECK(tt_set_focus(inside) == 0);
+    point(TTI_PRESS, inside);
+    CHECK(state(inside) & TTI_PRESSED);
+    CHECK(tt_set_shown(side, 0) == 0 && w->focus < 0 && !(state(inside) & TTI_PRESSED));
+    settle();
+    point(TTI_RELEASE, inside);
+    CHECK(pressed() == 0);
+    CHECK(it(middle)->rect.x == TTI_MARGIN && it(inside)->view.width == 0);
+    CHECK(it(last_one)->rect.x > it(middle)->rect.x && is_drawn_completely());
+    key(window, 'k', TT_CTRL);
+    CHECK(pressed() == 0 && tt_set_focus(inside) == TT_ERROR_VALUE);
+    for (int i = 0; i < 5; i++) {
+        key(window, TT_KEY_TAB, 0);
+        CHECK(!has_frame(inside) && !has_frame(choice));
+    }
+
+    CHECK(tt_set_shown(side, 1) == 0);
+    settle();
+    CHECK(memcmp(&before[0], &it(middle)->rect, sizeof before[0]) == 0 && is_drawn_completely());
+    key(window, 'k', TT_CTRL);
+    CHECK(pressed() == inside);
+    right(middle_of(inside).x, middle_of(inside).y);
+    CHECK(tti_menu_window() >= 0 && tt_set_shown(side, 0) == 0 && tti_menu_window() < 0);
+    CHECK(tt_set_shown(side, 1) == 0);
+    settle();
+    point(TTI_PRESS, choice);
+    CHECK(tti_menu_window() >= 0 && tt_set_shown(choice, 0) == 0 && tti_menu_window() < 0);
+    settle();
+
+    /* All that is in a row, or all of a grid: then not even the gap stays. */
+    CHECK(tt_set_shown(grid, 0) == 0);
+    settle();
+    CHECK(it(below)->rect.y == TTI_MARGIN && is_drawn_completely());
+    CHECK(tt_set_shown(grid, 1) == 0 && tt_set_shown(side, 0) == 0);
+    CHECK(tt_set_shown(middle, 0) == 0 && tt_set_shown(last_one, 0) == 0);
+    settle();
+    CHECK(it(grid)->need_width == 0 && it(grid)->need_height == 0 && is_drawn_completely());
+    CHECK(tt_set_shown(side, 1) == 0 && tt_set_shown(choice, 1) == 0);
+    CHECK(tt_set_shown(middle, 1) == 0 && tt_set_shown(last_one, 1) == 0);
+    settle();
+    CHECK(memcmp(&before[1], &it(below)->rect, sizeof before[1]) == 0 && is_drawn_completely());
+}
+
+/* Where all cells have the same size, the others keep theirs. And an item behind an option
+ * can go without the option. */
+static void check_shown_even(void)
+{
+    int grid = tt_grid(window, 2);
+    int left = tt_button(grid, "Left");
+    int second = tt_button(grid, "Right");
+    int options = tt_options(window, 1);
+    int field = tt_field(window, "");
+    tti_rect before;
+
+    CHECK(tt_add(options, "Usual") == 0 && tt_add(options, "Own") == 1);
+    CHECK(tt_set_entry_item(options, 1, field) == 0);
+    settle();
+    before = it(second)->rect;
+    CHECK(it(field)->view.width > 0);
+    CHECK(tt_set_shown(left, 0) == 0 && tt_set_shown(field, 0) == 0);
+    settle();
+    CHECK(memcmp(&before, &it(second)->rect, sizeof before) == 0);
+    CHECK(it(left)->view.width == 0 && it(field)->view.width == 0 && it(options)->view.width > 0);
+    CHECK(tt_set_focus(field) == TT_ERROR_VALUE && is_drawn_completely());
+    CHECK(tt_set_shown(field, 1) == 0 && tt_set_shown(options, 0) == 0);
+    settle();
+    CHECK(it(field)->view.width == 0 && tt_set_focus(field) == TT_ERROR_VALUE);
+}
+
 static void with_window(void (*check)(void))
 {
     window = tt_window("Asking", TT_COLOURS_2);
@@ -680,6 +776,8 @@ int main(void)
     with_window(check_careful);
     with_window(check_optional);
     with_window(check_optional_height);
+    with_window(check_shown);
+    with_window(check_shown_even);
     tt_quit();
     return check_failures != 0;
 }
