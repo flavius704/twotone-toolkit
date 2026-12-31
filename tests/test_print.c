@@ -2084,6 +2084,20 @@ static void check_trying(void)
     CHECK(value_of(beside(job, "Pages a sheet", TTI_OPTIONS)) == 1);
     give_up(job);
 
+    /* The same the other way round. */
+    write_remembered("printer-first", "pages-a-side 2\n");
+    write_remembered("file", "pages-a-side 4\n");
+    tti_memory_forget();
+    job = start_again("notes.txt");
+    take_printer(job, "Save as PDF");
+    CHECK(value_of(beside(job, "Pages a sheet", TTI_OPTIONS)) == 2);
+    paper = beside(job, "Paper", TTI_DROPDOWN);
+    take(job, PAPER, paper, "A5");
+    take(job, PAPER, paper, "A4");
+    take_printer(job, "The first, \xC4\x85");
+    CHECK(value_of(beside(job, "Pages a sheet", TTI_OPTIONS)) == 1);
+    give_up(job);
+
     /* A paper that no PDF file can have here. */
     write_remembered("file", "own-width 2000\nown-height 2000\n");
     tti_memory_forget();

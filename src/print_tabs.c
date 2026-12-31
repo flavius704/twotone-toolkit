@@ -351,8 +351,7 @@ static int choose_paper(int number, const tti_print_facts *facts)
     /* The usual one is no wish, as with tti_wish_choose(): who only tried another paper has
      * changed nothing. */
     error = tti_wish_set(facts->wishes, "media",
-                         facts->now != NULL && number == facts->now->usual_paper
-                             ? NULL : all[number].name);
+                         number == tti_wishes_usual_paper(facts->now) ? NULL : all[number].name);
     return error < 0 ? error : 1;
 }
 

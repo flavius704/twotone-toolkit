@@ -1592,7 +1592,8 @@ static int holder_key(int window, int key, int modifiers)
             open_page_beside(item, modifiers & TT_SHIFT);
         return item >= 0;
     }
-    if (key >= '1' && key <= '9' && modifiers == TT_ALT)
+    /* On some keyboards digits need Shift. */
+    if (key >= '1' && key <= '9' && (modifiers & ~TT_SHIFT) == TT_ALT)
         return open_page_number(around(window, w->focus, TTI_PAGES), key - '1');
     if (key == TT_KEY_PAGE_UP || key == TT_KEY_PAGE_DOWN) {
         item = around(window, w->focus, modifiers == TT_CTRL ? TTI_PAGES : TTI_SCROLL);

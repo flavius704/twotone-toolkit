@@ -1028,41 +1028,31 @@ static void end_send(wayland_send_job *job)
     memset(job, 0, sizeof *job);
 }
 
-/* Whether the other end of a pipe has done something within a moment. */
-static int moves_soon(int fd, short what)
-{
-    struct pollfd end = {fd, what, 0};
-
-    return poll(&end, 1, MOMENT) > 0;
-}
-
-/* Something came or went during the last turn, so it is worth coming back at once. */
+/* Something came or went a short time ago, so it is worth coming back at once. */
 static int is_moving(int64_t until)
 {
     return tti_clock_ms() < until - PATIENCE + 2 * TURN;
 }
 
-static void continue_send(wayland_send_job *job)
+/* One part, as much as the pipe takes at once. 0: it takes nothing now. */
+static int send_part(wayland_send_job *job)
 {
-    int64_t turn_ends = tti_clock_ms() + TURN;
+    int64_t length;
+    const char *bytes = tti_pieces_at(&job->text, job->done, &length);
+    ssize_t written = write_quietly(job->fd, bytes, (size_t)length);
 
-    while (job->done < job->text.length) {
-        int64_t length;
-        const char *bytes = tti_pieces_at(&job->text, job->done, &length);
-        ssize_t written = write_quietly(job->fd, bytes, (size_t)length);
-        if (written > 0) {
-            job->done += written;
-            job->until = tti_clock_ms() + PATIENCE;
-        } else if (written < 0 && errno == EAGAIN && tti_clock_ms() < job->until) {
-            if (!moves_soon(job->fd, POLLOUT))
-                return;
-        } else if (written >= 0 || errno != EINTR) {
-            break;
-        }
-        if (job->done < job->text.length && tti_clock_ms() >= turn_ends)
-            return;
+    if (written > 0) {
+        job->done += written;
+        job->until = tti_clock_ms() + PATIENCE;
+        if (job->done < job->text.length)
+            return 1;
+    } else if (written < 0 && errno == EINTR) {
+        return 1;
+    } else if (written < 0 && errno == EAGAIN && tti_clock_ms() < job->until) {
+        return 0;
     }
     end_send(job);
+    return 1;
 }
 
 /* No waiting, and not for programs that ours starts. */
@@ -1090,7 +1080,6 @@ static void start_send(int which, int fd)
     job->done = 0;
     job->fd = fd;
     job->until = tti_clock_ms() + PATIENCE;
-    continue_send(job);
     keep_pulse();
 }
 
@@ -1105,28 +1094,24 @@ static void close_answer(void)
     answer.is_open = 0;
 }
 
-static void continue_answer(void)
+/* The same for the text that we get. */
+static int take_part(void)
 {
-    int64_t turn_ends = tti_clock_ms() + TURN;
+    ssize_t count = read(answer.fd, answer_bytes, sizeof answer_bytes);
 
-    while (answer.is_open && tti_clock_ms() < turn_ends) {
-        ssize_t count = read(answer.fd, answer_bytes, sizeof answer_bytes);
-        if (count > 0) {
-            answer.until = tti_clock_ms() + PATIENCE;
-            if (tti_clipboard_part(answer_bytes, (int)count))
-                continue;
-            count = 0; /* no more is wanted */
-        }
-        if (count < 0 && errno == EINTR)
-            continue;
-        if (count < 0 && errno == EAGAIN && tti_clock_ms() < answer.until) {
-            if (!moves_soon(answer.fd, POLLIN))
-                return;
-            continue;
-        }
-        close_answer();
-        tti_clipboard_end(count == 0);
+    if (count > 0) {
+        answer.until = tti_clock_ms() + PATIENCE;
+        if (tti_clipboard_part(answer_bytes, (int)count))
+            return 1;
+        count = 0; /* no more is wanted */
+    } else if (count < 0 && errno == EINTR) {
+        return 1;
+    } else if (count < 0 && errno == EAGAIN && tti_clock_ms() < answer.until) {
+        return 0;
     }
+    close_answer();
+    tti_clipboard_end(count == 0);
+    return 1;
 }
 
 static int has_transfers(void)
@@ -1137,20 +1122,43 @@ static int has_transfers(void)
     return answer.is_open;
 }
 
-static int has_moving_transfers(void)
+/* The pipes of those that are moving. Nobody waits for the others. */
+static int moving_transfers(struct pollfd pipes[SENDS_MOST + 1])
 {
+    int count = 0;
+
     for (int i = 0; i < SENDS_MOST; i++)
         if (sends[i].text.length != 0 && is_moving(sends[i].until))
-            return 1;
-    return answer.is_open && is_moving(answer.until);
+            pipes[count++] = (struct pollfd){sends[i].fd, POLLOUT, 0};
+    if (answer.is_open && is_moving(answer.until))
+        pipes[count++] = (struct pollfd){answer.fd, POLLIN, 0};
+    return count;
 }
 
+/* Whether another program has done something within a moment. */
+static int moves_soon(void)
+{
+    struct pollfd pipes[SENDS_MOST + 1];
+    int count = moving_transfers(pipes);
+
+    return count > 0 && poll(pipes, (nfds_t)count, MOMENT) > 0;
+}
+
+/* All of them share one turn, and each gets one part after the other, so that neither many of
+ * them nor a fast one hold up the rest. */
 static void continue_transfers(void)
 {
-    for (int i = 0; i < SENDS_MOST; i++)
-        if (sends[i].text.length != 0)
-            continue_send(&sends[i]);
-    continue_answer();
+    int64_t turn_ends = tti_clock_ms() + TURN;
+    int has_moved;
+
+    do {
+        has_moved = 0;
+        for (int i = 0; i < SENDS_MOST; i++)
+            if (sends[i].text.length != 0)
+                has_moved |= send_part(&sends[i]);
+        if (answer.is_open)
+            has_moved |= take_part();
+    } while (tti_clock_ms() < turn_ends && (has_moved || moves_soon()));
 }
 
 static void data_source_target(void *data, struct wl_data_source *source, const char *type)
@@ -1383,7 +1391,9 @@ static void keep_pulse(void)
  * on, too: a new picture that is due may fail for want of memory. */
 static int wayland_patience(void)
 {
-    if (has_moving_transfers())
+    struct pollfd pipes[SENDS_MOST + 1];
+
+    if (moving_transfers(pipes) > 0)
         return 0;
     return has_transfers() || (repeat.code >= 0 && pulse == NULL) ? 20 : -1;
 }

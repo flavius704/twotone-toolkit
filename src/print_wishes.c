@@ -309,7 +309,7 @@ int tti_own_paper(const tti_abilities *now, int least[2], int most[2])
 }
 
 /* A printer without a size of its own to begin with gets A4, if it has that. */
-static int usual_paper(const tti_abilities *now)
+int tti_wishes_usual_paper(const tti_abilities *now)
 {
     const tti_paper *a4 = &file_papers[FILE_A4];
 
@@ -334,7 +334,7 @@ int tti_wishes_paper_number(const tti_wishes *wishes, const tti_abilities *now)
     for (int i = 0; wish != NULL && i < count; i++)
         if (strcmp(all[i].name, wish) == 0)
             return i;
-    return usual_paper(now);
+    return tti_wishes_usual_paper(now);
 }
 
 static int larger(int a, int b) { return a > b ? a : b; }

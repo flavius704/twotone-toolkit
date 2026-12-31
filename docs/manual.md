@@ -397,8 +397,9 @@ numbers of those behind a page change when it is removed, but the handles stay a
 
 Long titles are shortened, and arrows appear at both ends of the row if there are too many tabs. The
 user can also change the page with Ctrl+Tab, or with Ctrl and Page Up or Page Down, and Alt+1 to
-Alt+9 open one of the first nine. If such pages are all that the window holds, they fill it to its
-edges, and so does a text area, a list, a table, a log or a picture that is alone on its page.
+Alt+9 open one of the first nine (where digits need AltGr, the number pad does it, too). If such
+pages are all that the window holds, they fill it to its edges, and so does a text area, a list, a
+table, a log or a picture that is alone on its page.
 
 ## 6. Parts to press and choose
 

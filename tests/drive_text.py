@@ -246,6 +246,30 @@ def much(user):
     program.empty()
 
 
+def many(whole, slow):
+    """Eight slow programs take our text at the same moment, as many as we serve at once. They
+    share one turn: our windows do not wait eight times as long."""
+    with tempfile.TemporaryDirectory() as folder:
+        files = [open(os.path.join(folder, str(i)), "w+b") for i in range(8)]
+        taken = [start(other_program(False, *TAKE), env=slow, stdout=file) for file in files]
+        times = []
+        end = clock() + 20
+        while any([one.poll() is None for one in taken]):
+            asked = clock()
+            program.ask()
+            times.append(clock() - asked)
+            if clock() > end:
+                sys.exit("eight slow programs did not get our text")
+        for file in files:
+            file.seek(0)
+            if file.read() != whole:
+                sys.exit("one of eight slow programs did not get the whole text")
+            file.close()
+    usual = sorted(times)[len(times) // 2]
+    if usual > 0.04:
+        sys.exit(f"with eight slow programs an answer takes {usual * 1000:.0f} ms")
+
+
 def slowly(user):
     """The other program is a little late with every small part. We go on as soon as it does, and
     not only with the next picture: that would take ten times as long."""
@@ -270,6 +294,7 @@ def slowly(user):
         # Once for what we copied, once for what we pasted, once for what we gave away.
         if not os.path.exists(used) or os.path.getsize(used) != 3:
             print("Not tested, because wl-clipboard does not use cat: slow programs")
+        many(whole + b"x", slow)
     user.do("key Tab shift")
     program.empty()
 

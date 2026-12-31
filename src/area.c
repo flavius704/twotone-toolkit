@@ -176,14 +176,15 @@ static void work_later(const tti_item *item)
         has_work = 1;
 }
 
-/* In a text with both kinds of line breaks, what is written gets the more common one. */
+/* What is written gets the more common kind of line break. If there are as many of both, or none
+ * at all, it stays as it is. */
 void tti_area_choose_break(int index)
 {
     tti_field *field = tti_items[index].field;
     int64_t all = tti_breaks_lines(&field->breaks) - 1;
     int64_t returns = tti_breaks_returns(&field->breaks);
 
-    if (returns > 0 && returns * 2 != all)
+    if (all > 0 && returns * 2 != all)
         field->editor.with_return = returns * 2 > all;
 }
 

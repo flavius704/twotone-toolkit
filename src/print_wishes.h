@@ -65,6 +65,8 @@ int tti_wishes_time_is_wrong(const tti_wishes *wishes, const tti_abilities *now)
 
 /* The papers there are, and the one that is wanted. Its texts belong to somebody else. */
 const tti_paper *tti_papers_of(const tti_abilities *now, int *count);
+/* The one that is taken without a wish. */
+int tti_wishes_usual_paper(const tti_abilities *now);
 int tti_wishes_paper_number(const tti_wishes *wishes, const tti_abilities *now); /* or -1: own */
 tti_paper tti_wishes_paper(const tti_wishes *wishes, const tti_abilities *now);
 /* The smallest and the largest width and height of an own one. 0: there is none. */

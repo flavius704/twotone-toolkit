@@ -155,8 +155,10 @@ static void check_documents(void)
     CHECK(tti_windows[place_of(window)].focus == find(area[0]));
     key(window, '1', TT_ALT); /* it is open, so nothing has changed */
     key(window, '4', TT_ALT); /* there are three */
-    key(window, '3', TT_ALT | TT_SHIFT);
+    key(window, '3', TT_ALT | TT_CTRL);
     CHECK(last(TT_EVENT_CHANGE) == 0 && value() == 0);
+    key(window, '2', TT_ALT | TT_SHIFT); /* a keyboard where digits need Shift */
+    CHECK(last(TT_EVENT_CHANGE) == pages && value() == 1);
     key(window, '3', TT_ALT);
     CHECK(last(TT_EVENT_CHANGE) == pages && value() == 2);
     click(TTI_TAB_CROSS, page[1]);

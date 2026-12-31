@@ -247,6 +247,14 @@ static void check_line_ending(void)
     check_common_break("a\r\nb\nc\nd", TT_LINES_LF);
     check_common_break("a\r\nb\nc", TT_LINES_CRLF); /* as many: the first one */
     check_common_break("a\nb\r\nc", TT_LINES_LF);
+    /* All lines of the more common kind go. */
+    begin("a\r\nb\r\nc\nd");
+    CHECK(tt_select(area, 0, 6) == 0 && tt_set_focus(area) == 0);
+    key(window, TT_KEY_DELETE, 0);
+    look();
+    CHECK(is_text("c\nd") && now.line_ending == TT_LINES_LF && !now.mixed);
+    key(window, TT_KEY_ENTER, 0);
+    CHECK(is_text("\nc\nd"));
     /* What Enter writes from now on, also in an empty text. */
     begin("");
     CHECK(tt_set_line_ending(area, TT_LINES_CRLF) == 0 && tt_set_focus(area) == 0);

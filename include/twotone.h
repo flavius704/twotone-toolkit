@@ -711,7 +711,8 @@ TT_PUBLIC int tt_draw_picture(int on, int x, int y, int width, int height, int f
 
 /* Draws what changed, then waits for an event.
  * Returns 1 with an event, 0 when the time is over, or an error.
- * -1 waits for ever, 0 does not wait. */
+ * -1 waits for ever, 0 does not wait. On Wayland, while a large text is on its way to or from
+ * another program, each call may work on that for about 10 milliseconds. */
 TT_PUBLIC int tt_wait(tt_event *event, int timeout_ms);
 /* Makes tt_wait() return TT_EVENT_WAKE. May be called from any thread and from
  * a signal handler. Several calls may arrive as one event. */
