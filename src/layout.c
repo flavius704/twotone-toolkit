@@ -503,6 +503,26 @@ static int least_seen(const tti_item *item, int edges)
     return greater(wish, TTI_SCROLL_LEAST / 2);
 }
 
+/* How far an item on a picture stays away from the edges of it. */
+static int margin_over(int axis)
+{
+    return axis == ACROSS ? TTI_GAP : TTI_OVER_ABOVE + TTI_GAP;
+}
+
+/* What lies on a picture has to fit on it, or the user could not reach all of it. */
+static int need_picture(const tti_item *picture, int axis)
+{
+    int need = need_leaf(picture, axis);
+
+    if (picture->first < 0)
+        return need;
+    measure(picture->first, axis);
+    if (tti_items[picture->first].hidden)
+        return need;
+    return greater(need, limited((int64_t)need_of(&tti_items[picture->first], axis) +
+                                 TTI_GAP + margin_over(axis) + 2 * tti_layout_frame(picture)));
+}
+
 /* Items lie in each other, but only TTI_DEPTH_MOST deep. */
 static void measure(int index, int axis)
 {
@@ -519,6 +539,8 @@ static void measure(int index, int axis)
         need = need_pages(index, axis);
     else if (tti_item_holds_items(item->kind))
         need = need_inside(index, axis);
+    else if (item->kind == TTI_PICTURE)
+        need = need_picture(item, axis);
     else
         need = need_leaf(item, axis);
     edges_of(item, axis, &before, &after);
@@ -659,6 +681,29 @@ static void put_scroll(int index, int start, int length)
     put_inside(index, DOWN, start - item->offset, greater(item->content, length));
 }
 
+/* What lies on a picture is no larger than it needs: the picture is what counts. */
+static void put_over(const tti_item *picture, int axis)
+{
+    tti_rect body = tti_layout_body(picture);
+    int start = axis == ACROSS ? body.x : body.y;
+    int length = axis == ACROSS ? body.width : body.height;
+    int room = length - TTI_GAP - margin_over(axis);
+    int size = greater(lesser(need_of(&tti_items[picture->first], axis), room), 0);
+
+    if (axis == ACROSS)
+        put(picture->first, axis, start + (length - size) / 2, size);
+    else
+        put(picture->first, axis, start + length - margin_over(axis) - size, size);
+}
+
+tti_rect tti_layout_over(const tti_item *picture)
+{
+    if (picture->first < 0 || tti_items[picture->first].hidden)
+        return (tti_rect){0, 0, 0, 0};
+    return tti_rect_common(tti_rect_grown(tti_items[picture->first].rect, TTI_GAP),
+                           tti_layout_body(picture));
+}
+
 static void put(int index, int axis, int start, int length)
 {
     tti_item *item = &tti_items[index];
@@ -687,6 +732,8 @@ static void put(int index, int axis, int start, int length)
         put_scroll(index, start, length);
     else if (tti_item_holds_items(item->kind))
         put_inside(index, axis, start, length);
+    else if (item->kind == TTI_PICTURE && item->first >= 0)
+        put_over(item, axis);
     else if (item->kind == TTI_OPTIONS && item->beside != 0)
         put_beside(item, axis);
     else if (item->field != NULL && axis == DOWN)
@@ -714,6 +761,8 @@ static void show(int index, tti_rect view)
     item->view = view;
     if (item->kind == TTI_PANEL || item->kind == TTI_SCROLL || item->kind == TTI_PAGES)
         view = tti_rect_common(view, tti_layout_inside(item));
+    if (item->kind == TTI_PICTURE)
+        view = tti_rect_common(view, tti_layout_body(item));
     for (int i = item->first; i >= 0; i = tti_items[i].next) {
         int hidden = (item->kind == TTI_PAGES && number++ != item->value) ||
                      is_hidden(&tti_items[i]);

@@ -129,6 +129,8 @@ void tti_image_draw(tti_picture *picture, const tti_item *item, int state)
     picture->clip = tti_rect_common(before, tti_image_place(item));
     tti_bits(picture, at.x, at.y, item->image->bits, item->image->stride, at.width, at.height);
     picture->clip = before;
+    if (item->first >= 0)
+        tti_fill(picture, tti_layout_over(item), TTI_PAPER);
 }
 
 void tti_images_placed(int window)
@@ -147,7 +149,27 @@ void tti_images_placed(int window)
     }
 }
 
-int tti_image_seen(const tti_item *item, tti_rect part, tti_coloured *coloured)
+/* What is left of it around the middle: above, at the left, at the right, and below. */
+static tti_rect around(tti_rect all, tti_rect middle, int piece)
+{
+    int right;
+    int below;
+
+    middle = tti_rect_common(all, middle);
+    if (middle.width <= 0 || middle.height <= 0)
+        return piece == 0 ? all : (tti_rect){0, 0, 0, 0};
+    right = middle.x + middle.width;
+    below = middle.y + middle.height;
+    switch (piece) {
+    case 0: return (tti_rect){all.x, all.y, all.width, middle.y - all.y};
+    case 1: return (tti_rect){all.x, middle.y, middle.x - all.x, middle.height};
+    case 2: return (tti_rect){right, middle.y, all.x + all.width - right, middle.height};
+    case 3: return (tti_rect){all.x, below, all.width, all.y + all.height - below};
+    default: return (tti_rect){0, 0, 0, 0};
+    }
+}
+
+int tti_image_seen(const tti_item *item, int piece, tti_rect part, tti_coloured *coloured)
 {
     const tti_picture *picture = &tti_windows[item->window].picture;
     const tti_image *image = item->image;
@@ -156,6 +178,7 @@ int tti_image_seen(const tti_item *item, tti_rect part, tti_coloured *coloured)
 
     seen = tti_rect_common(seen, tti_picture_pixels(picture, item->view));
     seen = tti_rect_common(seen, part);
+    seen = around(seen, tti_picture_pixels(picture, tti_layout_over(item)), piece);
     coloured->rect = seen;
     coloured->stride = image->width;
     if (seen.width <= 0 || seen.height <= 0)

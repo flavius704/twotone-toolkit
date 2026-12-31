@@ -43,8 +43,10 @@ int tti_find_parent(int handle)
 {
     int parent = tti_find_own(handle);
 
-    return parent >= 0 && !tti_item_holds_items(tti_items[parent].kind) ? TT_ERROR_HANDLE
-                                                                        : parent;
+    if (parent < 0 || tti_item_holds_items(tti_items[parent].kind) ||
+        tti_items[parent].kind == TTI_PICTURE)
+        return parent;
+    return TT_ERROR_HANDLE;
 }
 
 static int is_too_deep(int item)
@@ -68,6 +70,9 @@ int tti_add_with_columns(int kind, int parent, const char *text, int columns)
     if (!tti_text_acceptable(text, TTI_TEXT_MOST) || columns < 1 || columns > TTI_COLUMNS_MOST)
         return TT_ERROR_VALUE;
     if ((tti_item_holds_items(kind) || kind == TTI_PAGES) && is_too_deep(parent))
+        return TT_ERROR_FULL;
+    if (tti_items[parent].kind == TTI_PICTURE &&
+        (tti_items[parent].first >= 0 || is_too_deep(parent)))
         return TT_ERROR_FULL;
     window = tti_items[parent].window;
     item = tti_item_add(kind, window, parent, text, columns);

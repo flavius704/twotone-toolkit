@@ -242,7 +242,9 @@ TT_PUBLIC int tt_table(int parent, int columns); /* 1 to 64 columns */
  * copy. */
 TT_PUBLIC int tt_log(int parent, int lines);
 /* A place for a picture. It is empty until tt_set_picture(). It needs no room by itself:
- * use tt_set_size() or tt_weight(). */
+ * use tt_set_size() or tt_weight(). You can add one item to it, for instance a grid with
+ * buttons. That lies on the picture, at the bottom in the middle, and is as large as it needs
+ * to be. A second one is TT_ERROR_FULL. */
 TT_PUBLIC int tt_picture(int parent);
 /* The menu bar of a window appears with its first menu. In a menu, tt_line() makes a
  * separator, and tt_check() an item that can be ticked. */

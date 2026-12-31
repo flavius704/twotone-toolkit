@@ -132,6 +132,7 @@ enum {
     TTI_LOG_LINES = 6,        /* ours: when the window opens */
     TTI_PICTURE_WIDTH = 64,   /* ours: the least */
     TTI_PICTURE_HEIGHT = 48,
+    TTI_OVER_ABOVE = TTI_GAP + TTI_MARGIN, /* from what lies on a picture to its lower edge */
 
     TTI_SLIDER_HANDLE = 20,   /* its width */
     TTI_SLIDER_HANDLE_HEIGHT = 32,

@@ -942,6 +942,11 @@ while (tt_wait(&event, -1) > 0 && event.type != TT_EVENT_CLOSE) {
 }
 ```
 
+One item can lie on the picture, for instance a grid with buttons: make it with the picture as its
+parent. It stands at the bottom in the middle, on paper, and is as large as it needs to be. The
+place is then at least large enough for it. `tt_set_shown()` takes it away and brings it back; the
+picture stays as it is. A second item gives `TT_ERROR_FULL`.
+
 `TT_PICTURE_BITS` has one bit for each pixel, 1 is ink, and the highest bit of a byte is at the
 left. `TT_PICTURE_PHOTO` is the same for photographs, where 1 is always the darker colour.
 `TT_PICTURE_RGB` has a `uint32_t` for each pixel, `0xRRGGBB`, and needs a window with

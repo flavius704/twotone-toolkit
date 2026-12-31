@@ -114,7 +114,7 @@ int tti_scheme_is_light(void)
 /* ---- Parts with colours of their own ---- */
 
 /* The inside of a button has round corners: row by row at both ends, and the rest at once.
- * Everything else is one piece. */
+ * A picture has up to TTI_IMAGE_PIECES, which are fewer. Everything else is one piece. */
 enum { CORNER_ROWS = TTI_INNER_CORNER_ROWS, PIECES = 2 * CORNER_ROWS + 1 };
 
 static tti_rect piece_of_button(tti_rect inside, int piece)
@@ -192,7 +192,7 @@ int tti_window_coloured(int window, int after, tti_rect part, tti_coloured *colo
             return -1;
         item = &tti_items[i];
         if (item->image != NULL && item->image->pixels != NULL) {
-            if (piece == 0 && tti_image_seen(item, part, coloured))
+            if (piece < TTI_IMAGE_PIECES && tti_image_seen(item, piece, part, coloured))
                 return i * PIECES + piece;
         } else if (shows_own_colours(item)) {
             seen = tti_rect_common(piece_of(item, piece), item->view);

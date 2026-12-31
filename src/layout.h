@@ -25,6 +25,8 @@ tti_rect tti_layout_bar_below(const tti_item *item);
 int tti_layout_frame(const tti_item *item);
 /* What is inside of that frame, without the scroll bar. */
 tti_rect tti_layout_body(const tti_item *item);
+/* What the item on a picture covers of it, with the paper around it. Empty if there is none. */
+tti_rect tti_layout_over(const tti_item *picture);
 /* One of several options. */
 tti_rect tti_layout_option(const tti_item *item, int number);
 /* In the window of the open list: the rows that can be seen, and one of them. */

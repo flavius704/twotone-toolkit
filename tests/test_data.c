@@ -1220,6 +1220,85 @@ static void check_scrolled_colours(void)
     CHECK(tt_close(colours) == 0);
 }
 
+/* How often each pixel of the picture is sent, and that all of them are the right ones. */
+static void count_sent(const tti_window *w, int picture, int across, unsigned char *times)
+{
+    tti_rect place = tti_image_place(it(picture));
+    tti_coloured shown;
+
+    for (int at = tti_window_coloured((int)(w - tti_windows), -1, (tti_rect){0, 0, 5000, 5000},
+                                      &shown);
+         at >= 0; at = tti_window_coloured((int)(w - tti_windows), at,
+                                           (tti_rect){0, 0, 5000, 5000}, &shown))
+        for (int y = 0; shown.pixels != NULL && y < shown.rect.height; y++)
+            for (int x = 0; x < shown.rect.width; x++) {
+                int number = (shown.rect.y - place.y + y) * across + shown.rect.x - place.x + x;
+                CHECK(shown.pixels[y * shown.stride + x] == (uint32_t)number);
+                times[number]++;
+            }
+}
+
+/* A bar on a picture: nothing of the picture comes over it, and nothing around it is missing. */
+static void check_over_picture(void)
+{
+    int colours = tt_window("Colours", TT_COLOURS_FULL);
+    int picture = tt_picture(colours);
+    int bar = tt_grid(picture, 2);
+    int back = tt_button(bar, "Back");
+    int next = tt_button(bar, "Next");
+    const tti_window *w = &tti_windows[place_of(colours)];
+    uint32_t *pixels;
+    unsigned char *times;
+    tti_rect place;
+    tti_rect over;
+    int width;
+    int height;
+
+    CHECK(tt_button(picture, "Second") == TT_ERROR_FULL && tt_button(back, "") == TT_ERROR_HANDLE);
+    CHECK(tt_weight(bar, 1, 1) == TT_ERROR_HANDLE);
+    CHECK(tt_set_size(colours, 500, 300) == 0 && tt_show(colours) == 0);
+    settle();
+    CHECK(tt_picture_size(picture, &width, &height) == 0);
+    pixels = malloc((size_t)width * (size_t)height * sizeof *pixels);
+    times = calloc((size_t)width, (size_t)height);
+    CHECK(pixels != NULL && times != NULL);
+    for (int i = 0; i < width * height; i++)
+        pixels[i] = (uint32_t)i;
+    CHECK(tt_set_picture(picture, TT_PICTURE_RGB, width, height, width * 4, pixels) == 0);
+    settle();
+    place = tti_image_place(it(picture));
+    over = tti_picture_pixels(&w->picture, tti_layout_over(it(picture)));
+    CHECK(it(bar)->rect.width == it(bar)->need_width && it(back)->view.width > 0);
+    CHECK(abs(2 * over.x + over.width - 2 * place.x - place.width) <= 2 * w->picture.scale);
+    CHECK(over.y > place.y && over.y + over.height < place.y + place.height);
+    count_sent(w, picture, width, times);
+    for (int i = 0; i < width * height; i++)
+        CHECK(times[i] == !tti_rect_contains(over, place.x + i % width, place.y + i / width));
+    CHECK(is_drawn_completely());
+
+    point(TTI_PRESS, next);
+    point(TTI_RELEASE, next);
+    CHECK(pressed() == next);
+
+    memset(times, 0, (size_t)width * (size_t)height);
+    CHECK(tt_set_shown(bar, 0) == 0);
+    settle();
+    count_sent(w, picture, width, times);
+    for (int i = 0; i < width * height; i++)
+        CHECK(times[i] == 1);
+    CHECK(tti_image_place(it(picture)).width == width && it(back)->view.width == 0);
+    CHECK(tt_set_shown(bar, 1) == 0);
+    free(pixels);
+    free(times);
+
+    /* In a small window it still fits. */
+    settle();
+    resize_to(colours, w->least_width, w->least_height);
+    CHECK(it(bar)->rect.width == it(bar)->need_width);
+    CHECK(it(bar)->rect.y >= it(picture)->rect.y && is_drawn_completely());
+    CHECK(tt_close(colours) == 0);
+}
+
 static void with_window(void (*check)(void))
 {
     window = tt_window("Data", TT_COLOURS_2);
@@ -1254,6 +1333,7 @@ int main(void)
     with_window(check_two_taps);
     with_window(check_log_place);
     with_window(check_picture);
+    with_window(check_over_picture);
     with_window(check_colours);
     check_scrolled_colours();
     with_window(check_own_colours);
