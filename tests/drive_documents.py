@@ -7,8 +7,8 @@ import shlex
 import sys
 import tempfile
 
-from desktop import (at_rest, IS_X, MANAGER, move, Program, Screen, User, wait_focused, wait_shown,
-                     wait_until, window, windows)
+from desktop import (at_rest, black_part, IS_X, MANAGER, move, Program, Screen, User, wait_focused,
+                     wait_shown, wait_until, window, windows)
 
 if not IS_X:
     from sway import border, swaymsg
@@ -56,7 +56,7 @@ def check_submenu(program):
     here = left + 30, top + 95 # the entry with the arrow
 
     def around(x):
-        return Screen().part(left + x, top + 34, 60, 120)
+        return black_part(left + x, top + 34, 60, 120)
 
     menu, beside = around(5), around(140)
     click(30, 15)
@@ -78,7 +78,7 @@ def check_submenu(program):
 def cursor():
     """The start of the text in the main window, where its cursor stands."""
     left, top = window("Documents")[1:3]
-    return Screen().part(left + 4, top + 74, 24, 40)
+    return black_part(left + 4, top + 74, 24, 40)
 
 
 def check_tool(program):

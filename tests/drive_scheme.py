@@ -14,14 +14,10 @@ user = User()
 
 def pixels(x, y, width, height):
     """Rows of colours, in the window."""
-    screen = Screen()
     left, top = window(TITLE)[1:3]
-    rows = []
-    for row in range(top + y, top + y + height):
-        start = (row * screen.width + left + x) * 3
-        line = screen.pixels[start:start + width * 3]
-        rows.append([tuple(line[i:i + 3]) for i in range(0, len(line), 3)])
-    return rows
+    dots = Screen((left + x, top + y, width, height)).pixels
+    return [[tuple(dots[i:i + 3]) for i in range(start, start + width * 3, 3)]
+            for start in range(0, len(dots), width * 3)]
 
 
 def colours(rows):

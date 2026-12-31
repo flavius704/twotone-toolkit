@@ -5,7 +5,7 @@ import os
 import sys
 import tempfile
 
-from desktop import at_rest, open_menu, Program, Screen, User, wait_shown, wait_until, window
+from desktop import at_rest, black_part, open_menu, Program, User, wait_shown, wait_until, window
 
 user = User()
 program = Program(sys.argv[1])
@@ -16,7 +16,7 @@ left, top = window(TITLE)[1:3]
 
 
 def part(x, y, width, height):
-    return Screen().part(left + x, top + y, width, height)
+    return black_part(left + x, top + y, width, height)
 
 
 def changes(area, what, *actions):

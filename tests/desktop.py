@@ -40,22 +40,32 @@ def at_rest(seconds=0.2):
 
 
 class Screen:
-    """The pixels of the whole screen."""
+    """The pixels of the whole screen, or of a part of it: x, y, width, height. Who looks often
+    takes only the part: a slow computer needs half a second for a whole one."""
 
-    def __init__(self):
-        self.width, self.height, self.pixels = picture()
+    def __init__(self, area=None):
+        self.x, self.y = area[:2] if area else (0, 0)
+        self.width, self.height, self.pixels = picture(area)
 
     def black(self, x, y):
-        at = (y * self.width + x) * 3
-        return self.pixels[at:at + 3] == b"\0\0\0"
+        return self.part(x, y, 1, 1)[0][0]
 
     def part(self, x, y, width, height):
-        return [[self.black(column, row) for column in range(x, x + width)]
-                for row in range(y, y + height)]
+        rows = []
+        for row in range(y - self.y, y - self.y + height):
+            at = (row * self.width + x - self.x) * 3
+            dots = self.pixels[at:at + width * 3]
+            rows.append([dots[i:i + 3] == b"\0\0\0" for i in range(0, width * 3, 3)])
+        return rows
 
     def save(self, path):
         with open(path, "wb") as file:
             file.write(b"P6 %d %d 255\n" % (self.width, self.height) + self.pixels)
+
+
+def black_part(x, y, width, height):
+    """Rows of what is black in this part of the screen."""
+    return Screen((x, y, width, height)).part(x, y, width, height)
 
 
 def wait_focused(title, main=None):

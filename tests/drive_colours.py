@@ -14,18 +14,17 @@ LARGE, SMALL = 90, 200
 
 def coloured():
     """What is neither black nor white, as {blue: {(x, y): (red, green)}}."""
-    screen = Screen()
     left, top, width, height = window("Colours")[1:5]
+    pixels = Screen((left, top, width, height)).pixels
     found = {}
-    for y in range(top, top + height):
-        start = (y * screen.width + left) * 3
-        row = screen.pixels[start:start + width * 3]
+    for y in range(height):
+        row = pixels[y * width * 3:(y + 1) * width * 3]
         if row.count(0) + row.count(255) == len(row):
             continue
         for x in range(width):
             red, green, blue = row[x * 3:x * 3 + 3]
             if (red, green, blue) not in ((0, 0, 0), (255, 255, 255)):
-                found.setdefault(blue, {})[x, y - top] = red, green
+                found.setdefault(blue, {})[x, y] = red, green
     return found
 
 
@@ -109,18 +108,19 @@ for size in ((900, 700), (720, 520)):
             check(now[LARGE])[1] == box(now[LARGE])[:2]
     wait_until(fits, f"the picture for {size}")
 
-# A film: at no moment is its place empty.
+# A film: at no moment is its place empty. Someone looks as long as it runs, for a fast computer
+# can look a dozen times at one picture.
 user.do("move 1270 790") # beside the window: over its frame, IceWM would show a hint
 at_rest()
 large = box(coloured()[LARGE])
 user.do("key f")
 pictures = set()
-for _ in range(12):
-    screen = Screen()
+while "end" not in program.read():
     left, top = window("Colours")[1:3]
-    for y in range(large[1], large[3], 3):
-        start = ((top + y) * screen.width + left + large[0]) * 3
-        row = screen.pixels[start:start + (large[2] - large[0]) * 3]
+    width, height = large[2] - large[0], large[3] - large[1]
+    pixels = Screen((left + large[0], top + large[1], width, height)).pixels
+    for y in range(0, height, 3):
+        row = pixels[y * width * 3:(y + 1) * width * 3]
         blues = set(row[2::3])
         assert not blues & {0, 255}, "it flashes"
         pictures |= blues

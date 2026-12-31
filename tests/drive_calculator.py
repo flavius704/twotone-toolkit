@@ -6,8 +6,8 @@ import subprocess
 import sys
 import time
 
-from desktop import (at_rest, MANAGER, Program, Screen, server, User, wait_focused, wait_until,
-                     window, windows)
+from desktop import (at_rest, black_part, MANAGER, Program, Screen, server, User, wait_focused,
+                     wait_until, window, windows)
 
 NAME = "TwoTone Calculator (Sampler)"
 ABOUT = "About " + NAME
@@ -75,12 +75,12 @@ class Calculator:
         wanted = self.drawn(text)
 
         def same():
-            return Screen().part(*self.spot(14, 48), len(wanted[0]), len(wanted)) == wanted
+            return black_part(*self.spot(14, 48), len(wanted[0]), len(wanted)) == wanted
 
         wait_until(same, f"the display to show {text}")
 
     def black(self, x, y):
-        return Screen().black(*self.spot(x, y))
+        return black_part(*self.spot(x, y), 1, 1)[0][0]
 
     def becomes(self, black, x, y, what):
         wait_until(lambda: self.black(x, y) == black, what)
