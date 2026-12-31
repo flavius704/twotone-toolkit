@@ -66,7 +66,8 @@ def check_size(program, folder, font):
     left, top, right, bottom = ink(os.path.join(folder, "wide.pdf"))
     start = 20 / 25.4 * 96  # the margin
     assert start - 1 <= left < start + 15 and top > 15 / 25.4 * 96, (font, left, top)
-    lean = 8 if "talic" in font or "blique" in font else 1  # those reach out of their width
+    # Those reach out of their width, the higher the more: up to 14 degrees.
+    lean = height // 4 if "talic" in font or "blique" in font else 1
     assert width - 15 < right - start <= width + lean, f"{font}: {right - start} of {width}"
     assert abs(bottom - top - height) <= 2, f"{font}: {bottom - top} high, and not {height}"
 
