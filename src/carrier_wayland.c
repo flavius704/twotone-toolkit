@@ -1080,6 +1080,9 @@ static void start_send(int which, int fd)
     job->done = 0;
     job->fd = fd;
     job->until = tti_clock_ms() + PATIENCE;
+    /* A short text is gone with this, and has its place only for a moment. So any number of
+     * programs may ask at once. */
+    (void)send_part(job);
     keep_pulse();
 }
 

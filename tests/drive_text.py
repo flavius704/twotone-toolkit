@@ -99,6 +99,22 @@ def paste_into(selected, data, wait=True, env=FOREIGN):
     return process
 
 
+def all_at_once(text):
+    """Many programs want our short text while we are busy for a moment. Each of them gets it."""
+    with tempfile.TemporaryDirectory() as folder:
+        files = [open(os.path.join(folder, str(i)), "w+b") for i in range(20)]
+        os.kill(program.process.pid, signal.SIGSTOP)
+        taken = [start(other_program(False, *TAKE), env=FOREIGN, stdout=file) for file in files]
+        time.sleep(0.7) # nobody says when they all have asked
+        os.kill(program.process.pid, signal.SIGCONT)
+        wait_until(lambda: all([one.poll() is not None for one in taken]), "twenty programs", 10)
+        for file in files:
+            file.seek(0)
+            if file.read() != text:
+                sys.exit("one of twenty programs did not get our text")
+            file.close()
+
+
 def ours(source):
     """What we copied is on the clipboard: then the program that had it before ends."""
     wait_until(lambda: source.poll() is not None, "our text on the clipboard")
@@ -165,6 +181,7 @@ def copying(user):
     wait_until(lambda: copied() == "abč", "our text in another program")
     user.do("key Home", "key Right shift")
     wait_until(lambda: copied(True) == "a", "our selection in another program")
+    all_at_once("abč".encode())
     assert copied() == "abč"
     program.empty()
 
