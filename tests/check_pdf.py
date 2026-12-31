@@ -62,13 +62,13 @@ def check_size(program, folder, font):
     with open(text, "w", encoding="utf-8") as file:
         file.write("HHHH\n")
     result = run(program, folder, font, text, "wide", "100")
-    width = int(result.split()[0])
+    width, height = (int(number) for number in result.split()[:2])
     left, top, right, bottom = ink(os.path.join(folder, "wide.pdf"))
     start = 20 / 25.4 * 96  # the margin
     assert start - 1 <= left < start + 15 and top > 15 / 25.4 * 96, (font, left, top)
     lean = 8 if "talic" in font or "blique" in font else 1  # those reach out of their width
     assert width - 15 < right - start <= width + lean, f"{font}: {right - start} of {width}"
-    assert 55 < bottom - top < 80, f"{font}: {bottom - top} high"
+    assert abs(bottom - top - height) <= 2, f"{font}: {bottom - top} high, and not {height}"
 
 
 def check(program, folder, font, number):
@@ -80,7 +80,7 @@ def check(program, folder, font, number):
         print(f"{font}: not on this system")
         return True
     assert result.returncode == 0, font
-    kind = result.stdout.decode().split(maxsplit=1)[1].strip()
+    kind = result.stdout.decode().splitlines()[1]
     print(f"{font or 'Terminus'}: {kind}, {os.path.getsize(path)} bytes")
     expected = words(open(text, encoding="utf-8").read())
     if shutil.which("pdftotext"):

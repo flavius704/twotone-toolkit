@@ -649,6 +649,36 @@ static void check_each_damage(void) {}
 
 /* ---- For check_pdf.py ---- */
 
+/* The lowest and the highest point of a letter. */
+typedef struct {
+    long low, high;
+} reach;
+
+static void reach_point(void *to, long x, long y)
+{
+    reach *r = to;
+
+    (void)x;
+    r->low = y < r->low ? y : r->low;
+    r->high = y > r->high ? y : r->high;
+}
+
+/* An H has no curves worth measuring, but some fonts round its corners. */
+static void reach_curve(void *to, long x1, long y1, long x2, long y2, long x, long y)
+{
+    (void)x1, (void)y1, (void)x2, (void)y2;
+    reach_point(to, x, y);
+}
+
+static int height_of_h(tti_face *face, int size)
+{
+    reach r = {0, 0};
+    const tti_pen pen = {reach_point, reach_point, reach_curve, &r};
+
+    tti_face_draw(face, tti_face_shape(face, 'H'), &pen);
+    return (int)((r.high - r.low) * size / (3L * face->line));
+}
+
 static int write_file(const char *folder, const char *font, const char *text_file,
                       const char *name, int size)
 {
@@ -669,7 +699,8 @@ static int write_file(const char *folder, const char *font, const char *text_fil
     text = read_all(file, &length);
     fclose(file);
     snprintf(path, sizeof path, "%s/%s.pdf", folder, name);
-    printf("%d\n", tti_walk_width(faces.all[number], size, text, (int)strcspn(text, "\n")));
+    printf("%d %d\n", tti_walk_width(faces.all[number], size, text, (int)strcspn(text, "\n")),
+           height_of_h(faces.all[number], size));
     file = fopen(path, "wb");
     if (file == NULL)
         return 2;

@@ -225,7 +225,9 @@ if(TWOTONE_CUPS)
     pkg_check_modules(CUPS REQUIRED IMPORTED_TARGET cups)
     find_package(Threads REQUIRED)
     add_executable(twotone-print helper/twotone-print.c)
-    target_compile_definitions(twotone-print PRIVATE _POSIX_C_SOURCE=200809L)
+    # The headers of CUPS need names that are not in POSIX. The BSDs hide them from everybody who
+    # asks for POSIX. The C library of Linux, and NetBSD, have to be asked for them.
+    target_compile_definitions(twotone-print PRIVATE _DEFAULT_SOURCE _NETBSD_SOURCE)
     target_compile_options(twotone-print PRIVATE ${warnings})
     target_link_libraries(twotone-print PRIVATE PkgConfig::CUPS Threads::Threads)
     target_link_options(twotone-print PRIVATE LINKER:--as-needed)
