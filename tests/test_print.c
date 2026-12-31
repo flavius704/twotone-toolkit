@@ -1,6 +1,7 @@
 /* The whole way of a print: the program is asked for its pages, the user chooses a file, and
  * it is there. And everything that can come between: the user gives up, the program closes
  * the window, a disk is full. */
+#define _XOPEN_SOURCE 700 /* as in saving.c: with it, NetBSD's fchown() has another name */
 #include "redraw.h"
 #include "user.h"
 
