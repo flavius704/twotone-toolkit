@@ -207,16 +207,18 @@ const char *tti_print_name_of(const char *key, const char *label)
 
 static void make_printer(tti_print_job *job, int pages)
 {
-    enum { NAMES = 200, HEIGHT = 180 };
+    enum { NAMES = 200 };
+    int above;
     int row;
 
     /* It does not scroll: the table does that by itself. */
     job->printer = tt_page(pages, "Printer");
-    job->about = tt_label(job->printer, "");
-    job->table = tt_table(job->printer, 2);
+    above = tt_grid(job->printer, 1);
+    job->about = tt_label(above, "");
+    tt_set_optional(job->about, 1); /* without it, the window fits on 640 x 480 */
+    job->table = tt_table(above, 2);
     tt_set_column(job->table, 0, "Option", 0);
     tt_set_column(job->table, 1, "Now", 0);
-    tt_set_size(job->table, 0, HEIGHT);
     tt_weight(job->table, 1, 1);
     row = tt_grid(job->printer, 2);
     job->chosen = tt_label(row, "");

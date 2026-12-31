@@ -289,7 +289,7 @@ void tti_preview_event(tti_print_preview *preview, const tt_event *event)
 
 int tti_preview_make(tti_print_preview *preview, int parent)
 {
-    enum { WIDTH = 290, HEIGHT = 300, ARROW = 40 };
+    enum { WIDTH = 290, HEIGHT = 200, ARROW = 40 };
     int below;
 
     preview->count = TTI_PRINT_NOT_SAID;

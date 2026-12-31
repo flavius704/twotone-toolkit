@@ -564,7 +564,7 @@ int tti_print_window_hand_over(tti_print_window *window)
 /* The printer, the list of them, and how it is. */
 static void add_printer(tti_print_window *window)
 {
-    enum { WIDTH = 300, LIST = 340 };
+    enum { WIDTH = 300, LIST = 220 };
     int grid = tt_grid(window->dialog, 3);
 
     tt_label(grid, "Printer");
@@ -578,7 +578,6 @@ static void add_printer(tti_print_window *window)
 /* What it will look like, and beside it what can be changed. */
 static int add_middle(tti_print_window *window)
 {
-    enum { WIDTH = 610, HEIGHT = 510 };
     int grid = tt_grid(window->dialog, 2);
     int error;
 
@@ -587,7 +586,6 @@ static int add_middle(tti_print_window *window)
     if (error < 0)
         return error;
     window->pages = tt_pages(grid);
-    tt_set_size(window->pages, WIDTH, HEIGHT);
     tt_weight(window->pages, 1, 1);
     error = tti_print_tabs_make(&window->tabs, window->pages);
     return error < 0 ? error : tti_print_job_make(&window->job, window->pages);
@@ -595,9 +593,11 @@ static int add_middle(tti_print_window *window)
 
 static int add_items(tti_print_window *window)
 {
+    enum { WIDTH = 984, HEIGHT = 692 }; /* every tab whole, if the screen has room for that */
     int grid;
     int error;
 
+    tt_set_size(window->dialog, WIDTH, HEIGHT);
     add_printer(window);
     error = add_middle(window);
     if (error < 0)

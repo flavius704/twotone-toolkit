@@ -412,7 +412,7 @@ static void make_layout(tti_print_tabs *tabs, int pages)
     tabs->has_frames = tt_check(grid, "Frame around each page");
     tti_print_label(grid, "Size");
     row = tti_print_narrow(grid, 1);
-    tabs->size = tt_options(row, 3);
+    tabs->size = tt_options(row, 2);
     tabs->percent = tt_number(row, 0);
     tt_add(tabs->size, "As it is");
     tt_add(tabs->size, "Fit the paper");

@@ -149,7 +149,7 @@ static int first_size(int window)
     tti_window *w = &tti_windows[window];
     const tti_item *item = &tti_items[w->item];
     int width = item->wish_width;
-    int height;
+    int height = 0;
     int unused;
     int error = 0;
 
@@ -157,9 +157,12 @@ static int first_size(int window)
         error = tti_layout_need(w->item, 0, 1, &width, &height);
     w->first_width = lesser(greater(width, w->least_width), TTI_PICTURE_SIDE_MOST);
     if (error == 0)
-        error = tti_layout_need(w->item, w->first_width, 0, &unused, &w->least_height);
-    w->least_height = lesser(w->least_height, TTI_PICTURE_SIDE_MOST);
-    w->first_height = greater(item->wish_height, w->least_height);
+        error = tti_layout_need(w->item, w->first_width, 0, &unused, &height);
+    height = lesser(height, TTI_PICTURE_SIDE_MOST);
+    w->first_height = greater(item->wish_height, height);
+    /* On a small screen it gets less than that width. Then optional items are absent, and so
+     * it may be lower, too: it must not be held at the height that they demand. */
+    w->least_height = lesser(w->least_height, height);
     return error;
 }
 

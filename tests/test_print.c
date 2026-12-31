@@ -1397,6 +1397,37 @@ static void check_cups(void)
     CHECK(strstr(settings, "PageSize=Letter") != NULL && strstr(settings, "number-up=1") != NULL);
 }
 
+/* On 640 x 480, with the title of a window manager, the preview goes and all the rest stays. */
+static void check_small_screen(void)
+{
+    enum { WIDTH = 640, HEIGHT = 455 };
+    int job = start_office();
+    const tti_window *w = &tti_windows[tti_window_find(job)];
+    const tti_rect *line = &tti_items[tti_item_find(line_of(job))].rect;
+    int preview = tti_item_find(part(job, TTI_PICTURE, 0));
+    int wide = w->width;
+    int high = w->height;
+
+    CHECK(!w->is_narrow && tti_items[preview].view.width > 0);
+    resize_to(job, WIDTH, HEIGHT);
+    CHECK(w->is_narrow && tti_items[preview].view.width == 0);
+    for (int tab = GENERAL; tab <= PRINTER; tab++) {
+        CHECK(tt_set_value(part(job, TTI_PAGES, 0), tab) == 0);
+        settle();
+        CHECK(w->least_width <= WIDTH && w->least_height <= HEIGHT);
+        for (int i = tti_item_find(job); i >= 0; i = tti_item_after(i)) {
+            tti_rect rect = tti_items[i].rect;
+            CHECK(tti_items[i].view.width == 0 || rect.x + rect.width <= WIDTH);
+        }
+        CHECK(line->y + line->height <= HEIGHT);
+    }
+    CHECK(tt_set_value(part(job, TTI_PAGES, 0), GENERAL) == 0);
+    resize_to(job, wide, high);
+    CHECK(!w->is_narrow && tti_items[preview].view.width > 0);
+    press(button(job, CANCEL));
+    wait_for(TT_EVENT_PRINTED);
+}
+
 static void check_printers(const char *helper)
 {
     setenv("TT_PRINT_HELPER", helper, 1);
@@ -1404,6 +1435,7 @@ static void check_printers(const char *helper)
     setenv("HELPER_JOB", in_root("job"), 1);
     check_two_printers();
     check_tabs();
+    check_small_screen();
     check_what_is_wrong();
     check_quick_press();
     check_late_box(1);

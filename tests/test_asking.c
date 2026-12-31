@@ -581,6 +581,8 @@ static void check_optional_height(void)
     tt_button(side, "In the panel");
     tt_set_size(log, 300, 90);
     CHECK(tt_set_optional(under, 1) == 0 && tt_show(own) == 0);
+    /* But a small screen can give it less from the start. */
+    CHECK(tti_windows[place].least_height < 150 && tti_windows[place].first_height > 150);
     settle();
     CHECK(!tti_windows[place].is_narrow && it(log)->rect.height >= 90);
     CHECK(it(side)->rect.height >= it(side)->need_height);
