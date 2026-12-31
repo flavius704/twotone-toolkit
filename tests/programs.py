@@ -109,6 +109,9 @@ def start(command, **options):
     """A signal has to wait until we know the new program."""
     global is_starting
     is_starting = True
+    # Whoever still needs one that has ended has it. Otherwise its pipe goes with it: with a
+    # thousand of them open, Linux makes all new pipes of the user tiny.
+    started[:] = [process for process in started if process.poll() is None]
     process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, **options)
     started.append(process)
     is_starting = False
