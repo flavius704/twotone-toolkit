@@ -58,6 +58,11 @@ These are not our faults, but a program that uses TT/AT can meet them.
   this part crashes, also without the limit. A program of 20 lines without our library shows it
   (glibc 2.44, 64 bits). Only our test of little memory sets such a limit. It tries it in a
   process of its own first, and is left out there.
+- **FreeBSD 14.0 to 14.2 on 32-bit ARM: signals change vector registers.** If a signal handler uses
+  them, the program that was interrupted goes on with the values of the handler. Our library sets no
+  signal handler, but Xvfb has a timer that sends it signals all the time, and on a Raspberry Pi 2
+  it crashed now and then. `Xvfb -dumbSched` has no timer. Repaired after 14.2, in
+  [commit d94ff663b6a6](https://reviews.freebsd.org/rGd94ff663b6a6e208af2bc27474e00d96659fcb41).
 - **X: a lost server.** A program can connect again as often as it likes. No open file stays
   behind. But if a text field had the keyboard, Xlib's input method keeps about 400 KB each
   time (35 KB in the language "C"): closing it would need an answer from the server that is
