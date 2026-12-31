@@ -112,6 +112,7 @@ static void check_scale(int scale)
     check_size(window, 240 * scale, 120 * scale);
     CHECK(XGetWMNormalHints(outside, window, &hints, &given));
     CHECK(hints.min_width == 240 * scale && hints.min_height == 120 * scale);
+    CHECK((hints.flags & PBaseSize) != 0 && hints.base_width == 0 && hints.base_height == 0);
     check_colour(window, 0, 0, white);
     check_colour(window, 240 * scale - 1, 120 * scale - 1, white);
 

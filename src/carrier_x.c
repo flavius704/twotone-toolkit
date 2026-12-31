@@ -361,7 +361,9 @@ static void x_set_least(int window, int width, int height)
 
     if (lost || w->kind == TTI_MENU)
         return;
-    hints.flags = PMinSize | (w->kind == TTI_NORMAL ? 0 : PPosition);
+    /* The base is 0. Not saying so means that it is the least size, and IceWM, which remembers
+     * how much larger than the base a window is, enlarges it when the least size grows. */
+    hints.flags = PMinSize | PBaseSize | (w->kind == TTI_NORMAL ? 0 : PPosition);
     hints.min_width = width * scale;
     hints.min_height = height * scale;
     if (w->one_size) {
