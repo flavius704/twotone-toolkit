@@ -287,16 +287,6 @@ void tti_preview_event(tti_print_preview *preview, const tt_event *event)
     start(preview);
 }
 
-void tti_preview_enable(tti_print_preview *preview, int is_enabled)
-{
-    if (is_enabled) {
-        show_place(preview);
-        return;
-    }
-    tt_set_enabled(preview->back, 0);
-    tt_set_enabled(preview->forward, 0);
-}
-
 int tti_preview_make(tti_print_preview *preview, int parent)
 {
     enum { WIDTH = 290, HEIGHT = 300, ARROW = 40 };

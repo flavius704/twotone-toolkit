@@ -193,8 +193,9 @@ static void check_full(void)
     fclose(file);
 }
 
-/* A page that stands on its head: that is said before anything else on it. */
-static void check_turned(void)
+/* A page that stands on its head: that is said before anything else on it. If it also lies across,
+ * that comes first, and the paper stands. */
+static void check_turned(int is_across)
 {
     tti_faces faces = {0};
     tti_drawing drawing = {0};
@@ -207,14 +208,23 @@ static void check_turned(void)
 
     CHECK(tti_faces_find(&faces, "", &number) == 0);
     add_text(&drawing, number, 16, 0, 0, "turned", 6);
-    tti_pdf_page(pdf, 210000, 297000);
+    tti_pdf_page(pdf, is_across ? 297000 : 210000, is_across ? 210000 : 297000);
+    if (is_across)
+        tti_pdf_across(pdf);
     tti_pdf_turn(pdf);
     tti_pdf_draw(pdf, &drawing, &a4);
     tti_pdf_page_end(pdf);
     tti_pdf_finish(pdf, "");
     CHECK(tti_pdf_error(pdf, &system_error) == 0);
     bytes = read_all(file, &length);
-    CHECK(occurs(bytes, length, "-1 0 0 -1 595.276 841.89 cm") == 1);
+    CHECK(occurs(bytes, length, "/MediaBox [0 0 595.276 841.89 ]") == 1);
+    turn = bytes;
+    if (is_across) {
+        turn = strstr(bytes, "0 1 -1 0 595.276 0 cm");
+        CHECK(turn != NULL && strstr(turn, "-1 0 0 -1 841.89 595.276 cm") != NULL);
+    } else {
+        CHECK(occurs(bytes, length, "-1 0 0 -1 595.276 841.89 cm") == 1);
+    }
     turn = strstr(bytes, "-1 0 0 -1 ");
     CHECK(turn != NULL && strstr(turn, "[(turned)]TJ") != NULL);
     check_objects(bytes, length);
@@ -771,7 +781,8 @@ int main(int argc, char **argv)
     check_text();
     check_file();
     check_full();
-    check_turned();
+    check_turned(0);
+    check_turned(1);
     check_much();
     check_page(argv[1], argv[2]);
     check_part();

@@ -24,6 +24,7 @@ struct tti_pdf {
     int tree, resources;
     number_list pages, pictures;
     int width, height; /* of the page */
+    int is_across;     /* it lies like that on its paper */
     number_list parts; /* of the page */
 
     /* What was said last in the part that is being written. */
@@ -318,19 +319,32 @@ void tti_pdf_page(tti_pdf *pdf, int width, int height)
     pdf->width = width;
     pdf->height = height;
     pdf->parts.count = 0;
+    pdf->is_across = 0;
 }
 
-void tti_pdf_turn(tti_pdf *pdf)
+/* Everything after it is turned, and then moved by so much. */
+static void turn(tti_pdf *pdf, const char *how, int x, int y)
 {
     int part = tti_pdf_number(&pdf->file);
 
     add_number(pdf, &pdf->parts, part);
     tti_pdf_stream(&pdf->file, part, "");
-    tti_put(&pdf->file, "-1 0 0 -1 ");
-    put_point(pdf, pdf->width);
-    put_point(pdf, pdf->height);
+    tti_put(&pdf->file, "%s ", how);
+    put_point(pdf, x);
+    put_point(pdf, y);
     tti_put(&pdf->file, "cm");
     tti_pdf_stream_end(&pdf->file);
+}
+
+void tti_pdf_across(tti_pdf *pdf)
+{
+    pdf->is_across = 1;
+    turn(pdf, "0 1 -1 0", pdf->height, 0);
+}
+
+void tti_pdf_turn(tti_pdf *pdf)
+{
+    turn(pdf, "-1 0 0 -1", pdf->width, pdf->height);
 }
 
 void tti_pdf_draw(tti_pdf *pdf, const tti_drawing *drawing, const tti_placed *placed)
@@ -376,8 +390,8 @@ void tti_pdf_page_end(tti_pdf *pdf)
     tti_pdf_object(&pdf->file, number);
     tti_put(&pdf->file, "<< /Type /Page /Parent %d 0 R /Resources %d 0 R /MediaBox [0 0 ",
             pdf->tree, pdf->resources);
-    put_point(pdf, pdf->width);
-    put_point(pdf, pdf->height);
+    put_point(pdf, pdf->is_across ? pdf->height : pdf->width);
+    put_point(pdf, pdf->is_across ? pdf->width : pdf->height);
     tti_put(&pdf->file, "]\n/Contents [");
     for (int i = 0; i < pdf->parts.count; i++)
         tti_put(&pdf->file, "%d 0 R ", pdf->parts.numbers[i]);

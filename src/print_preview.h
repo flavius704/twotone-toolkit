@@ -25,7 +25,6 @@ typedef struct {
 /* 0, or an error. What it holds is freed with tti_preview_free() in any case. */
 int tti_preview_make(tti_print_preview *preview, int parent);
 void tti_preview_free(tti_print_preview *preview);
-void tti_preview_enable(tti_print_preview *preview, int is_enabled);
 
 /* What there is to see. If it is the same as before, nothing happens. */
 void tti_preview_set(tti_print_preview *preview, const tti_sheets *sheets, int count);

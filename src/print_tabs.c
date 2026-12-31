@@ -23,10 +23,7 @@ void tti_print_label(int grid, const char *text)
     tt_set_size(tt_label(grid, text), WIDTH, 0);
 }
 
-int tti_print_page(int pages, const char *title)
-{
-    return tt_grid(tt_scroll(tt_page(pages, title), ""), 2);
-}
+int tti_print_grid(int page) { return tt_grid(tt_scroll(page, ""), 2); }
 
 void tti_print_space(int grid) { tt_weight(tt_label(grid, ""), 1, 0); }
 
@@ -88,7 +85,7 @@ void tti_print_show_field(int field, const char *text)
         tt_set_text(field, text);
 }
 
-static int choose(const tti_print_facts *facts, const char *key, const char *value)
+int tti_print_choose(const tti_print_facts *facts, const char *key, const char *value)
 {
     int error = value == NULL ? 0 : tti_wish_choose(facts->wishes, facts->now, key, value);
 
@@ -99,7 +96,7 @@ static int choose(const tti_print_facts *facts, const char *key, const char *val
 
 static void make_general(tti_print_tabs *tabs, int pages)
 {
-    int grid = tti_print_page(pages, "General");
+    int grid = tti_print_grid(tt_page(pages, "General"));
     int row;
 
     tti_print_label(grid, "Pages");
@@ -179,9 +176,9 @@ static int general_event(const tti_print_tabs *tabs, int item, int value,
         wishes->which = value;
     } else if (item == tabs->copies) {
         tti_number_write(value, 0, number);
-        return choose(facts, "copies", number);
+        return tti_print_choose(facts, "copies", number);
     } else if (item == tabs->is_sorted) {
-        return choose(facts, "multiple-document-handling", value ? COLLATED : UNCOLLATED);
+        return tti_print_choose(facts, "multiple-document-handling", value ? COLLATED : UNCOLLATED);
     } else if (item == tabs->is_reversed) {
         wishes->is_reversed = value;
     } else {
@@ -225,7 +222,7 @@ static void make_margins(tti_print_tabs *tabs, int grid)
 
 static void make_paper(tti_print_tabs *tabs, int pages)
 {
-    int grid = tti_print_page(pages, "Paper");
+    int grid = tti_print_grid(tt_page(pages, "Paper"));
     int row;
 
     tti_print_label(grid, "Paper");
@@ -363,9 +360,10 @@ static int paper_event(const tti_print_tabs *tabs, int item, int value,
     if (item == tabs->paper)
         return choose_paper(value, facts);
     if (item == tabs->tray)
-        return choose(facts, "media-source", tti_print_chosen(facts, "media-source", value));
+        return tti_print_choose(facts, "media-source",
+                                tti_print_chosen(facts, "media-source", value));
     if (item == tabs->type)
-        return choose(facts, "media-type", tti_print_chosen(facts, "media-type", value));
+        return tti_print_choose(facts, "media-type", tti_print_chosen(facts, "media-type", value));
     for (int edge = 0; edge < TTI_EDGES; edge++)
         if (item == tabs->margins[edge]) {
             wishes->margins[edge] = value * tti_length_step();
@@ -388,7 +386,7 @@ static int paper_event(const tti_print_tabs *tabs, int item, int value,
 
 static void make_layout(tti_print_tabs *tabs, int pages)
 {
-    int grid = tti_print_page(pages, "Layout");
+    int grid = tti_print_grid(tt_page(pages, "Layout"));
     int row;
 
     tti_print_label(grid, "Both sides");

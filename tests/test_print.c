@@ -849,6 +849,14 @@ static int wait_until_says(int item, const char *wanted)
 
 enum { STATE = 1 }; /* a label */
 
+/* The printer looks at the settings before the button can be pressed. */
+static void wait_until_ready(int job)
+{
+    for (int patience = 400; patience > 0 && (state(button(job, SAVE)) & TTI_DISABLED); patience--)
+        count_papers(50);
+    CHECK(!(state(button(job, SAVE)) & TTI_DISABLED));
+}
+
 /* Opens the list, and chooses with this key. */
 static void choose_printer(int job, int symbol)
 {
@@ -867,6 +875,8 @@ static int start_ready(const char *state)
     CHECK(wait_for(TT_EVENT_PAPER).item == job && tt_set_pages(job, 2, 0) == 0);
     CHECK(wait_until_says(part(job, TTI_LABEL, STATE), state) == 0);
     draw_preview(job);
+    if (strncmp(state, "Ready", 5) == 0)
+        wait_until_ready(job);
     return job;
 }
 
@@ -891,7 +901,7 @@ static void check_two_printers(void)
     /* The usual one is taken, although the other one was found first. */
     CHECK(tt_count(list) == 3 && tt_value(list, &value) == 0 && value == 1);
     CHECK(says(button(job, SAVE), "Print") && !(state(button(job, SAVE)) & TTI_DISABLED));
-    CHECK(says(line_of(job), "2 pages of A4"));
+    CHECK(says(line_of(job), "2 pages on 2 sheets of A4, now."));
     CHECK(is_drawn_completely());
     /* The keyboard is there from the beginning, although the button was disabled at first. */
     CHECK(tti_input_has_focus(tti_item_find(button(job, SAVE))));
@@ -914,8 +924,9 @@ static void check_two_printers(void)
           paper.real_height == 279400 - 15000 - 15000);
     CHECK(state(button(job, SAVE)) & TTI_DISABLED); /* the pages are not counted again yet */
     CHECK(tt_set_pages(job, 1, 0) == 0);
-    CHECK(says(line_of(job), "1 page of US Letter"));
+    CHECK(says(line_of(job), "1 page on 1 sheet of US Letter, now."));
     CHECK(draw_preview(job) == 1);
+    wait_until_ready(job);
     press(button(job, SAVE));
     draw_pages(job, 1);
     end = wait_for(TT_EVENT_PRINTED);
@@ -1097,6 +1108,272 @@ static void check_no_answers(void)
     CHECK(tt_close(job) == 0);
 }
 
+/* ---- The tabs ---- */
+
+/* The first item of this kind after a label with this text. */
+static int beside(int job, const char *label, int kind)
+{
+    int is_after = 0;
+
+    for (int i = tti_item_find(job); i >= 0; i = tti_item_after(i)) {
+        if (tti_items[i].kind == TTI_LABEL && says(tti_item_handle(i), label))
+            is_after = 1;
+        else if (is_after && tti_items[i].kind == kind)
+            return tti_item_handle(i);
+    }
+    return 0;
+}
+
+static int check_box(int job, const char *text)
+{
+    for (int i = 0; part(job, TTI_CHECK, i) != 0; i++)
+        if (says(part(job, TTI_CHECK, i), text))
+            return part(job, TTI_CHECK, i);
+    return 0;
+}
+
+/* The program has 2 pages whatever the paper is, and what it draws does not matter here. */
+static void answer(int job)
+{
+    for (int quiet = 0; quiet < 3;) {
+        quiet = tt_wait(&event, 50) > 0 ? 0 : quiet + 1;
+        if (quiet == 0 && event.type == TT_EVENT_PAPER)
+            CHECK(tt_set_pages(job, 2, 1) == 0);
+        if (quiet == 0 && event.type == TT_EVENT_PAGE)
+            CHECK(tt_page_done(job) == 0);
+    }
+}
+
+/* The user presses these keys there: v is down, > right, { left, ^ one more,
+ * < backspace, ! enter. */
+static void use(int job, int tab, int item, const char *keys)
+{
+    CHECK(tt_set_value(part(job, TTI_PAGES, 0), tab) == 0);
+    settle();
+    CHECK(tt_set_focus(item) == 0);
+    for (; *keys != '\0'; keys++)
+        key(job, *keys == 'v'   ? TT_KEY_DOWN
+                 : *keys == '>' ? TT_KEY_RIGHT
+                 : *keys == '{' ? TT_KEY_LEFT
+                 : *keys == '^' ? TT_KEY_UP
+                 : *keys == '<' ? TT_KEY_BACKSPACE
+                 : *keys == '!' ? TT_KEY_ENTER
+                                : *keys,
+            *keys == '^' ? TT_CTRL : 0);
+    answer(job);
+}
+
+static int is_line(int job, const char *wanted)
+{
+    char text[1000] = "";
+
+    for (int patience = 60; patience > 0 && !says(line_of(job), wanted); patience--)
+        answer(job);
+    tt_text(line_of(job), text, sizeof text);
+    if (strcmp(text, wanted) != 0)
+        fprintf(stderr, "\"%s\" and not \"%s\"\n", text, wanted);
+    return strcmp(text, wanted) == 0;
+}
+
+enum { GENERAL, PAPER, LAYOUT, JOB, PRINTER }; /* the tabs */
+
+/* A print of 2 pages on a printer that can do much. */
+static int start_office(void)
+{
+    int job;
+
+    setenv("BAD_HELPER", "office", 1);
+    job = tt_print(window, "notes.txt", 0);
+    answer(job);
+    CHECK(wait_until_says(part(job, TTI_LABEL, STATE), "Ready. Nothing is waiting.") == 0);
+    wait_until_ready(job);
+    CHECK(is_line(job, "2 pages on 2 sheets of A4, now."));
+    return job;
+}
+
+/* Everything that was chosen arrives, and nothing else. */
+static void check_tabs(void)
+{
+    int job = start_office();
+    const char *pdf;
+
+    use(job, GENERAL, beside(job, "Copies", TTI_NUMBER), "^^");
+    CHECK(is_line(job, "2 pages on 2 sheets of A4, 3 times, now."));
+    use(job, GENERAL, check_box(job, "Sort copies: 1 2 3, 1 2 3"), " ");
+    use(job, GENERAL, check_box(job, "Last page first"), " ");
+    use(job, PAPER, beside(job, "Tray", TTI_DROPDOWN), " v!");
+    use(job, PAPER, beside(job, "Type", TTI_DROPDOWN), " v!");
+    use(job, PAPER, beside(job, "Direction", TTI_OPTIONS), "> ");
+    use(job, LAYOUT, beside(job, "Both sides", TTI_OPTIONS), ">> ");
+    CHECK(is_line(job, "2 pages on 1 sheet of A4, both sides, 3 times, now."));
+    use(job, JOB, beside(job, "Print", TTI_OPTIONS), ">> ");
+    CHECK(is_line(job, "2 pages on 1 sheet of A4, both sides, 3 times, at the weekend."));
+    use(job, JOB, beside(job, "Priority", TTI_SLIDER), ">");
+    use(job, JOB, beside(job, "Cover after", TTI_DROPDOWN), " vv!");
+    use(job, JOB, beside(job, "Account", TTI_FIELD), "me");
+    use(job, PRINTER, part(job, TTI_TABLE, 0), "vv");
+    use(job, PRINTER, beside(job, "Darkness", TTI_DROPDOWN), " v!");
+    CHECK(is_drawn_completely());
+    wait_until_ready(job);
+    press(button(job, SAVE));
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1); /* the last sheet first, and there is only one */
+    draw(job, 1);
+    CHECK(tt_page_done(job) == 0 && wait_for(TT_EVENT_PAGE).value == 2);
+    draw(job, 2);
+    CHECK(tt_page_done(job) == 0 && wait_for(TT_EVENT_PRINTED).value == 1);
+    /* It lies across, so turned like a calendar means along the long edge. */
+    CHECK(strcmp(file_text(in_root("job")),
+                 "media a4\n"
+                 "sides two-sided-long-edge\n"
+                 "copies 3\n"
+                 "multiple-document-handling separate-documents-uncollated-copies\n"
+                 "media-source tray-1\n"
+                 "media-type labels\n"
+                 "job-hold-until weekend\n"
+                 "job-priority 51\n"
+                 "job-sheets none,secret\n"
+                 "job-account-id me\n"
+                 "darkness 5\n"
+                 "printed\n") == 0);
+    /* The paper stands, and what is on it lies. */
+    pdf = file_text(in_root("job.pdf"));
+    CHECK(strstr(pdf, "/MediaBox [0 0 595.276 841.89 ]") != NULL);
+    CHECK(strstr(pdf, "0 1 -1 0 595.276 0 cm") != NULL);
+    unlink(in_root("job.pdf"));
+    unlink(in_root("job"));
+    settle();
+}
+
+/* The line at the bottom says why nothing can be printed, and the button waits. */
+static void check_what_is_wrong(void)
+{
+    int job = start_office();
+    int go = button(job, SAVE);
+    int these = beside(job, "Pages", TTI_FIELD), at = beside(job, "Print", TTI_FIELD);
+    int turn = beside(job, "Both sides", TTI_OPTIONS);
+
+    use(job, GENERAL, these, "5-2");
+    CHECK((state(go) & TTI_DISABLED) && !says(line_of(job), "2 pages on 2 sheets of A4, now."));
+    use(job, GENERAL, these, "<<<9");
+    CHECK(is_line(job, "None of these pages exists.") && (state(go) & TTI_DISABLED));
+    use(job, GENERAL, these, "<2");
+    CHECK(is_line(job, "1 page on 1 sheet of A4, now."));
+    wait_until_ready(job);
+
+    use(job, JOB, at, "2");
+    CHECK(is_line(job, "The time to print is no time, such as 22:30.") &&
+          (state(go) & TTI_DISABLED));
+    use(job, JOB, at, "22:30");
+    CHECK(is_line(job, "1 page on 1 sheet of A4, at 22:30."));
+    wait_until_ready(job);
+
+    /* Both are said, and none of them is changed by itself. */
+    use(job, PRINTER, part(job, TTI_TABLE, 0), "v");
+    use(job, PRINTER, beside(job, "Finishings", TTI_DROPDOWN), " v!");
+    CHECK(is_line(job, "1 page on 1 sheet of A4, at 22:30."));
+    use(job, LAYOUT, turn, "> ");
+    CHECK(is_line(job, "Both sides and Finishings exclude each other. Change one of them."));
+    CHECK(state(go) & TTI_DISABLED);
+    use(job, LAYOUT, turn, "{ ");
+    CHECK(is_line(job, "1 page on 1 sheet of A4, at 22:30."));
+    wait_until_ready(job);
+
+    /* A file has no use for the tabs of the printer, and for what it can do. */
+    use(job, JOB, at, "x");
+    choose_printer(job, TT_KEY_END);
+    answer(job);
+    CHECK(is_line(job, "1 page of A4.") && says(go, "Save...") && !(state(go) & TTI_DISABLED));
+    CHECK(tt_value(part(job, TTI_PAGES, 0), &(int){0}) == 0);
+    CHECK((state(beside(job, "Copies", TTI_NUMBER)) & TTI_DISABLED) &&
+          (state(beside(job, "Tray", TTI_DROPDOWN)) & TTI_DISABLED) &&
+          (state(turn) & TTI_DISABLED));
+    CHECK(tt_close(job) == 0);
+    settle();
+}
+
+/* "Print" pressed at once after a change, while the printer still looks at it: nothing is lost,
+ * and what was just changed counts. */
+static void check_quick_press(void)
+{
+    int job = start_office();
+    int copies = beside(job, "Copies", TTI_NUMBER);
+
+    use(job, GENERAL, check_box(job, "Last page first"), " ");
+    wait_until_ready(job);
+    CHECK(tt_set_focus(copies) == 0);
+    key(job, TT_KEY_UP, TT_CTRL);
+    press(button(job, SAVE));
+    CHECK(wait_for(TT_EVENT_PAGE).value == 2); /* the last one first */
+    draw(job, 2);
+    CHECK(tt_page_done(job) == 0 && wait_for(TT_EVENT_PAGE).value == 1);
+    draw(job, 1);
+    CHECK(tt_page_done(job) == 0 && wait_for(TT_EVENT_PRINTED).value == 1);
+    CHECK(strstr(file_text(in_root("job")), "copies 2\n") != NULL);
+    unlink(in_root("job.pdf"));
+    unlink(in_root("job"));
+    settle();
+
+    /* But not if it turns out to be impossible, not even when it is put right later. */
+    job = start_office();
+    use(job, PRINTER, part(job, TTI_TABLE, 0), "v");
+    use(job, PRINTER, beside(job, "Finishings", TTI_DROPDOWN), " v!");
+    wait_until_ready(job);
+    CHECK(tt_set_value(part(job, TTI_PAGES, 0), LAYOUT) == 0);
+    settle();
+    CHECK(tt_set_focus(beside(job, "Both sides", TTI_OPTIONS)) == 0);
+    key(job, TT_KEY_RIGHT, 0);
+    key(job, ' ', 0);
+    press(button(job, SAVE));
+    CHECK(is_line(job, "Both sides and Finishings exclude each other. Change one of them."));
+    use(job, LAYOUT, beside(job, "Both sides", TTI_OPTIONS), "{ ");
+    wait_until_ready(job);
+    CHECK(count_of(TT_EVENT_PAGE, 300) == 0);
+    CHECK(tt_close(job) == 0);
+    settle();
+}
+
+/* A box on a tab, switched after "Print" or "Save..." was pressed: too late, and it does not claim
+ * otherwise. */
+static void check_late_box(int is_file)
+{
+    int job, box, value;
+
+    setenv("BAD_HELPER", "two", 1);
+    job = start_ready("Ready. Nothing is waiting.");
+    if (is_file)
+        choose_printer(job, TT_KEY_END);
+    settle();
+    box = check_box(job, "Last page first");
+    press(button(job, SAVE));
+    CHECK(tt_set_focus(box) == 0); /* before anybody looks at the press */
+    key(job, ' ', 0);
+    CHECK(tt_value(box, &value) == 0 && value == 1);
+    if (!is_file)
+        CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    settle();
+    CHECK(tt_value(box, &value) == 0 && value == 0);
+    if (!is_file)
+        CHECK((state(box) & TTI_DISABLED) != 0);
+    CHECK(tt_close(job) == 0);
+    settle();
+}
+
+/* A file that lies across is as wide as it looks. */
+static void check_wide_file(void)
+{
+    int job = start_office();
+
+    use(job, PAPER, beside(job, "Direction", TTI_OPTIONS), "> ");
+    choose_printer(job, TT_KEY_END);
+    answer(job);
+    choose_file(job, in_root("wide.pdf"));
+    draw_pages(job, 2);
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
+    CHECK(strstr(file_text(in_root("wide.pdf")), "/MediaBox [0 0 841.89 595.276 ]") != NULL);
+    unlink(in_root("wide.pdf"));
+    settle();
+}
+
 /* In with-cups.sh: all of it, up to the printer. */
 static void check_cups(void)
 {
@@ -1108,6 +1385,7 @@ static void check_cups(void)
     CHECK(tt_set_pages(job, 2, 0) == 0);
     CHECK(tt_count(part(job, TTI_DROPDOWN, 0)) == 2);
     CHECK(draw_preview(job) == 1);
+    wait_until_ready(job);
     press(button(job, SAVE));
     draw_pages(job, 2);
     CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
@@ -1125,6 +1403,12 @@ static void check_printers(const char *helper)
     setenv("BAD_HELPER", "two", 1);
     setenv("HELPER_JOB", in_root("job"), 1);
     check_two_printers();
+    check_tabs();
+    check_what_is_wrong();
+    check_quick_press();
+    check_late_box(1);
+    check_late_box(0);
+    check_wide_file();
     check_late_answer("late");
     check_late_answer("gone");
     check_early_press();

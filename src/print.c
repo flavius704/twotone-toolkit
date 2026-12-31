@@ -188,7 +188,7 @@ static void hand_over(tti_print *print)
     int error;
 
     rewind(print->file); /* it is read by somebody else */
-    error = tti_print_window_hand_over(print->choice, print->name);
+    error = tti_print_window_hand_over(print->choice);
 
     if (error != 0) {
         end_with_error(print, error, 0);
@@ -225,6 +225,9 @@ static void begin_side(tti_print *print)
 
     tti_sheets_side_size(&print->sheets, &width, &height);
     tti_pdf_page(print->pdf, width, height);
+    /* CUPS cuts off what is wider than the paper. In a file, nobody wants to read it lying. */
+    if (tti_sheets_is_wide(&print->sheets) && !tti_print_window_is_file(print->choice))
+        tti_pdf_across(print->pdf);
     if (print->sheets.is_upside_down)
         tti_pdf_turn(print->pdf);
     print->has_side = 1;
@@ -344,6 +347,57 @@ static void look_at_paper(tti_print *print)
     tti_print_window_count(print->choice, print->count, 0);
 }
 
+/* Where the ending begins, as in "notes.txt", or the end of the name. "Dr. Smith" and "2024.12"
+ * have none. */
+static char *ending_of(char *name)
+{
+    enum { MOST = 5 };
+    static const char letters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    static const char digits[] = "0123456789";
+    char *point = strrchr(name, '.');
+    size_t length = point == NULL ? 0 : strlen(point + 1);
+
+    if (length == 0 || length > MOST || strpbrk(point + 1, letters) == NULL)
+        return name + strlen(name);
+    for (const char *c = point + 1; *c != '\0'; c++)
+        if (strchr(letters, *c) == NULL && strchr(digits, *c) == NULL)
+            return name + strlen(name);
+    return point;
+}
+
+/* "notes.txt" becomes "notes.pdf". */
+static void ask_where(tti_print *print)
+{
+    char name[TTI_TITLE_MOST + 10];
+    const char *start = print->name + strspn(print->name, "."); /* no hidden file */
+
+    snprintf(name, sizeof name - 4, "%s", start);
+    for (char *c = name; *c != '\0'; c++)
+        if (*c == '/' || *c == '\n')
+            *c = '-';
+    *ending_of(name) = '\0';
+    if (name[0] == '\0')
+        snprintf(name, sizeof name - 4, "Document");
+    memcpy(name + strlen(name), ".pdf", 5);
+    print->question = tt_ask_file(tti_print_dialog(print), TT_FILE_SAVE, "Save as PDF file", name,
+                                  "PDF files (*.pdf)\nAll files (*)");
+    if (print->question < 0) {
+        end_with_error(print, print->question, 0);
+        print->question = 0;
+    }
+}
+
+static void go_if_wanted(tti_print *print)
+{
+    if (print->stage != CHOOSING || print->question != 0 ||
+        !tti_print_window_must_go(print->choice))
+        return;
+    if (tti_print_window_is_file(print->choice))
+        ask_where(print);
+    else
+        start_making(print);
+}
+
 static void look_at_printers(tti_print *print)
 {
     int news = tti_print_window_news(print->choice);
@@ -353,6 +407,7 @@ static void look_at_printers(tti_print *print)
     else if (news == TTI_PRINT_FAILED)
         end(print, TT_ERROR_SYSTEM, tti_print_window_words(print->choice));
     look_at_paper(print);
+    go_if_wanted(print);
 }
 
 static void ask_for_page(tti_print *print, int page)
@@ -421,6 +476,7 @@ int tti_print_open(tti_print **made, int window, const char *name, int flags)
         error = TT_ERROR_MEMORY;
     else
         error = tti_print_window_open(&print->choice, window, name,
+                                      (flags & TT_PRINT_SELECTION) != 0,
                                       print->file == NULL ? -1 : fileno(print->file));
     if (error != 0) {
         tti_print_free(print);
@@ -449,46 +505,6 @@ void tti_print_free(tti_print *print)
 }
 
 void tti_print_stop(void) { tti_saving_wait(); }
-
-/* Where the ending begins, as in "notes.txt", or the end of the name. "Dr. Smith" and "2024.12"
- * have none. */
-static char *ending_of(char *name)
-{
-    enum { MOST = 5 };
-    static const char letters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    static const char digits[] = "0123456789";
-    char *point = strrchr(name, '.');
-    size_t length = point == NULL ? 0 : strlen(point + 1);
-
-    if (length == 0 || length > MOST || strpbrk(point + 1, letters) == NULL)
-        return name + strlen(name);
-    for (const char *c = point + 1; *c != '\0'; c++)
-        if (strchr(letters, *c) == NULL && strchr(digits, *c) == NULL)
-            return name + strlen(name);
-    return point;
-}
-
-/* "notes.txt" becomes "notes.pdf". */
-static void ask_where(tti_print *print)
-{
-    char name[TTI_TITLE_MOST + 10];
-    const char *start = print->name + strspn(print->name, "."); /* no hidden file */
-
-    snprintf(name, sizeof name - 4, "%s", start);
-    for (char *c = name; *c != '\0'; c++)
-        if (*c == '/' || *c == '\n')
-            *c = '-';
-    *ending_of(name) = '\0';
-    if (name[0] == '\0')
-        snprintf(name, sizeof name - 4, "Document");
-    memcpy(name + strlen(name), ".pdf", 5);
-    print->question = tt_ask_file(tti_print_dialog(print), TT_FILE_SAVE, "Save as PDF file", name,
-                                  "PDF files (*.pdf)\nAll files (*)");
-    if (print->question < 0) {
-        end_with_error(print, print->question, 0);
-        print->question = 0;
-    }
-}
 
 static void take_path(tti_print *print, int is_chosen)
 {
@@ -532,10 +548,10 @@ void tti_print_event(tti_print *print, const tt_event *event)
                                       print->stage == CHOOSING && print->question == 0);
     if (what == TTI_PRINT_CANCEL)
         cancel(print);
-    else if (what == TTI_PRINT_GO && tti_print_window_is_file(print->choice))
-        ask_where(print);
-    else if (what == TTI_PRINT_GO)
-        start_making(print);
+    else
+        look_at_paper(print); /* the user may have chosen another */
+    if (what != TTI_PRINT_CANCEL)
+        go_if_wanted(print);
 }
 
 /* ---- What a program calls ---- */

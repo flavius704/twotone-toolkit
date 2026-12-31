@@ -1,6 +1,7 @@
 #!/bin/sh
 # Stands in for twotone-print and does everything wrong that it can. BAD_HELPER says what.
 # "two" is a good one, with two printers that are always the same, for the tests of the window.
+# "office" is the same, but the first one can do a lot. It cannot staple what has two sides.
 # "late" and "gone" need a second for the answer about the first printer, and it is another one.
 # What it prints is in $HELPER_JOB.pdf, and the settings in $HELPER_JOB, if that is set.
 greet() { echo "twotone-print 1"; }
@@ -12,9 +13,15 @@ answer() {
         [ $BAD_HELPER != gone ] || { sleep 1; printf 'failed\tIt cannot be reached\n'; return; }
         printf 'state\t3\tnone\t1\t0\n'
         printf 'paper\ta4\tA4\t21000\t29700\t400\t400\t400\t400\n'
+        [ $BAD_HELPER != office ] || office
         printf 'usual\ta4\ndone\n' ;;
     aboutsecond) printf 'state\t5\tmedia-empty-error,toner-low-warning\t1\t2\n'
         printf 'paper\tletter\tUS Letter\t21590\t27940\t3000\t400\t400\t400\ndone\n' ;;
+    check*) case $settings in
+        *"finishings=4 "*sides=two*) printf 'conflict\tfinishings\nconflict\tsides\n' ;;
+        *sides=two*"finishings=4 "*) printf 'conflict\tsides\nconflict\tfinishings\n' ;;
+        esac
+        printf 'done\n' ;;
     print*) [ $BAD_HELPER != busy ] || return
         case $printer in
         first) echo printed >> "${HELPER_JOB:-/dev/null}"
@@ -23,6 +30,29 @@ answer() {
         second) printf 'failed\tThis printer does not exist any more\n' ;;
         esac ;;
     esac
+}
+offer() { # KEY USUAL LABEL, and pairs of VALUE LABEL
+    printf 'option\t%s\t%s\t%s\n' "$1" "$2" "$3"
+    shift 3
+    while [ $# -gt 0 ]; do printf 'choice\t%s\t%s\n' "$1" "$2"; shift 2; done
+}
+office() {
+    printf 'paper\ta5\tA5\t14800\t21000\t400\t400\t400\t400\n'
+    printf 'own\t7600\t12700\t21600\t35600\n'
+    offer copies 1 Copies; printf 'range\t1\t99\n'
+    offer multiple-document-handling separate-documents-collated-copies Collate \
+        separate-documents-collated-copies Yes separate-documents-uncollated-copies No
+    offer sides one-sided Sides one-sided Off two-sided-long-edge Long \
+        two-sided-short-edge Short
+    offer media-source auto Source auto Automatic tray-1 'Tray 1'
+    offer media-type stationery Type stationery 'Plain paper' labels Labels
+    offer job-hold-until no-hold Hold no-hold No indefinite Yes evening Evening weekend Weekend
+    offer job-priority 50 Priority; printf 'range\t1\t100\n'
+    offer job-sheets none,none Cover none None standard Standard secret Secret
+    offer job-account-id '' Account; printf 'text\n'
+    offer print-quality 4 'Print Quality' 3 Draft 4 Normal 5 High
+    offer finishings 3 Finishings 3 None 4 Staple
+    offer darkness 4 Darkness; printf 'range\t1\t7\n'
 }
 exec 4<&0
 {
@@ -37,11 +67,12 @@ exec 4<&0
         echo "done"; cat > /dev/null ;;
     noise) greet; read -r line; head -c 200000 /dev/urandom; echo; echo "done"; cat > /dev/null ;;
     flood) greet; read -r line; read -r line; yes "gone	x" ;; # never stops
-    two | busy | late | gone) greet
+    two | office | busy | late | gone) greet
         while read -r word name rest; do
             case $word in
-            list | about | print) question=$word printer=$name ;;
-            set) echo "$name $rest" >> "${HELPER_JOB:-/dev/null}" ;;
+            list | about | check | print) question=$word printer=$name settings= ;;
+            set) settings="$settings$name=$rest "
+                [ $question != print ] || echo "$name $rest" >> "${HELPER_JOB:-/dev/null}" ;;
             '') answer ;; # Only now is the question complete.
             esac
         done ;;

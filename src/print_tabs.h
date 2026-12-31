@@ -32,8 +32,8 @@ void tti_print_tabs_show(const tti_print_tabs *tabs, const tti_print_facts *fact
 int tti_print_tabs_event(const tti_print_tabs *tabs, const tt_event *event,
                          const tti_print_facts *facts);
 
-/* A page with two columns: a text, and what belongs to it. In a low window it scrolls. */
-int tti_print_page(int pages, const char *title);
+/* Two columns for a page: a text, and what belongs to it. In a low window they scroll. */
+int tti_print_grid(int page);
 void tti_print_label(int grid, const char *text);
 /* A grid in the right column, whose items stay as small as they are. After a row of them,
  * tti_print_space() takes the rest. */
@@ -45,6 +45,8 @@ void tti_print_show_choice(int list, const tti_print_facts *facts, const char *k
                            const char *value);
 /* What the printer calls it, or NULL. */
 const char *tti_print_chosen(const tti_print_facts *facts, const char *key, int number);
+/* 1: this is wanted now, if it is not NULL. Or an error. */
+int tti_print_choose(const tti_print_facts *facts, const char *key, const char *value);
 /* Reads a field that holds up to size - 1 bytes. What is more goes away there, too. */
 void tti_print_read_field(int field, char *text, size_t size);
 /* Leaves the cursor of the user alone if nothing changes. */

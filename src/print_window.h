@@ -13,20 +13,22 @@ typedef struct tti_print_window tti_print_window;
 enum {
     TTI_PRINT_NOTHING,
     TTI_PRINT_CANCEL,
-    TTI_PRINT_GO,     /* make the pages */
     TTI_PRINT_HANDED, /* the printer has them */
     TTI_PRINT_FAILED  /* it does not want them: tti_print_window_words() */
 };
 
-/* pdf: the file for the pages, which is still empty. 0, or an error, and then there is nothing to
- * free. */
-int tti_print_window_open(tti_print_window **made, int owner, const char *name, int pdf);
+/* has_selection: the program can print only what is selected. pdf: the file for the pages, which is
+ * still empty. 0, or an error, and then there is nothing to free. */
+int tti_print_window_open(tti_print_window **made, int owner, const char *name,
+                          int has_selection, int pdf);
 void tti_print_window_free(tti_print_window *window); /* the dialog is closed already */
 int tti_print_window_dialog(const tti_print_window *window);
 /* is_choosing: the user has not yet pressed "Print". Afterwards, events can still arrive that
  * are older than that, such as the second of two quick clicks: only Cancel counts then. */
 int tti_print_window_event(tti_print_window *window, const tt_event *event, int is_choosing);
 int tti_print_window_news(tti_print_window *window);
+/* The user has pressed "Print" or "Save...", and nothing is in the way any more. It says so once. */
+int tti_print_window_must_go(tti_print_window *window);
 
 /* How many pages there are, or TTI_PRINT_NOT_SAID and so on, and which one the user sees in the
  * program, or 0. */
@@ -43,7 +45,7 @@ const tti_sheets *tti_print_window_sheets(const tti_print_window *window);
 int tti_print_window_wants_selection(const tti_print_window *window);
 tti_print_preview *tti_print_window_preview(tti_print_window *window);
 /* The file with the pages is complete. */
-int tti_print_window_hand_over(tti_print_window *window, const char *title);
+int tti_print_window_hand_over(tti_print_window *window);
 /* Which printer has it, or why not. */
 const char *tti_print_window_words(const tti_print_window *window);
 
