@@ -4,7 +4,7 @@ project(twotone VERSION 0.1.0 LANGUAGES C)
 option(TWOTONE_X "Build the X carrier" ON)
 option(TWOTONE_WAYLAND "Build the Wayland carrier" ON)
 option(TWOTONE_TRUETYPE "Use system fonts through fontconfig and FreeType" ON)
-option(TWOTONE_CUPS "Build the print window" ON)
+option(TWOTONE_CUPS "Build the print window, and the helper that talks to CUPS" ON)
 option(TWOTONE_TESTS "Build the tests" ON)
 # Not for users: a newer compiler has new warnings, and then nothing could be built.
 option(TWOTONE_WERROR "Warnings are errors, for work on the toolkit itself" OFF)
@@ -115,9 +115,11 @@ if(TWOTONE_HAS_STRCOLL_L)
 endif()
 
 if(TWOTONE_CUPS)
-    list(APPEND sources src/print.c src/saving.c src/face.c src/drawing.c src/pdf.c src/pdf_file.c
+    list(APPEND sources src/print.c src/printers.c src/helper.c src/saving.c src/face.c src/drawing.c src/pdf.c src/pdf_file.c
         src/pdf_font.c src/truetype.c)
     set(TT_HAS_PRINT 1)
+    set_property(SOURCE src/helper.c PROPERTY COMPILE_DEFINITIONS
+        TWOTONE_PRINT_HELPER="${CMAKE_INSTALL_FULL_LIBEXECDIR}/twotone-print")
 else()
     list(APPEND sources src/print_off.c)
     set(TT_HAS_PRINT 0)
@@ -217,6 +219,18 @@ target_link_libraries(twotone PRIVATE ${libraries})
 # Only what we really use: wayland-client.pc asks for libm, and we do not.
 target_link_options(twotone PRIVATE LINKER:--as-needed)
 target_link_libraries(twotone_static PUBLIC ${libraries})
+
+if(TWOTONE_CUPS)
+    # The only thing here that is linked with CUPS: the library starts it when it is needed.
+    pkg_check_modules(CUPS REQUIRED IMPORTED_TARGET cups)
+    find_package(Threads REQUIRED)
+    add_executable(twotone-print helper/twotone-print.c)
+    target_compile_definitions(twotone-print PRIVATE _POSIX_C_SOURCE=200809L)
+    target_compile_options(twotone-print PRIVATE ${warnings})
+    target_link_libraries(twotone-print PRIVATE PkgConfig::CUPS Threads::Threads)
+    target_link_options(twotone-print PRIVATE LINKER:--as-needed)
+    install(TARGETS twotone-print RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
+endif()
 
 list(JOIN private_packages " " private_packages)
 list(JOIN private_libraries " " private_libraries)

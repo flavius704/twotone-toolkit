@@ -45,6 +45,15 @@ if(TWOTONE_CUPS)
         target_compile_definitions(test_pdf PRIVATE TWOTONE_TRUETYPE)
         target_include_directories(test_pdf PRIVATE ${TRUETYPE_INCLUDE_DIRS})
     endif()
+    twotone_program(test_printers)
+    target_include_directories(test_printers PRIVATE ${PROJECT_SOURCE_DIR}/src)
+    add_test(NAME test_printers COMMAND test_printers bad ${CMAKE_CURRENT_SOURCE_DIR}/bad_helper.sh)
+    # Never with the CUPS of this computer.
+    add_test(NAME helper COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-cups.sh
+        sh ${CMAKE_CURRENT_SOURCE_DIR}/check_helper.sh $<TARGET_FILE:test_printers>)
+    set_tests_properties(test_printers helper PROPERTIES TIMEOUT 300)
+    set_tests_properties(helper PROPERTIES SKIP_RETURN_CODE 77
+        ENVIRONMENT "TT_PRINT_HELPER=$<TARGET_FILE:twotone-print>")
 endif()
 
 add_test(NAME exported_names

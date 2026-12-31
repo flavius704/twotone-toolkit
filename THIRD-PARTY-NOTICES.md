@@ -109,3 +109,4 @@ build of the library.
 | libX11 | `TWOTONE_X` |
 | libwayland-client, xkbcommon | `TWOTONE_WAYLAND` |
 | FreeType, fontconfig | `TWOTONE_TRUETYPE`; loaded when a program uses a system font |
+| libcups | `TWOTONE_CUPS`; only the program `twotone-print` is linked with it, not the library |
