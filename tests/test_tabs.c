@@ -29,12 +29,17 @@ static int last(int type)
     return item;
 }
 
-/* The first place in the row where this part is, from left to right. */
+/* A place in the row where this part is. */
 static tti_rect spot(int part, int page)
 {
     tti_rect row = it(pages)->rect;
+    int from = page == 0 ? 0 : tti_tab_rect(find(page)).x - row.x;
+    int is_right = part == TTI_TABS_RIGHT || part == TTI_TAB_NEW;
 
-    for (int x = row.x; x < row.x + row.width; x += 4) {
+    /* With a hundred tabs, each question takes a while. So the search begins where the tab is,
+     * and at the right end for the buttons that are there. */
+    for (int i = from < 0 ? 0 : from; i < row.width; i += 4) {
+        int x = is_right ? row.x + row.width - 1 - i : row.x + i;
         int found;
         if (tti_tabs_at(find(pages), x, row.y + 20, &found) == part &&
             (page == 0 || found == find(page)))

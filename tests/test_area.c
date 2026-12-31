@@ -443,15 +443,17 @@ static void check_keys(void)
 }
 
 /* How many rounds of random changes can be given. */
-int main(void)
+int main(int argc, char **argv)
 {
     /* The first one asks how much memory is left, so nobody may have freed much before. */
     static void (*const checks[])(void) = {
         check_little_memory, check_reading, check_turns, check_slow_reading, check_reading_again,
-        check_log, check_cut_letters, check_quiet, check_keys, check_far};
+        check_log, check_cut_letters, check_keys, check_quiet, check_far};
 
     setenv("TT_SCALE", "1", 1);
     for (int i = 0; i < (int)(sizeof checks / sizeof checks[0]); i++) {
+        if (!is_in_part(argc, argv, i))
+            continue;
         CHECK(tt_init(TT_API_1) == 0);
         window = tt_window("Area", 2);
         area = tt_area(window, "");

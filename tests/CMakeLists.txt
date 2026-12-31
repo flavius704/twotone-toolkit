@@ -200,10 +200,15 @@ if(TWOTONE_TEST_MOUNTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 foreach(server ${servers})
     foreach(name test_wait test_loop test_lost test_again test_closed test_cut test_items
-                 test_structure test_choices test_text test_area test_tabs
+                 test_structure test_choices test_tabs
                  test_text_calls test_one_copy test_together test_data test_asking
                  test_widths test_questions test_fonts)
         server_test(${name} ${server} $<TARGET_FILE:${name}>)
+    endforeach()
+    # These calculate for long: in two halves, side by side.
+    foreach(part 1 2)
+        server_test(test_text_${part} ${server} $<TARGET_FILE:test_text> ${part})
+        server_test(test_area_${part} ${server} $<TARGET_FILE:test_area> ${part})
     endforeach()
     if(TWOTONE_CUPS)
         server_test(test_print ${server} $<TARGET_FILE:test_print>)

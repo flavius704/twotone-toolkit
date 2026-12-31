@@ -954,7 +954,7 @@ static void check_resized(void)
     CHECK(item->offset == 0);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     static void (*const checks[])(void) = {check_calls, check_field, check_focus, check_mouse,
                                            check_password, check_sentence, check_number_first,
@@ -966,8 +966,11 @@ int main(void)
                                            check_own_menu, check_too_long};
 
     setenv("TT_SCALE", "1", 1);
-    check_reading();
+    if (is_in_part(argc, argv, 0))
+        check_reading();
     for (size_t i = 0; i < sizeof checks / sizeof *checks; i++) {
+        if (!is_in_part(argc, argv, (int)i))
+            continue;
         CHECK(tt_init(TT_API_1) == 0);
         window = tt_window("Text", 2);
         CHECK(tt_show(window) == 0);

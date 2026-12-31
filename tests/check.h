@@ -3,6 +3,7 @@
 #define CHECK_H
 
 #include <stdio.h>
+#include <stdlib.h>
 
 static int check_failures;
 
@@ -15,5 +16,12 @@ static int check_failures;
     } while (0)
 
 #define CHECK_RESULT() (check_failures == 0 ? 0 : 1)
+
+/* A test that calculates for long is started twice, side by side: with 1 and with 2, for every
+ * second check. Without a number it does all of them. */
+static inline int is_in_part(int count, char **words, int check)
+{
+    return count < 2 || check % 2 == atoi(words[1]) - 1;
+}
 
 #endif
