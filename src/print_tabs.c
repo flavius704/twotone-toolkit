@@ -8,9 +8,6 @@
 static const char COLLATED[] = "separate-documents-collated-copies";
 static const char UNCOLLATED[] = "separate-documents-uncollated-copies";
 
-static const int a_side_values[] = {1, 2, 4, 6, 9, 16};
-enum { A_SIDE_VALUES = sizeof a_side_values / sizeof *a_side_values };
-
 static int larger(int a, int b) { return a > b ? a : b; }
 static int smaller(int a, int b) { return a < b ? a : b; }
 
@@ -398,10 +395,10 @@ static void make_layout(tti_print_tabs *tabs, int pages)
     tt_add(tabs->turn, "Yes, turn like a book");
     tt_add(tabs->turn, "Yes, turn like a calendar");
     tti_print_label(grid, "Pages a sheet");
-    tabs->a_side = tt_options(grid, A_SIDE_VALUES);
-    for (int i = 0; i < A_SIDE_VALUES; i++) {
+    tabs->a_side = tt_options(grid, TTI_A_SIDES);
+    for (int i = 0; i < TTI_A_SIDES; i++) {
         char number[TTI_NUMBER_SIZE];
-        tti_number_write(a_side_values[i], 0, number);
+        tti_number_write(tti_a_sides[i], 0, number);
         tt_add(tabs->a_side, number);
     }
     tti_print_label(grid, "Order");
@@ -438,8 +435,8 @@ static void show_layout(const tti_print_tabs *tabs, const tti_print_facts *facts
     tt_set_entry_enabled(tabs->turn, TTI_TURN_BOOK - TTI_TURN_NONE, can_be_book);
     tt_set_entry_enabled(tabs->turn, TTI_TURN_CALENDAR - TTI_TURN_NONE, can_be_calendar);
     tt_set_value(tabs->turn, tti_wishes_turn(wishes, facts->now) - TTI_TURN_NONE);
-    for (int i = 0; i < A_SIDE_VALUES; i++)
-        if (a_side_values[i] == wishes->a_side)
+    for (int i = 0; i < TTI_A_SIDES; i++)
+        if (tti_a_sides[i] == wishes->a_side)
             tt_set_value(tabs->a_side, i);
     tt_set_enabled(tabs->order, wishes->a_side > 1);
     tt_set_value(tabs->order, wishes->order);
@@ -459,7 +456,7 @@ static int layout_event(const tti_print_tabs *tabs, int item, int value,
     if (item == tabs->turn) {
         wishes->turn = TTI_TURN_NONE + value;
     } else if (item == tabs->a_side) {
-        wishes->a_side = a_side_values[value];
+        wishes->a_side = tti_a_sides[value];
     } else if (item == tabs->order) {
         wishes->order = value;
     } else if (item == tabs->has_frames) {

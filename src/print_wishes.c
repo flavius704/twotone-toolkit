@@ -41,9 +41,12 @@ void tti_wishes_start(tti_wishes *wishes, const char *name)
 
 static void remove_wish(tti_wishes *wishes, int number)
 {
-    free(wishes->others[number].key);
-    free(wishes->others[number].value);
-    wishes->others[number] = wishes->others[--wishes->count];
+    tti_wish *place = &wishes->others[number];
+
+    free(place->key);
+    free(place->value);
+    wishes->count--;
+    memmove(place, place + 1, (size_t)(wishes->count - number) * sizeof *place);
 }
 
 void tti_wishes_free(tti_wishes *wishes)
@@ -68,6 +71,20 @@ const char *tti_wish_of(const tti_wishes *wishes, const char *key)
     int number = find_wish(wishes, key);
 
     return number < 0 ? NULL : wishes->others[number].value;
+}
+
+/* They are kept in the order of their names. So the same wishes are the same text, however the
+ * user has come to them. */
+static void insert_wish(tti_wishes *wishes, tti_wish wish)
+{
+    tti_wish *place = wishes->others;
+    tti_wish *end = place + wishes->count;
+
+    while (place < end && strcmp(place->key, wish.key) < 0)
+        place++;
+    memmove(place + 1, place, (size_t)(end - place) * sizeof *place);
+    *place = wish;
+    wishes->count++;
 }
 
 int tti_wish_set(tti_wishes *wishes, const char *key, const char *value)
@@ -95,7 +112,7 @@ int tti_wish_set(tti_wishes *wishes, const char *key, const char *value)
     }
     if (number >= 0)
         remove_wish(wishes, number);
-    wishes->others[wishes->count++] = wish;
+    insert_wish(wishes, wish);
     return 0;
 }
 
@@ -220,7 +237,9 @@ static int is_possible(const tti_abilities *now, const tti_wish *wish)
         return are_covers(now, option, wish->value);
     if (strcmp(wish->key, "job-hold-until") == 0 && tti_time_to_utc(wish->value, 0, NULL))
         return 1;
-    return option->is_text || is_in_range(option, wish->value) ||
+    if (option->is_text) /* longer than in the window, if somebody has written it into a file */
+        return strlen(wish->value) <= TTI_JOB_NAME_MOST;
+    return is_in_range(option, wish->value) ||
            is_offered(now, option, wish->value, strlen(wish->value));
 }
 
@@ -228,6 +247,7 @@ void tti_wishes_fit(tti_wishes *wishes, const tti_abilities *now)
 {
     int least[2], most[2];
 
+    /* A file has nothing to do with the others, and they stay for the next printer. */
     for (int i = wishes->count - 1; now != NULL && i >= 0; i--)
         if (!is_possible(now, &wishes->others[i]))
             remove_wish(wishes, i);

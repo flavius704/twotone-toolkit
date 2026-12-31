@@ -38,6 +38,10 @@ typedef struct {
     int needs[TTI_EDGES];   /* of the printer, as the paper lies in it */
 } tti_sheets;
 
+/* 1, 2, 4, 6, 9 or 16 pages. */
+enum { TTI_A_SIDES = 6 };
+extern const int tti_a_sides[TTI_A_SIDES];
+
 /* "1-3, 5, 9-". 1, or 0 and says why it cannot be. */
 int tti_ranges_read(tti_ranges *ranges, const char *text, char *words, size_t size);
 void tti_ranges_all(tti_ranges *ranges);

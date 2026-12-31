@@ -7,6 +7,7 @@
 #include "event.h"
 #include "item.h"
 #include "pdf.h"
+#include "print_memory.h"
 #include "print_window.h"
 #include "saving.h"
 #include "system_font.h"
@@ -93,6 +94,8 @@ static void end(tti_print *print, int result, const char *words)
     stop_making(print);
     print->stage = OVER;
     print->result = result;
+    if (result == 1)
+        tti_print_window_done(print->choice);
     free(print->words);
     print->words = words == NULL ? NULL : tti_text_copy(words);
     if (print->words != NULL)
@@ -150,6 +153,8 @@ static void go_to_next(tti_print *print);
 
 static void start_making(tti_print *print)
 {
+    if (!tti_print_window_prepare(print->choice))
+        return;
     if (print->file == NULL) {
         end_with_error(print, TT_ERROR_SYSTEM, print->no_file);
         return;
@@ -504,7 +509,11 @@ void tti_print_free(tti_print *print)
     free(print);
 }
 
-void tti_print_stop(void) { tti_saving_wait(); }
+void tti_print_stop(void)
+{
+    tti_saving_wait();
+    tti_memory_forget();
+}
 
 static void take_path(tti_print *print, int is_chosen)
 {

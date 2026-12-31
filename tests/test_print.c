@@ -6,6 +6,7 @@
 #include "event.h"
 #include "image.h"
 #include "menu.h"
+#include "print_memory.h"
 #include "redraw.h"
 #include "rows.h"
 #include "tabs.h"
@@ -20,6 +21,7 @@
 #include <unistd.h>
 
 static char root[] = "/tmp/twotone-print-test-XXXXXX";
+static char settings[] = "/tmp/twotone-print-settings-XXXXXX"; /* never those of the user */
 static int window, plain; /* with all colours, and with two */
 
 /* This stands before the one of the system, also for the library: a disk that takes its time, or
@@ -898,8 +900,10 @@ static void choose_printer(int job, int symbol)
 /* A print with 2 pages, when it is known what the usual printer can do. */
 static int start_ready(const char *state)
 {
-    int job = tt_print(window, "notes.txt", 0);
+    int job;
 
+    tti_memory_forget(); /* this one begins as usual */
+    job = tt_print(window, "notes.txt", 0);
     CHECK(wait_for(TT_EVENT_PAPER).item == job && tt_set_pages(job, 2, 0) == 0);
     CHECK(wait_until_says(part(job, TTI_LABEL, STATE), state) == 0);
     draw_preview(job);
@@ -1253,12 +1257,19 @@ static void check_turned_preview(void)
 
 /* A print of 2 pages. The paper is told at once, and again if the printer has another one, however
  * long it takes to say so. */
-static int start_with_printer(const char *name)
+static int start_again(const char *name)
 {
     int job = tt_print(window, name, 0);
 
     answer_until_ready(job);
     return job;
+}
+
+/* The same, but what was chosen in the last one is forgotten. */
+static int start_with_printer(const char *name)
+{
+    tti_memory_forget();
+    return start_again(name);
 }
 
 /* On a printer that can do much. */
@@ -1422,14 +1433,14 @@ static void check_tabs(void (*choose)(int job))
                  "media a4\n"
                  "sides two-sided-long-edge\n"
                  "copies 3\n"
-                 "multiple-document-handling separate-documents-uncollated-copies\n"
-                 "media-source tray-1\n"
-                 "media-type labels\n"
+                 "darkness 5\n"
+                 "job-account-id me\n"
                  "job-hold-until weekend\n"
                  "job-priority 51\n"
                  "job-sheets none,secret\n"
-                 "job-account-id me\n"
-                 "darkness 5\n"
+                 "media-source tray-1\n"
+                 "media-type labels\n"
+                 "multiple-document-handling separate-documents-uncollated-copies\n"
                  "printed\n") == 0);
     /* The paper stands, and what is on it lies. */
     pdf = file_text(in_root("job.pdf"));
@@ -1860,6 +1871,255 @@ static void check_small_screen(void)
     wait_for(TT_EVENT_PRINTED);
 }
 
+/* ---- What is remembered ---- */
+
+static const char TO_REMEMBER[] = "Remember all this for this printer";
+
+static void finish(int job)
+{
+    answer_until_ready(job);
+    press(button(job, SAVE));
+    draw_pages(job, 2);
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
+    unlink(in_root("job.pdf"));
+    unlink(in_root("job"));
+    settle();
+}
+
+static void give_up(int job)
+{
+    press(button(job, CANCEL));
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 0);
+    settle();
+}
+
+/* The next print, here or in another program, begins with this line. */
+static void check_next(int is_other_program, const char *line)
+{
+    int job;
+
+    if (is_other_program)
+        tti_memory_forget();
+    job = start_again("other.txt");
+    CHECK(is_line(job, line));
+    CHECK(check_box(job, TO_REMEMBER) != 0 && value_of(check_box(job, TO_REMEMBER)) == 0);
+    give_up(job);
+}
+
+static void add_copy(int job)
+{
+    use(job, GENERAL, beside(job, "Copies", TTI_NUMBER), "^");
+}
+
+static const char *remembered_in(const char *name)
+{
+    static char path[100];
+
+    snprintf(path, sizeof path, "%s/twotone/print/%s", settings, name);
+    return path;
+}
+
+static void forget_files(void)
+{
+    unlink(remembered_in("file"));
+    unlink(remembered_in("printer-first"));
+}
+
+static void write_remembered(const char *name, const char *text)
+{
+    FILE *file = fopen(remembered_in(name), "w");
+
+    CHECK(file != NULL && fputs(text, file) >= 0 && fclose(file) == 0);
+}
+
+static void check_remembering(void)
+{
+    static const char once[] = "2 pages on 2 sheets of A4, now.";
+    static const char twice[] = "2 pages on 2 sheets of A4, 2 times, now.";
+    static const char thrice[] = "2 pages on 2 sheets of A4, 3 times, now.";
+    int job = start_office();
+
+    /* Cancelled, also with the box and when the first pages are there: nothing has changed. */
+    add_copy(job);
+    press(check_box(job, TO_REMEMBER));
+    give_up(job);
+    check_next(0, once);
+    job = start_again("notes.txt");
+    add_copy(job);
+    press(check_box(job, TO_REMEMBER));
+    answer_until_ready(job);
+    press(button(job, SAVE));
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1 && tt_page_done(job) == 0);
+    CHECK(wait_for(TT_EVENT_PAGE).value == 2);
+    give_up(job);
+    unlink(in_root("job"));
+    check_next(0, once);
+
+    /* Without the box only this program knows it. */
+    job = start_again("notes.txt");
+    add_copy(job);
+    finish(job);
+    check_next(0, twice);
+    check_next(1, once);
+
+    /* With it, all of them do; by keyboard alone. */
+    job = start_again("notes.txt");
+    add_copy(job);
+    use(job, GENERAL, check_box(job, TO_REMEMBER), " ");
+    CHECK(value_of(check_box(job, TO_REMEMBER)) == 1);
+    finish(job);
+    check_next(0, twice);
+    check_next(1, twice);
+
+    /* Something else for once: the other programs keep what they have. */
+    job = start_again("notes.txt");
+    CHECK(value_of(beside(job, "Copies", TTI_NUMBER)) == 2);
+    add_copy(job);
+    finish(job);
+    check_next(0, thrice);
+    check_next(1, twice);
+
+    /* Which pages is a matter of the document. */
+    job = start_again("notes.txt");
+    CHECK(tt_set_value(part(job, TTI_PAGES, 0), GENERAL) == 0);
+    use(job, GENERAL, beside(job, "Of these", TTI_DROPDOWN), " v!");
+    CHECK(is_line(job, "1 page on 1 sheet of A4, 2 times, now."));
+    use(job, GENERAL, check_box(job, TO_REMEMBER), " ");
+    answer_until_ready(job);
+    press(button(job, SAVE));
+    draw_pages(job, 1);
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
+    unlink(in_root("job.pdf"));
+    unlink(in_root("job"));
+    settle();
+    check_next(1, twice);
+    forget_files();
+}
+
+/* Each printer has its own, and so have the files. What was changed just now goes along. */
+static void check_remembering_each(void)
+{
+    char *old = tti_text_copy(getenv("BAD_HELPER"));
+    int job;
+
+    setenv("BAD_HELPER", "two", 1);
+    job = start_with_printer("notes.txt");
+    take_printer(job, "Save as PDF");
+    CHECK(check_box(job, "Remember all this for PDF files") != 0);
+    use(job, LAYOUT, beside(job, "Pages a sheet", TTI_OPTIONS), "> ");
+    press(check_box(job, "Remember all this for PDF files"));
+    CHECK(is_line(job, "2 pages on 1 side of A4."));
+    /* No name for the file, and then no print: the next one begins as usual. */
+    press(button(job, SAVE));
+    settle();
+    CHECK(question_of(job) != 0);
+    key(question_of(job), TT_KEY_ESCAPE, 0);
+    settle();
+    CHECK(question_of(job) == 0);
+    give_up(job);
+    job = start_again("notes.txt");
+    take_printer(job, "Save as PDF");
+    CHECK(value_of(beside(job, "Pages a sheet", TTI_OPTIONS)) == 0);
+    use(job, LAYOUT, beside(job, "Pages a sheet", TTI_OPTIONS), "> ");
+    press(check_box(job, "Remember all this for PDF files"));
+    CHECK(is_line(job, "2 pages on 1 side of A4."));
+    choose_file(job, in_root("a.pdf"));
+    draw_pages(job, 2);
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
+    settle();
+    CHECK(is_only("a.pdf"));
+    unlink(in_root("a.pdf"));
+
+    /* The printer did not learn that, and the file still knows it. */
+    tti_memory_forget();
+    job = start_again("notes.txt");
+    CHECK(value_of(beside(job, "Pages a sheet", TTI_OPTIONS)) == 0);
+    take_printer(job, "Save as PDF");
+    CHECK(value_of(beside(job, "Pages a sheet", TTI_OPTIONS)) == 1);
+    take_printer(job, "The first, \xC4\x85");
+    CHECK(value_of(beside(job, "Pages a sheet", TTI_OPTIONS)) == 0);
+    /* A change of the user's own is not lost on the way. */
+    use(job, LAYOUT, beside(job, "Pages a sheet", TTI_OPTIONS), ">> ");
+    take_printer(job, "Save as PDF");
+    CHECK(value_of(beside(job, "Pages a sheet", TTI_OPTIONS)) == 2);
+    take_printer(job, "The first, \xC4\x85");
+    CHECK(value_of(beside(job, "Pages a sheet", TTI_OPTIONS)) == 2);
+    give_up(job);
+
+    /* Something is remembered that this printer does not have any more. That it is left out is no
+     * change of the user's own. */
+    write_remembered("printer-first", "pages-a-side 4\ncups finishings 4\n");
+    tti_memory_forget();
+    job = start_again("notes.txt");
+    CHECK(value_of(beside(job, "Pages a sheet", TTI_OPTIONS)) == 2);
+    take_printer(job, "Save as PDF");
+    CHECK(value_of(beside(job, "Pages a sheet", TTI_OPTIONS)) == 1);
+    give_up(job);
+    setenv("BAD_HELPER", old, 1);
+    free(old);
+    forget_files();
+}
+
+/* The window says so, and the second press prints all the same. */
+/* The box, switched after "Print" was pressed: too late, and it does not claim otherwise. */
+static void check_late_remember(void)
+{
+    int job = start_office();
+    int box = check_box(job, TO_REMEMBER);
+
+    answer_until_ready(job);
+    press(button(job, SAVE));
+    CHECK(tt_set_focus(box) == 0); /* before anybody looks at the press */
+    key(job, ' ', 0);
+    CHECK(value_of(box) == 1);
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    settle();
+    CHECK(value_of(box) == 0);
+    give_up(job);
+}
+
+static void check_not_remembered(void)
+{
+    char line[200];
+    int job = start_office();
+
+    CHECK(fclose(fopen(in_root("taken"), "w")) == 0);
+    setenv("XDG_CONFIG_HOME", in_root("taken"), 1);
+    add_copy(job);
+    press(check_box(job, TO_REMEMBER));
+    answer_until_ready(job);
+    press(button(job, SAVE));
+    snprintf(line, sizeof line, "This cannot be remembered: %s.", strerror(ENOTDIR));
+    CHECK(is_line(job, line));
+    CHECK(value_of(check_box(job, TO_REMEMBER)) == 0);
+    CHECK(count_of(TT_EVENT_PAGE, 300) == 0);
+    /* The user has read it, and goes on. */
+    add_copy(job);
+    CHECK(is_line(job, "2 pages on 2 sheets of A4, 3 times, now."));
+    finish(job);
+    check_next(0, "2 pages on 2 sheets of A4, 3 times, now.");
+    setenv("XDG_CONFIG_HOME", settings, 1);
+    unlink(in_root("taken"));
+
+    /* It was possible when the print began, and is not any more: then at least this program
+     * remembers it. */
+    job = start_office();
+    add_copy(job);
+    press(check_box(job, TO_REMEMBER));
+    answer_until_ready(job);
+    press(button(job, SAVE));
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    CHECK(mkdir(remembered_in("printer-first"), 0700) == 0);
+    CHECK(tt_page_done(job) == 0);
+    CHECK(wait_for(TT_EVENT_PAGE).value == 2 && tt_page_done(job) == 0);
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
+    unlink(in_root("job"));
+    settle();
+    check_next(0, "2 pages on 2 sheets of A4, 2 times, now.");
+    check_next(1, "2 pages on 2 sheets of A4, now.");
+    CHECK(rmdir(remembered_in("printer-first")) == 0);
+}
+
 static void check_printers(const char *helper)
 {
     setenv("TT_PRINT_HELPER", helper, 1);
@@ -1878,6 +2138,10 @@ static void check_printers(const char *helper)
     check_late_box(1);
     check_late_box(0);
     check_wide_file();
+    check_remembering();
+    check_remembering_each();
+    check_late_remember();
+    check_not_remembered();
     check_late_answer("late");
     check_late_answer("gone");
     check_early_press();
@@ -1901,10 +2165,23 @@ static void open_windows(void)
 /* Usage: test_print               without any printer
  *        test_print HELPER        with bad_helper.sh
  *        test_print cups          in with-cups.sh */
+/* Nothing is left of the prints, and of the settings at most the folders. */
+static void clean_up(void)
+{
+    char path[100];
+
+    CHECK(rmdir(root) == 0);
+    rmdir(remembered_in(""));
+    snprintf(path, sizeof path, "%s/twotone", settings);
+    rmdir(path);
+    CHECK(rmdir(settings) == 0);
+}
+
 int main(int argc, char **argv)
 {
-    if (mkdtemp(root) == NULL)
+    if (mkdtemp(root) == NULL || mkdtemp(settings) == NULL)
         return 2;
+    setenv("XDG_CONFIG_HOME", settings, 1);
     CHECK(tt_print(1, "x", 0) == TT_ERROR_NOT_STARTED);
     CHECK(tt_page_done(1) == TT_ERROR_HANDLE);
     open_windows();
@@ -1914,7 +2191,7 @@ int main(int argc, char **argv)
         else
             check_printers(argv[1]);
         tt_quit();
-        CHECK(rmdir(root) == 0);
+        clean_up();
         return CHECK_RESULT();
     }
     check_way();
@@ -1940,6 +2217,6 @@ int main(int argc, char **argv)
     check_quit(1);
     open_windows();
     check_quit_early();
-    CHECK(rmdir(root) == 0);
+    clean_up();
     return CHECK_RESULT();
 }

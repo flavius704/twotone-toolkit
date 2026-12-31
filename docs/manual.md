@@ -1089,6 +1089,14 @@ program has nothing to do with that. The library is not linked with CUPS either:
 answers, your program does not wait for it. If `twotone-print` is missing, or CUPS does not run, the
 window says so, and there is still the PDF file.
 
+**What is remembered.** The next print in your program begins with the settings of the last one on the
+same printer. If the user ticks "Remember all this for this printer", all programs begin with them, from
+then on. What your program has remembered without the box comes first, until it ends. It has nothing to
+do with any of that itself. Which pages, and the name of the job, belong to the document, and always
+begin anew. After "Cancel", everything is as before. The settings are in `~/.config/twotone/print` (or
+`$XDG_CONFIG_HOME/twotone/print`), one small text file for each printer and one for PDF files. If the
+user deletes one, that printer is as usual again.
+
 **Without printing.** The library can be built without this chapter. Then these functions return
 `TT_ERROR_NOT_SUPPORTED`. A program in C can also include `twotone_options.h`, where `TT_HAS_PRINT` is 1
 or 0.

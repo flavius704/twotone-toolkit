@@ -116,7 +116,7 @@ endif()
 
 if(TWOTONE_CUPS)
     list(APPEND sources src/print.c src/print_window.c src/print_sheets.c src/print_wishes.c
-        src/print_tabs.c src/print_job.c
+        src/print_tabs.c src/print_job.c src/print_memory.c
         src/print_paint.c src/print_preview.c src/printers.c src/helper.c src/saving.c src/face.c
         src/drawing.c src/pdf.c src/pdf_file.c src/pdf_font.c src/truetype.c)
     set(TT_HAS_PRINT 1)

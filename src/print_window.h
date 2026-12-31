@@ -27,7 +27,8 @@ int tti_print_window_dialog(const tti_print_window *window);
  * are older than that, such as the second of two quick clicks: only Cancel counts then. */
 int tti_print_window_event(tti_print_window *window, const tt_event *event, int is_choosing);
 int tti_print_window_news(tti_print_window *window);
-/* The user has pressed "Print" or "Save...", and nothing is in the way any more. It says so once. */
+/* The user has pressed "Print" or "Save...", and nothing is in the way any more. It says so
+ * once. */
 int tti_print_window_must_go(tti_print_window *window);
 
 /* How many pages there are, or TTI_PRINT_NOT_SAID and so on, and which one the user sees in the
@@ -44,6 +45,11 @@ int tti_print_window_knows_paper(const tti_print_window *window);
 const tti_sheets *tti_print_window_sheets(const tti_print_window *window);
 int tti_print_window_wants_selection(const tti_print_window *window);
 tti_print_preview *tti_print_window_preview(tti_print_window *window);
+/* The pages are about to be made. If the user wants all this to be remembered, that is tried
+ * now. 0 if it cannot be; then the line at the bottom says why, and nothing begins. */
+int tti_print_window_prepare(tti_print_window *window);
+/* They are where they should be, so the next print begins with the same settings. */
+void tti_print_window_done(tti_print_window *window);
 /* The file with the pages is complete. */
 int tti_print_window_hand_over(tti_print_window *window);
 /* Which printer has it, or why not. */

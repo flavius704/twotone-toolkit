@@ -3,6 +3,7 @@
 #include "item.h"
 #include "menu.h"
 #include "print_job.h"
+#include "print_memory.h"
 #include "print_tabs.h"
 #include "window.h"
 
@@ -17,7 +18,7 @@ static const char SAVE_AS[] = "Save as PDF file...";
 
 struct tti_print_window {
     int dialog; /* a handle, as all these */
-    int printer, state, pages, line, go, cancel;
+    int printer, state, pages, line, remember, go, cancel;
     tti_print_tabs tabs;
     tti_print_job job;
     tti_print_preview preview;
@@ -35,6 +36,9 @@ struct tti_print_window {
     tti_sheets sheets;   /* what follows from them */
     int are_pages_wrong; /* what the user has written there: why */
     char why[200];
+    char *recalled;    /* the wishes as the user found them, as text, or NULL if nobody knows */
+    int must_remember; /* for all programs, and not only until this one ends */
+    char not_remembered[200]; /* why that cannot be, or "" */
 
     tti_printers *printers;
     int is_listed;     /* these are all */
@@ -218,9 +222,13 @@ static void show_line(tti_print_window *window)
 
     is_possible = is_possible && (window->is_file || (window->is_known &&
                                                       abilities_of(window)->takes_jobs));
-    tt_set_text(window->line, is_possible && window->is_checking && window->is_waited_for
-                                  ? ASKING
-                                  : text);
+    if (is_possible && window->is_checking && window->is_waited_for)
+        snprintf(text, sizeof text, "%s", ASKING);
+    else if (is_possible && *window->not_remembered != '\0')
+        snprintf(text, sizeof text, "%s", window->not_remembered);
+    tt_set_text(window->line, text);
+    tt_set_text(window->remember, window->is_file ? "Remember all this for PDF files"
+                                                  : "Remember all this for this printer");
     tt_set_text(window->go, window->is_file ? "Save..." : "Print");
     window->is_ready = is_possible && !window->is_checking;
     if (!is_possible && window->count != TTI_PRINT_NOT_SAID)
@@ -375,6 +383,42 @@ static void show_list(tti_print_window *window)
     tt_set_value(window->printer, window->is_file ? count : number_of(window));
 }
 
+/* Has the user changed something here, and not only which pages? If nobody knows: yes. */
+static int is_changed(const tti_print_window *window)
+{
+    char *now = tti_memory_text(&window->wishes);
+    int answer = now == NULL || window->recalled == NULL || strcmp(now, window->recalled) != 0;
+
+    free(now);
+    return answer;
+}
+
+static void set_recalled(tti_print_window *window)
+{
+    free(window->recalled);
+    window->recalled = tti_memory_text(&window->wishes);
+}
+
+/* What the user has chosen already goes along to another printer. Otherwise it begins with what
+ * was wanted of that one the last time. */
+static void recall(tti_print_window *window, const char *printer)
+{
+    if (is_changed(window))
+        return;
+    tti_memory_recall(printer, &window->wishes);
+    set_recalled(window);
+}
+
+/* Takes back what there is not. */
+static void fit(tti_print_window *window)
+{
+    int is_users = is_changed(window);
+
+    tti_wishes_fit(&window->wishes, abilities_of(window));
+    if (!is_users)
+        set_recalled(window);
+}
+
 /* A change that came too late: everything shows again what was chosen. */
 static void show_chosen(tti_print_window *window)
 {
@@ -383,6 +427,7 @@ static void show_chosen(tti_print_window *window)
     show_list(window);
     tti_print_tabs_show(&window->tabs, &facts);
     tti_print_job_show(&window->job, &facts);
+    tt_set_value(window->remember, window->must_remember);
     if (window->is_busy)
         leave_only_cancel(window);
 }
@@ -401,7 +446,8 @@ static void choose_file(tti_print_window *window)
     tti_printers_forget(window->printers);
     forget_chosen(window);
     window->is_file = 1;
-    tti_wishes_fit(&window->wishes, NULL);
+    recall(window, NULL);
+    fit(window);
     show_abilities(window);
 }
 
@@ -415,6 +461,8 @@ static void choose_printer(tti_print_window *window, int number)
     window->chosen = tti_text_copy(all[number].name);
     window->label = tti_text_copy(all[number].label);
     window->is_file = 0;
+    if (window->chosen != NULL)
+        recall(window, window->chosen);
     window->is_answered = window->chosen == NULL || window->label == NULL ||
                           tti_printers_about(window->printers, window->chosen) != 0;
     show_abilities(window);
@@ -458,7 +506,7 @@ static int take_news(tti_print_window *window, int news)
     case TTI_PRINTERS_NO_LIST: end_of_list(window, tti_printers_words(window->printers)); break;
     case TTI_PRINTERS_KNOWN:
         window->is_known = window->is_answered = 1;
-        tti_wishes_fit(&window->wishes, abilities_of(window));
+        fit(window);
         show_abilities(window);
         break;
     case TTI_PRINTERS_NOT_KNOWN: window->is_answered = 1; break;
@@ -531,12 +579,17 @@ int tti_print_window_event(tti_print_window *window, const tt_event *event, int 
         show_line(window);
         return TTI_PRINT_NOTHING;
     }
-    if (event->type == TT_EVENT_CHANGE)
+    if (event->type == TT_EVENT_CHANGE) {
         window->is_waited_for = 0; /* not finished after all */
+        *window->not_remembered = '\0';
+    }
     tti_preview_event(&window->preview, event);
     if (event->type == TT_EVENT_CHANGE && event->item == window->printer &&
         tt_value(window->printer, &value) == 0)
         choose_from_list(window, value);
+    else if (event->type == TT_EVENT_CHANGE && event->item == window->remember &&
+             tt_value(window->remember, &value) == 0)
+        window->must_remember = value;
     else if (tti_print_tabs_event(&window->tabs, event, &facts) == 0 &&
              tti_print_job_event(&window->job, event, &facts) == 0)
         return TTI_PRINT_NOTHING;
@@ -551,6 +604,30 @@ int tti_print_window_must_go(tti_print_window *window)
     if (must_go)
         window->is_waited_for = 0;
     return must_go;
+}
+
+int tti_print_window_prepare(tti_print_window *window)
+{
+    int error = window->must_remember
+                    ? tti_memory_save(window->chosen, &window->wishes, 1)
+                    : 0;
+
+    if (error == 0)
+        return 1;
+    /* It is up to the user whether to print all the same. */
+    snprintf(window->not_remembered, sizeof window->not_remembered,
+             "This cannot be remembered: %s.", strerror(error));
+    tti_text_repair(window->not_remembered);
+    window->must_remember = 0;
+    tt_set_value(window->remember, 0);
+    show_line(window);
+    return 0;
+}
+
+void tti_print_window_done(tti_print_window *window)
+{
+    if (!window->must_remember || tti_memory_save(window->chosen, &window->wishes, 0) != 0)
+        tti_memory_keep(window->chosen, &window->wishes);
 }
 
 int tti_print_window_hand_over(tti_print_window *window)
@@ -612,7 +689,8 @@ static int add_items(tti_print_window *window)
     if (error < 0)
         return error;
     grid = tt_grid(window->dialog, 3);
-    tt_weight(tt_label(grid, ""), 1, 0);
+    window->remember = tt_check(grid, "");
+    tt_weight(window->remember, 1, 0);
     window->cancel = tt_button(grid, "Cancel");
     window->go = tt_button(grid, "Print");
     tt_line(window->dialog);
@@ -638,6 +716,7 @@ int tti_print_window_open(tti_print_window **made, int owner, const char *name,
     window->count = TTI_PRINT_NOT_SAID;
     window->has_selection = has_selection;
     tti_wishes_start(&window->wishes, name);
+    set_recalled(window);
     window->dialog = error = tt_dialog(owner, title);
     if (error >= 0)
         error = add_items(window);
@@ -666,6 +745,7 @@ void tti_print_window_free(tti_print_window *window)
     tti_printers_stop(window->printers);
     tti_preview_free(&window->preview);
     tti_wishes_free(&window->wishes);
+    free(window->recalled);
     free(window->no_printers);
     forget_chosen(window);
     free(window);

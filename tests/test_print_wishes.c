@@ -168,6 +168,18 @@ static void check_fit(void)
         tti_wishes_fit(&wishes, &printer);
         CHECK(tti_wish_of(&wishes, good[i][0]) != NULL);
     }
+    /* A name is as long as the field for it lets the user type. */
+    for (int i = 0; i < 2; i++) {
+        char account[TTI_JOB_NAME_MOST + 2];
+        memset(account, 'x', sizeof account);
+        account[TTI_JOB_NAME_MOST + i] = '\0';
+        start();
+        CHECK(tti_wish_set(&wishes, "job-account-id", account) == 0);
+        tti_wishes_fit(&wishes, &printer);
+        CHECK(wishes.count == !i);
+    }
+    start();
+    CHECK(tti_wish_set(&wishes, "media-source", "tray-1") == 0);
     /* For a file, only the size of the paper counts. */
     wishes.own_width = wishes.own_height = 100000;
     tti_wishes_fit(&wishes, NULL);

@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 
+const int tti_a_sides[TTI_A_SIDES] = {1, 2, 4, 6, 9, 16};
+
 enum { BETWEEN = 5000 };     /* pages that share a side */
 enum { AREA_LEAST = 10000 }; /* always left between the margins */
 
