@@ -19,7 +19,7 @@ until [ -s "$CUPS_ROOT/jobs/1.options" ]; do
 done
 options=" $(cat "$CUPS_ROOT/jobs/1.options") "
 echo "$options"
-for wanted in number-up=1 page-border=none outputorder=normal nomirror nofit-to-page \
+for wanted in number-up=1 page-border=none outputorder=normal nomirror nofit-to-page nolandscape \
     sides=two-sided-short-edge InputSlot=Manual PageSize=A4 copies=2 \
     page-ranges=1-2147483647 orientation-requested=3; do
     case $options in
@@ -38,4 +38,10 @@ size=$(pdfinfo "$CUPS_ROOT/jobs/1.data" | awk '/^Page size:/ { print int($3) "x"
 echo "$pages pages of $size"
 [ "$size" = 595x841 ] || exit 1
 # Some filters make the two copies themselves, and some of these give each one an empty last back.
-[ "$pages" = 3 ] || [ "$pages" = 6 ] || [ "$pages" = 8 ]
+[ "$pages" = 3 ] || [ "$pages" = 6 ] || [ "$pages" = 8 ] || exit 1
+command -v pdftoppm > /dev/null || { echo "Not tested: how the pages look"; exit 0; }
+cd "$CUPS_ROOT" || exit 1
+pdftoppm -r 36 -l 3 sent.pdf sent && pdftoppm -r 36 -l 3 jobs/1.data came || exit 1
+for page in 1 2 3; do
+    cmp sent-*$page.ppm came-*$page.ppm || { echo "Page $page arrives in another way"; exit 1; }
+done

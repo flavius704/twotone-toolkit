@@ -52,19 +52,46 @@ static void check_no_child(void)
 
 /* ---- With CUPS ---- */
 
+/* Three pages that look different from each side, and different if they are scaled or moved. */
 static void make_pdf(void)
 {
+    static const tti_placed whole = {210000, 297000, 0, 0, 210000};
     tti_faces faces = {0};
+    tti_drawing drawing = {0};
     tti_pdf *made = tti_pdf_new(pdf, &faces);
     int error;
 
     for (int page = 0; page < 3; page++) {
+        tti_drawing_clear(&drawing);
+        tti_drawing_add(&drawing, &(tti_drawn){.what = TTI_DRAWN_UNITS, .numbers = {210, 297}});
+        tti_drawing_add(&drawing, &(tti_drawn){.what = TTI_DRAWN_BOX,
+                                               .numbers = {20, 30, 50 + 40 * page, 20, 0, 0}});
+        tti_drawing_add(&drawing, &(tti_drawn){.what = TTI_DRAWN_BOX,
+                                               .numbers = {150, 240, 30, 30, 0, 0x808080}});
         tti_pdf_page(made, 210000, 297000);
+        tti_pdf_draw(made, &drawing, &whole);
         tti_pdf_page_end(made);
     }
+    tti_drawing_free(&drawing);
     tti_pdf_finish(made, "Three pages");
     CHECK(tti_pdf_error(made, &error) == 0 && fflush(pdf) == 0);
     tti_pdf_free(made);
+}
+
+/* For check_helper.sh, to compare it with what arrives. */
+static void keep_pdf(void)
+{
+    char name[1000];
+    FILE *copy;
+    int byte;
+
+    snprintf(name, sizeof name, "%s/sent.pdf", getenv("CUPS_ROOT"));
+    copy = fopen(name, "wb");
+    CHECK(copy != NULL);
+    rewind(pdf);
+    while (copy != NULL && (byte = getc(pdf)) != EOF)
+        putc(byte, copy);
+    CHECK(copy != NULL && fclose(copy) == 0);
 }
 
 static void check_abilities(const tti_printers *printers)
@@ -104,6 +131,7 @@ static void check_real(void)
     int printer = atoi(getenv("CUPS_PRINTER"));
 
     make_pdf();
+    keep_pdf();
     printers = tti_printers_start(fileno(pdf));
     wait_for(printers, TTI_PRINTERS_LISTED);
     all = tti_printers_all(printers, &count);

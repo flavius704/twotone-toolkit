@@ -53,12 +53,14 @@ static int is_sending, is_over;
 /* What the library has already done with the pages, or would do. CUPS must not do it a second
  * time, not even if somebody has set it as the usual way for this printer, or for the whole
  * server: that only counts for what a job does not say itself. "Upright" (3) is right because
- * the pages have the shape of the paper. If they were wider, CUPS would cut them off. */
+ * the pages have the shape of the paper. If they were wider, CUPS would cut them off. Older
+ * filters look at "landscape" first. */
 static const cups_option_t done_already[] = {
     {"number-up", "1"},       {"page-border", "none"},   {"page-set", "all"},
     {"outputorder", "normal"}, {"print-scaling", "none"}, {"fit-to-page", "false"},
     {"mirror", "false"},      {"booklet", "none"},       {"page-delivery", "same-order-face-down"},
     {"page-ranges", "1-2147483647"}, {"orientation-requested", "3"},
+    {"landscape", "false"},
 };
 enum { DONE_ALREADY = sizeof done_already / sizeof *done_already };
 
@@ -509,7 +511,7 @@ static void check(const question *asked)
 static void add_own_usual(question *asked)
 {
     static const char *const others[] = {
-        "device-uri", "auth-info-required", "landscape", "scaling", "natural-scaling", "ppi",
+        "device-uri", "auth-info-required", "scaling", "natural-scaling", "ppi",
         "position", "fitplot", "fill-page", "page-left", "page-right", "page-top", "page-bottom",
         "PageSize", "PageRegion", "InputSlot", "ManualFeed", "MediaType", "Duplex", "JCLDuplex",
         "EFDuplex", "EFDuplexing", "KD03Duplex", "OutputBin", "Collate", "ColorModel", "ColorMode",
