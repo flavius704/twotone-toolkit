@@ -532,6 +532,16 @@ static void open_page_beside(int pages, int back)
         user_opens_page(pages, number);
 }
 
+/* 1 if there is a page with this number. If it is disabled, nothing happens. */
+static int open_page_number(int pages, int number)
+{
+    int page = pages < 0 ? -1 : tti_item_page(pages, number);
+
+    if (page >= 0 && !tti_items[page].disabled && number != tti_items[pages].value)
+        user_opens_page(pages, number);
+    return page >= 0;
+}
+
 /* The scrolled area or the pages that this item is in, itself included; or else
  * the first ones in the window; or -1. */
 static int around(int window, int item, int kind)
@@ -1582,6 +1592,8 @@ static int holder_key(int window, int key, int modifiers)
             open_page_beside(item, modifiers & TT_SHIFT);
         return item >= 0;
     }
+    if (key >= '1' && key <= '9' && modifiers == TT_ALT)
+        return open_page_number(around(window, w->focus, TTI_PAGES), key - '1');
     if (key == TT_KEY_PAGE_UP || key == TT_KEY_PAGE_DOWN) {
         item = around(window, w->focus, modifiers == TT_CTRL ? TTI_PAGES : TTI_SCROLL);
         if (item < 0 || (modifiers & ~TT_CTRL) != 0)

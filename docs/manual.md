@@ -392,10 +392,10 @@ while (tt_wait(&event, -1) > 0) {
 `tt_value()` is the number of the open page, and `tt_page_at()` says which page that is. The
 numbers of those behind a page change when it is removed, but the handles stay as they are.
 
-Long titles are shortened, and arrows appear at both ends of the row if there are too many tabs.
-The user can also change the page with Ctrl+Tab, or with Ctrl and Page Up or Page Down. If such
-pages are all that the window holds, they fill it to its edges, and so does a text area, a list, a
-table, a log or a picture that is alone on its page.
+Long titles are shortened, and arrows appear at both ends of the row if there are too many tabs. The
+user can also change the page with Ctrl+Tab, or with Ctrl and Page Up or Page Down, and Alt+1 to
+Alt+9 open one of the first nine. If such pages are all that the window holds, they fill it to its
+edges, and so does a text area, a list, a table, a log or a picture that is alone on its page.
 
 ## 6. Parts to press and choose
 
