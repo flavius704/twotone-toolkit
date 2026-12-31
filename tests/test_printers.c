@@ -39,7 +39,7 @@ static void wait_for(tti_printers *printers, int wanted)
     do
         news = wait_for_news(printers, 20000);
     while ((news == TTI_PRINTERS_FOUND || news == TTI_PRINTERS_LISTED) && wanted != news);
-    if ((news == TTI_PRINTERS_FAILED || news == TTI_PRINTERS_NO_LIST) && wanted != news)
+    if (wanted != news)
         fprintf(stderr, "%s\n", tti_printers_words(printers));
     CHECK(news == wanted);
 }
@@ -121,7 +121,7 @@ static void check_real(void)
 
     /* Now one that is not there. */
     CHECK(tti_printers_about(printers, "nowhere") == 0);
-    wait_for(printers, TTI_PRINTERS_FAILED);
+    wait_for(printers, TTI_PRINTERS_NOT_KNOWN);
     CHECK(strstr(tti_printers_words(printers), "does not exist") != NULL);
     tti_printers_stop(printers);
 
@@ -181,6 +181,40 @@ static void check_end(const char *how, int found)
     tti_printers_stop(printers);
 }
 
+/* It never stops talking. The program that waits for it has other things to do as well. */
+static void check_flood(void)
+{
+    tti_printers *printers = start_bad("flood");
+    int64_t before = tti_clock_ms();
+    int news = TTI_PRINTERS_NOTHING;
+
+    CHECK(tti_printers_about(printers, "it") == 0);
+    while (news != TTI_PRINTERS_NOT_KNOWN && news != TTI_PRINTERS_NO_LIST &&
+           tti_clock_ms() - before < 10000) {
+        int64_t start = tti_clock_ms();
+        news = tti_printers_news(printers);
+        CHECK(tti_clock_ms() - start < 1000);
+        sleep_ms(1);
+    }
+    CHECK(strstr(tti_printers_words(printers), "never stops talking") != NULL);
+    tti_printers_stop(printers);
+}
+
+/* Nobody wants to know it any more. The printers are found nevertheless. */
+static void check_forgotten(void)
+{
+    tti_printers *printers = start_bad("liar");
+
+    tti_printers_forget(printers); /* nothing is asked */
+    CHECK(tti_printers_about(printers, "it") == 0);
+    tti_printers_forget(printers);
+    wait_for(printers, TTI_PRINTERS_LISTED);
+    CHECK(wait_for_news(printers, 100) == TTI_PRINTERS_NOTHING);
+    CHECK(tti_printers_about(printers, "it") == 0);
+    wait_for(printers, TTI_PRINTERS_KNOWN);
+    tti_printers_stop(printers);
+}
+
 static void check_many(void)
 {
     tti_printers *printers = start_bad("many");
@@ -211,7 +245,7 @@ static void check_lies(void)
     CHECK(strcmp(now->options[0].label, "speed") == 0 && now->options[0].usual[0] == '\0');
     CHECK(wait_for_news(printers, 50) == TTI_PRINTERS_NOTHING); /* what nobody has asked */
     CHECK(tti_printers_check(printers, "it", settings, 1) == 0);
-    wait_for(printers, TTI_PRINTERS_FAILED);
+    wait_for(printers, TTI_PRINTERS_NOT_CHECKED);
     CHECK(tti_printers_print(printers, "it", "", settings, 1) == 0);
     wait_for(printers, TTI_PRINTERS_PRINTED);
     CHECK(tti_printers_job(printers) == -1);
@@ -241,6 +275,8 @@ static void check_bad(void)
     check_end("ends", 1);
     check_end("endless", 0);
     check_many();
+    check_flood();
+    check_forgotten();
     check_lies();
     check_question();
     for (int i = 0; i < 20; i++) { /* whatever is in it */

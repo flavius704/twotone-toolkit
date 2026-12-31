@@ -19,6 +19,7 @@ extern char **environ;
 enum { BYTES_MOST = 4 * 1024 * 1024 };
 enum { IN = 0, OUT = 1, PDF = 3 }; /* its descriptors */
 enum { ABOVE = 10 };               /* ours are higher, so that they are never in the way */
+enum { ROOM = 65536 };             /* of the socket. Some systems have only 8192 */
 
 static const char GREETING[] = "twotone-print 1\n";
 static const char MISSING[] = "The program twotone-print is missing";
@@ -127,7 +128,7 @@ static void *work(void *given)
     int is_forgotten;
 
     if (!is_ours)
-        shutdown(fd, SHUT_RDWR); /* so that it ends, and is not waited for in vain */
+        kill(helper->child, SIGKILL); /* or it could be waited for in vain */
     wait_for(helper->child);
     while (is_ours && (count = read_some(fd, bytes, sizeof bytes)) > 0 &&
            hand_over(helper, bytes, (size_t)count))
@@ -170,6 +171,14 @@ static int set_signals(posix_spawnattr_t *attributes)
                                                     POSIX_SPAWN_SETSIGDEF) == 0;
 }
 
+/* Without a file for the pages, the printers can still be seen. But then the helper must not find
+ * something else there that belongs to the program. */
+static int give_pages(posix_spawn_file_actions_t *actions, int pdf)
+{
+    return pdf >= 0 ? posix_spawn_file_actions_adddup2(actions, pdf, PDF)
+                    : posix_spawn_file_actions_addopen(actions, PDF, "/dev/null", O_RDONLY, 0);
+}
+
 /* NULL, or why not. */
 static const char *start_program(tti_helper *helper, int its, int pdf)
 {
@@ -188,18 +197,29 @@ static const char *start_program(tti_helper *helper, int its, int pdf)
         is_started = set_signals(&attributes) &&
                      posix_spawn_file_actions_adddup2(&actions, its, IN) == 0 &&
                      posix_spawn_file_actions_adddup2(&actions, its, OUT) == 0 &&
-                     posix_spawn_file_actions_adddup2(&actions, pdf, PDF) == 0 &&
-                     posix_spawn(&helper->child, path, &actions, &attributes, arguments, environ) == 0;
+                     give_pages(&actions, pdf) == 0 &&
+                     posix_spawn(&helper->child, path, &actions, &attributes, arguments,
+                                 environ) == 0;
         posix_spawnattr_destroy(&attributes);
     }
     posix_spawn_file_actions_destroy(&actions);
     return is_started ? NULL : BROKEN;
 }
 
+/* A question goes out at once, or not at all, so there has to be room for the longest. */
+static void make_room(int fd)
+{
+    int room = ROOM;
+
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &room, sizeof room);
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &room, sizeof room);
+}
+
 /* NULL, or why it does not work. */
 static const char *start(tti_helper *helper, int pdf)
 {
     const char *fault = BROKEN;
+    int has_pages = pdf >= 0;
     int ends[2];
     int its;
 
@@ -207,11 +227,15 @@ static const char *start(tti_helper *helper, int pdf)
         return BROKEN;
     helper->own = fcntl(ends[0], F_DUPFD_CLOEXEC, ABOVE);
     its = fcntl(ends[1], F_DUPFD_CLOEXEC, ABOVE);
-    pdf = fcntl(pdf, F_DUPFD_CLOEXEC, ABOVE);
+    if (has_pages)
+        pdf = fcntl(pdf, F_DUPFD_CLOEXEC, ABOVE);
     close(ends[0]);
     close(ends[1]);
-    if (helper->own >= 0 && its >= 0 && pdf >= 0)
+    if (helper->own >= 0 && its >= 0 && (pdf >= 0) == has_pages) {
+        make_room(helper->own);
+        make_room(its);
         fault = start_program(helper, its, pdf);
+    }
     if (its >= 0)
         close(its);
     if (pdf >= 0)
@@ -264,11 +288,13 @@ int tti_helper_ask(tti_helper *helper, const char *question)
 
     if (tti_helper_fault(helper) != NULL)
         return TT_ERROR_SYSTEM;
-    /* A question fits into the socket, and there is only one at a time. */
     do
         sent = send(helper->own, question, length, MSG_NOSIGNAL | MSG_DONTWAIT);
     while (sent < 0 && errno == EINTR);
-    return sent == (ssize_t)length ? 0 : TT_ERROR_SYSTEM;
+    if (sent == (ssize_t)length)
+        return 0;
+    shutdown(helper->own, SHUT_RDWR); /* half a question has no answer */
+    return TT_ERROR_SYSTEM;
 }
 
 char *tti_helper_line(tti_helper *helper)

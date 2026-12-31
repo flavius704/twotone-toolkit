@@ -18,6 +18,7 @@ struct tti_print_window {
     int dialog; /* a handle, as all these */
     int printer, state, line, go, cancel;
     int pages;
+    int is_ready; /* the button "Print" */
     int was_ready; /* it could begin, at least once */
     int is_busy;   /* the pages are being made */
     int is_handed; /* the printer has them */
@@ -136,8 +137,9 @@ static void show_line(tti_print_window *window)
                  window->pages == 1 ? "" : "s", window->paper.label);
     tt_set_text(window->line, text);
     tt_set_text(window->go, window->is_file ? "Save..." : "Print");
-    tt_set_enabled(window->go, is_ready && has_pages);
-    if (is_ready && has_pages && !window->was_ready) {
+    window->is_ready = is_ready && has_pages;
+    tt_set_enabled(window->go, window->is_ready);
+    if (window->is_ready && !window->was_ready) {
         window->was_ready = 1;
         /* That is where the keyboard belongs, but until now it could not be there. */
         if (tti_input_has_focus(tti_item_find(window->cancel)))
@@ -208,6 +210,7 @@ static void forget_chosen(tti_print_window *window)
 
 static void choose_file(tti_print_window *window)
 {
+    tti_printers_forget(window->printers);
     forget_chosen(window);
     window->is_file = 1;
     window->is_known = window->is_answered = 0;
@@ -219,6 +222,7 @@ static void choose_printer(tti_print_window *window, int number)
     int count;
     const tti_printer *all = tti_printers_all(window->printers, &count);
 
+    tti_printers_forget(window->printers);
     /* The paper of the old one goes away with its answer. */
     window->paper = usual_paper;
     forget_chosen(window);
@@ -270,10 +274,9 @@ static int take_news(tti_print_window *window, int news)
         window->is_known = window->is_answered = 1;
         window->paper = *paper_of(tti_printers_abilities(window->printers));
         break;
+    case TTI_PRINTERS_NOT_KNOWN: window->is_answered = 1; break;
     case TTI_PRINTERS_PRINTED: window->is_handed = 1; return TTI_PRINT_HANDED;
-    case TTI_PRINTERS_FAILED:
-        window->is_answered = 1;
-        return window->is_busy ? TTI_PRINT_FAILED : TTI_PRINT_NOTHING;
+    case TTI_PRINTERS_NOT_PRINTED: return TTI_PRINT_FAILED;
     }
     return TTI_PRINT_NOTHING;
 }
@@ -300,15 +303,17 @@ int tti_print_window_news(tti_print_window *window)
     return result;
 }
 
-int tti_print_window_event(tti_print_window *window, const tt_event *event)
+int tti_print_window_event(tti_print_window *window, const tt_event *event, int is_choosing)
 {
     int value;
 
     if (event->type == TT_EVENT_CLOSE ||
         (event->type == TT_EVENT_PRESS && event->item == window->cancel))
         return TTI_PRINT_CANCEL;
+    if (!is_choosing)
+        return TTI_PRINT_NOTHING;
     if (event->type == TT_EVENT_PRESS && event->item == window->go)
-        return TTI_PRINT_GO;
+        return window->is_ready ? TTI_PRINT_GO : TTI_PRINT_NOTHING; /* it was, a moment ago */
     if (event->type != TT_EVENT_CHANGE || event->item != window->printer ||
         tt_value(window->printer, &value) != 0)
         return TTI_PRINT_NOTHING;

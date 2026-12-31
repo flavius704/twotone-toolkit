@@ -2,6 +2,7 @@
  * it is there. And everything that can come between: the user gives up, the program closes
  * the window, a disk is full. */
 #define _XOPEN_SOURCE 700 /* as in saving.c: with it, NetBSD's fchown() has another name */
+#include "event.h"
 #include "redraw.h"
 #include "user.h"
 
@@ -789,7 +790,7 @@ static void check_two_printers(void)
     end = wait_for(TT_EVENT_PRINTED);
     CHECK(end.value == 1 && has_words(job, "The first, \xC4\x85"));
     CHECK(strstr(file_text(in_root("job.pdf")), "/Count 2") != NULL);
-    CHECK(strcmp(file_text(in_root("job")), "media a4\n") == 0);
+    CHECK(strcmp(file_text(in_root("job")), "media a4\nprinted\n") == 0);
     unlink(in_root("job.pdf"));
     unlink(in_root("job"));
     settle();
@@ -826,6 +827,101 @@ static void check_two_printers(void)
     unlink(in_root("a.pdf"));
 }
 
+static int count_of(int wanted, int time)
+{
+    int64_t end = tti_clock_ms() + time;
+    tt_event next;
+    int count = 0;
+
+    while (tti_clock_ms() < end)
+        if (tt_wait(&next, 50) > 0 && next.type == wanted)
+            count++;
+    return count;
+}
+
+/* The user takes a file before it is known what the printer can do. That does not matter any
+ * more then, and least of all if it cannot be reached. */
+static void check_late_answer(const char *how)
+{
+    tt_paper_info before, now;
+    int job;
+
+    setenv("BAD_HELPER", how, 1);
+    job = start_ready("Asking the printer...");
+    choose_printer(job, TT_KEY_END);
+    settle();
+    CHECK(says(button(job, SAVE), "Save...") && tt_paper(job, &before) == 0);
+    CHECK(count_of(TT_EVENT_PAPER, 1500) == 0);
+    CHECK(tt_paper(job, &now) == 0 && memcmp(&now, &before, sizeof now) == 0);
+    CHECK(says(button(job, SAVE), "Save...") && !(state(button(job, SAVE)) & TTI_DISABLED));
+    tt_close(job);
+    settle();
+
+    job = start_ready("Asking the printer...");
+    choose_printer(job, TT_KEY_END);
+    settle();
+    choose_file(job, in_root("a.pdf"));
+    CHECK(wait_for(TT_EVENT_PAGE).value == 1);
+    CHECK(count_of(TT_EVENT_PRINTED, 1500) == 0);
+    draw(job, 1);
+    CHECK(tt_page_done(job) == 0);
+    CHECK(wait_for(TT_EVENT_PAGE).value == 2);
+    draw(job, 2);
+    CHECK(tt_page_done(job) == 0 && wait_for(TT_EVENT_PRINTED).value == 1);
+    settle();
+    unlink(in_root("a.pdf"));
+}
+
+/* The user chooses another printer and presses "Print" before we have seen the first of it. What
+ * that printer can do is not known then, and the button is not for it. */
+static void check_early_press(void)
+{
+    int job;
+
+    setenv("BAD_HELPER", "two", 1);
+    job = start_ready("Ready. Nothing is waiting.");
+    choose_printer(job, TT_KEY_UP);
+    press(button(job, SAVE));
+    CHECK(count_of(TT_EVENT_PAGE, 500) == 0);
+    CHECK(tt_close(job) == 0);
+    settle();
+}
+
+/* The second half of a double click is on its way already when the first one begins the job. */
+static void check_double_press(void)
+{
+    static const char ready[] = "Ready. Nothing is waiting.";
+    int job;
+    int windows = 0;
+
+    setenv("BAD_HELPER", "two", 1);
+    job = start_ready(ready);
+    press(button(job, SAVE));
+    press(button(job, SAVE));
+    CHECK(count_of(TT_EVENT_PAGE, 300) == 1); /* begun once */
+    draw(job, 1);
+    CHECK(tt_page_done(job) == 0 && wait_for(TT_EVENT_PAGE).value == 2);
+    draw(job, 2);
+    CHECK(tt_page_done(job) == 0);
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
+    CHECK(strcmp(file_text(in_root("job")), "media a4\nprinted\n") == 0);
+    unlink(in_root("job.pdf"));
+    unlink(in_root("job"));
+    settle();
+
+    job = start_ready(ready);
+    choose_printer(job, TT_KEY_END);
+    settle();
+    press(button(job, SAVE));
+    press(button(job, SAVE));
+    settle();
+    for (int i = 0; i < TTI_WINDOWS_MOST; i++)
+        windows += tti_windows[i].kind != 0 && tti_windows[i].owner == place_of(job);
+    CHECK(windows == 1);
+    CHECK(tt_close(job) == 0);
+    settle();
+}
+
 /* A printer that stops answering at the worst moment, and one that never begins to. */
 static void check_no_answers(void)
 {
@@ -840,6 +936,16 @@ static void check_no_answers(void)
     press(button(job, CANCEL));
     CHECK(wait_for(TT_EVENT_PRINTED).value == 0);
     unlink(in_root("job"));
+    settle();
+
+    /* No room for the pages: the printers are there, and the reason is not theirs. */
+    setenv("TMPDIR", "/nowhere", 1);
+    setenv("BAD_HELPER", "two", 1);
+    job = start_ready("Ready. Nothing is waiting.");
+    press(button(job, SAVE));
+    CHECK(wait_for(TT_EVENT_PRINTED).value == TT_ERROR_SYSTEM);
+    CHECK(has_words(job, strerror(ENOENT)));
+    unsetenv("TMPDIR");
     settle();
 
     setenv("BAD_HELPER", "silent", 1);
@@ -884,6 +990,10 @@ static void check_printers(const char *helper)
     setenv("BAD_HELPER", "two", 1);
     setenv("HELPER_JOB", in_root("job"), 1);
     check_two_printers();
+    check_late_answer("late");
+    check_late_answer("gone");
+    check_early_press();
+    check_double_press();
     check_no_answers();
 }
 

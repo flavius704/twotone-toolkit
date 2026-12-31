@@ -22,7 +22,9 @@ enum {
 int tti_print_window_open(tti_print_window **made, int owner, const char *name, int pdf);
 void tti_print_window_free(tti_print_window *window); /* the dialog is closed already */
 int tti_print_window_dialog(const tti_print_window *window);
-int tti_print_window_event(tti_print_window *window, const tt_event *event);
+/* is_choosing: the user has not yet pressed "Print". Afterwards, events can still arrive that
+ * are older than that, such as the second half of a double click: only Cancel counts then. */
+int tti_print_window_event(tti_print_window *window, const tt_event *event, int is_choosing);
 int tti_print_window_news(tti_print_window *window);
 
 /* How many pages there are, or one of these. */

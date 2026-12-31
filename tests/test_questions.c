@@ -512,6 +512,27 @@ static int is_told(int question, const char *part_of_it)
     return strstr(text, part_of_it) != NULL && message_of(question) == 0;
 }
 
+/* The second half of a double click is on its way already when the first one opens a window. */
+static void check_double_press(void)
+{
+    int question = tt_ask_file(window, TT_FILE_OPEN, "Ask", in_root(""), NULL);
+    int button, line;
+
+    wait_for_rows(question);
+    settle();
+    button = part(question, TTI_BUTTON, NEW_FOLDER);
+    for (int i = 0; i < 2; i++) {
+        point(TTI_PRESS, button);
+        point(TTI_RELEASE, button);
+    }
+    line = message_of(question);
+    CHECK(line > 0);
+    key(line, TT_KEY_ESCAPE, 0);
+    CHECK(message_of(question) == 0); /* there was only one */
+    CHECK(tt_close(question) == 0);
+    settle();
+}
+
 static void check_new_folder(void)
 {
     static const char *const starts[] = {"", "new/", "new/K\xC4\x97 2/"};
@@ -1020,6 +1041,7 @@ int main(void)
     check_links();
     check_saving();
     check_new_folder();
+    check_double_press();
     check_nowhere();
     check_line_for_folder();
     check_row_and_line();

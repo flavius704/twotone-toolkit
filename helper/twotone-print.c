@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 enum { PDF = 3 };                 /* the descriptor */
@@ -50,13 +51,25 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int is_sending, is_over;
 
 /* What the library has already done with the pages, or would do. CUPS must not do it a second
- * time, not even if somebody has set it as the usual way for this printer. */
+ * time, not even if somebody has set it as the usual way for this printer, or for the whole
+ * server: that only counts for what a job does not say itself. "Upright" (3) is right because
+ * the pages have the shape of the paper. If they were wider, CUPS would cut them off. */
 static const cups_option_t done_already[] = {
     {"number-up", "1"},       {"page-border", "none"},   {"page-set", "all"},
     {"outputorder", "normal"}, {"print-scaling", "none"}, {"fit-to-page", "false"},
     {"mirror", "false"},      {"booklet", "none"},       {"page-delivery", "same-order-face-down"},
+    {"page-ranges", "1-2147483647"}, {"orientation-requested", "3"},
 };
 enum { DONE_ALREADY = sizeof done_already / sizeof *done_already };
+
+/* CUPS does not care about capital letters in the names either. */
+static int is_one_of(const char *key, const char *const *names, size_t count)
+{
+    for (size_t i = 0; i < count; i++)
+        if (strcasecmp(key, names[i]) == 0)
+            return 1;
+    return 0;
+}
 
 /* ---- Lines ---- */
 
@@ -302,7 +315,7 @@ static void tell_usual(const char *key)
 static int is_done_already(const char *key)
 {
     for (int i = 0; i < DONE_ALREADY; i++)
-        if (strcmp(key, done_already[i].name) == 0)
+        if (strcasecmp(key, done_already[i].name) == 0)
             return 1;
     return 0;
 }
@@ -311,13 +324,10 @@ static int is_done_already(const char *key)
 static int is_known_otherwise(const char *key)
 {
     static const char *const others[] = {
-        "media", "media-col", "job-name", "document-name", "page-ranges", "orientation-requested",
-        "number-up-layout", "job-pages-per-set", "ipp-attribute-fidelity"};
+        "media", "media-col", "job-name", "document-name", "number-up-layout",
+        "job-pages-per-set", "ipp-attribute-fidelity"};
 
-    for (size_t i = 0; i < sizeof others / sizeof *others; i++)
-        if (strcmp(key, others[i]) == 0)
-            return 1;
-    return is_done_already(key);
+    return is_done_already(key) || is_one_of(key, others, sizeof others / sizeof *others);
 }
 
 static void tell_option(const char *key)
@@ -493,22 +503,25 @@ static void check(const question *asked)
 }
 
 /* Settings that the user has made for this printer with other programs, and that the window does
- * not know: a colour profile, or something that only this printer has. Those of the pages are
- * left out, and what is a property of the printer and no setting. */
+ * not know: a colour profile, or something that only this printer has. What is a property of the
+ * printer and no setting is left out. So are the older names, those of PPD files, for what the
+ * window shows: they would win against it. */
 static void add_own_usual(question *asked)
 {
     static const char *const others[] = {
         "device-uri", "auth-info-required", "landscape", "scaling", "natural-scaling", "ppi",
-        "position", "fitplot", "fill-page", "page-left", "page-right", "page-top", "page-bottom"};
+        "position", "fitplot", "fill-page", "page-left", "page-right", "page-top", "page-bottom",
+        "PageSize", "PageRegion", "InputSlot", "ManualFeed", "MediaType", "Duplex", "JCLDuplex",
+        "EFDuplex", "EFDuplexing", "KD03Duplex", "OutputBin", "Collate", "ColorModel", "ColorMode",
+        "Resolution", "cupsPrintQuality"};
 
     for (int i = 0; i < printer.dest->num_options; i++) {
         const cups_option_t *usual = &printer.dest->options[i];
         int is_left_out = is_known_otherwise(usual->name) ||
-                          strncmp(usual->name, "printer-", 8) == 0 ||
-                          strncmp(usual->name, "marker-", 7) == 0 ||
+                          is_one_of(usual->name, others, sizeof others / sizeof *others) ||
+                          strncasecmp(usual->name, "printer-", 8) == 0 ||
+                          strncasecmp(usual->name, "marker-", 7) == 0 ||
                           cupsGetOption(usual->name, asked->count, asked->settings) != NULL;
-        for (size_t j = 0; j < sizeof others / sizeof *others; j++)
-            is_left_out |= strcmp(usual->name, others[j]) == 0;
         if (!is_left_out)
             asked->count = cupsAddOption(usual->name, usual->value, asked->count,
                                          &asked->settings);

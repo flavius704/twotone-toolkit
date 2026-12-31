@@ -12,6 +12,7 @@
 enum { PRINTERS_MOST = 1000, PAPERS_MOST = 1000, OPTIONS_MOST = 300, OFFERS_MOST = 10000 };
 enum { CONFLICTS_MOST = 100, LABEL_MOST = 200, QUESTION_MOST = 16000 };
 enum { PARTS_MOST = 10 };
+enum { ANSWER_MOST = 20000 }; /* lines: more than all of the above */
 enum { LENGTH_MOST = 100000 }; /* a kilometre, in hundredths of a millimetre */
 
 enum { NO_QUESTION, LIST, ABOUT, CHECK, PRINT };
@@ -20,6 +21,7 @@ enum { NO_QUESTION, LIST, ABOUT, CHECK, PRINT };
 typedef struct {
     tti_helper *helper; /* or NULL */
     int asked;
+    int lines; /* of the answer until now */
 } talk;
 
 struct tti_printers {
@@ -206,6 +208,7 @@ static void add_option(tti_abilities *now, const fields *line)
 {
     tti_option option = {.first = now->offer_count};
 
+    now->is_refused = 1; /* until there is room for it */
     if (line->parts[1][0] == '\0' ||
         !grow((void **)&now->options, now->option_count, sizeof option, OPTIONS_MOST))
         return;
@@ -214,15 +217,17 @@ static void add_option(tti_abilities *now, const fields *line)
     option.label = label_from(line->parts[line->parts[3][0] == '\0' ? 1 : 3]);
     if (option.key == NULL || option.usual == NULL || option.label == NULL)
         free_option(&option);
-    else
+    else {
         now->options[now->option_count++] = option;
+        now->is_refused = 0;
+    }
 }
 
 static void add_offer(tti_abilities *now, const fields *line)
 {
     tti_offer offer;
 
-    if (now->option_count == 0 || line->parts[1][0] == '\0' ||
+    if (now->option_count == 0 || now->is_refused || line->parts[1][0] == '\0' ||
         !grow((void **)&now->offers, now->offer_count, sizeof offer, OFFERS_MOST))
         return;
     offer.value = tti_text_copy(line->parts[1]);
@@ -241,7 +246,7 @@ static void set_range(tti_abilities *now, const fields *line)
     int least = number_from(line->parts[1], INT_MAX);
     int most = number_from(line->parts[2], INT_MAX);
 
-    if (now->option_count == 0 || least < 0 || most <= least)
+    if (now->option_count == 0 || now->is_refused || least < 0 || most <= least)
         return;
     now->options[now->option_count - 1].least = least;
     now->options[now->option_count - 1].most = most;
@@ -295,7 +300,7 @@ static void add_ability(tti_abilities *now, const fields *line)
         add_offer(now, line);
     else if (strcmp(word, "range") == 0)
         set_range(now, line);
-    else if (strcmp(word, "text") == 0 && now->option_count > 0)
+    else if (strcmp(word, "text") == 0 && now->option_count > 0 && !now->is_refused)
         now->options[now->option_count - 1].is_text = 1;
 }
 
@@ -323,14 +328,17 @@ static void add_conflict(tti_printers *printers, const char *key)
 
 static int fail(tti_printers *printers, talk *with, const char *words)
 {
+    static const int news[] = {TTI_PRINTERS_NOTHING, TTI_PRINTERS_NO_LIST, TTI_PRINTERS_NOT_KNOWN,
+                               TTI_PRINTERS_NOT_CHECKED, TTI_PRINTERS_NOT_PRINTED};
     char copy[4 * LABEL_MOST];
+    int asked = with->asked;
 
     snprintf(copy, sizeof copy, "%s", words);
     tti_helper_stop(with->helper);
-    *with = (talk){NULL, NO_QUESTION};
+    *with = (talk){0};
     free(printers->words);
     printers->words = label_from(copy);
-    return with == &printers->search ? TTI_PRINTERS_NO_LIST : TTI_PRINTERS_FAILED;
+    return news[asked];
 }
 
 /* The answer is complete. */
@@ -367,6 +375,8 @@ static int take_line(tti_printers *printers, talk *with, char *text)
     fields line = split(text);
     const char *word = line.parts[0];
 
+    if (++with->lines > ANSWER_MOST)
+        return fail(printers, with, "The program twotone-print never stops talking");
     if (with->asked == NO_QUESTION)
         return TTI_PRINTERS_NOTHING;
     if (strcmp(word, "done") == 0)
@@ -396,7 +406,8 @@ static int news_from(tti_printers *printers, talk *with)
         return TTI_PRINTERS_NOTHING;
     /* First this one: when it is there, all lines are, too. */
     fault = tti_helper_fault(with->helper);
-    while (news == TTI_PRINTERS_NOTHING && (line = tti_helper_line(with->helper)) != NULL) {
+    while (news == TTI_PRINTERS_NOTHING && with->helper != NULL &&
+           (line = tti_helper_line(with->helper)) != NULL) {
         news = take_line(printers, with, line);
         free(line);
     }
@@ -436,7 +447,7 @@ static int have_helper(const tti_printers *printers, talk *with)
         tti_helper_fault(with->helper) == NULL)
         return 1;
     tti_helper_stop(with->helper);
-    *with = (talk){tti_helper_start(printers->pdf), NO_QUESTION};
+    *with = (talk){.helper = tti_helper_start(printers->pdf)};
     return with->helper != NULL;
 }
 
@@ -459,9 +470,10 @@ static int ask(const tti_printers *printers, talk *with, int kind, const char *n
                add_part(question, "\t", settings[i].value);
     if (fits) {
         memcpy(question + strlen(question), "\n\n", 3);
-        /* If this fails, the helper has a fault, and the next news say so. */
+        /* If this fails, the helper ends, and the next news say so. */
         tti_helper_ask(with->helper, question);
         with->asked = kind;
+        with->lines = 0;
     }
     free(question);
     return fits ? 0 : TT_ERROR_VALUE;
@@ -485,6 +497,14 @@ int tti_printers_print(tti_printers *printers, const char *name, const char *tit
 {
     printers->job = 0;
     return ask(printers, &printers->other, PRINT, name, title, settings, count);
+}
+
+void tti_printers_forget(tti_printers *printers)
+{
+    if (printers->other.asked == NO_QUESTION)
+        return;
+    tti_helper_stop(printers->other.helper);
+    printers->other = (talk){0};
 }
 
 tti_printers *tti_printers_start(int pdf)

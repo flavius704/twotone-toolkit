@@ -462,7 +462,8 @@ void tti_print_event(tti_print *print, const tt_event *event)
     if (event->type == TT_EVENT_ANSWER)
         take_path(print, event->value);
     else
-        what = tti_print_window_event(print->choice, event);
+        what = tti_print_window_event(print->choice, event,
+                                      print->stage == CHOOSING && print->question == 0);
     if (what == TTI_PRINT_CANCEL)
         cancel(print);
     else if (what == TTI_PRINT_GO && tti_print_window_is_file(print->choice))

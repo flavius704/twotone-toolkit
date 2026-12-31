@@ -1145,6 +1145,11 @@ int tti_chooser_event(tti_chooser *chooser, const tt_event *event)
     case TT_EVENT_SORT: sort_table(chooser); return TTI_NOT_YET;
     default: break;
     }
+    /* Older than the message, such as the second half of a double click. Another message must
+     * not come now. */
+    if (chooser->message > 0 &&
+        (event->type == TT_EVENT_PRESS || event->type == TT_EVENT_ACTIVATE))
+        return TTI_NOT_YET;
     /* The user has gone on: what we were looking at does not matter any more. */
     stop_reading(&chooser->look);
     if (event->type == TT_EVENT_CHANGE)
