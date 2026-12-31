@@ -52,8 +52,9 @@ static int is_sending, is_over;
 
 /* What the library has already done with the pages, or would do. CUPS must not do it a second
  * time, not even if somebody has set it as the usual way for this printer, or for the whole
- * server: that only counts for what a job does not say itself. The direction is "upright" (3),
- * which every printer knows; some filters look at "landscape" first. */
+ * server: that only counts for what a job does not say itself. (Only a name that somebody has set
+ * for the whole server with capital letters still wins: CUPS takes that for another one.) The
+ * direction is "upright" (3), which every printer knows; some filters look at "landscape" first. */
 static const cups_option_t done_already[] = {
     {"number-up", "1"},       {"page-border", "none"},   {"page-set", "all"},
     {"outputorder", "normal"}, {"print-scaling", "none"}, {"fit-to-page", "false"},
@@ -443,7 +444,9 @@ static void about(const question *asked)
 /* ---- Printing ---- */
 
 /* CUPS knows a tray and a kind of paper only as parts of a collection, which then has to say the
- * size, too. So "media", "media-source" and "media-type" of a question become "media-col". */
+ * size, too. So "media", "media-source" and "media-type" of a question become "media-col". "media"
+ * stays beside it, with the same size: without it, CUPS adds what is usual for the whole server,
+ * and that wins. */
 static void join_paper(question *asked)
 {
     static const char *const parts[] = {"media-source", "media-type"};
@@ -471,7 +474,6 @@ static void join_paper(question *asked)
     if (!is_needed || length + 2 > sizeof all)
         return;
     memcpy(all + length, "}", 2);
-    asked->count = cupsRemoveOption("media", asked->count, &asked->settings);
     for (int i = 0; i < 2; i++)
         asked->count = cupsRemoveOption(parts[i], asked->count, &asked->settings);
     asked->count = cupsAddOption("media-col", all, asked->count, &asked->settings);

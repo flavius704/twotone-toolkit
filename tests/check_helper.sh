@@ -9,7 +9,7 @@ lpoptions -p test -o number-up=2 -o Page-Ranges=1 -o outputorder=reverse -o Land
 lpadmin -p test -o number-up-default=4 -o page-border-default=single -o mirror-default=true \
     -o fit-to-page-default=true -o page-ranges-default=1 -o orientation-requested-default=4 \
     -o landscape-default=true -o scaling-default=50 -o position-default=top \
-    -o page-left-default=100
+    -o page-left-default=100 -o media-default=na_letter_8.5x11in -o print-scaling-default=fill
 "$1" real || exit 1
 patience=100
 until [ -s "$CUPS_ROOT/jobs/1.options" ]; do
@@ -71,6 +71,7 @@ echo "$pages pages of $size"
 command -v pdftoppm > /dev/null || { echo "Not tested: how the pages look"; exit 0; }
 cd "$CUPS_ROOT" || exit 1
 pdftoppm -r 36 -l 3 sent.pdf sent && pdftoppm -r 36 -l 3 jobs/1.data came || exit 1
+cmp -s sent-*1.ppm sent-*2.ppm && { echo "There is nothing on the pages"; exit 1; }
 for page in 1 2 3; do
     cmp sent-*$page.ppm came-*$page.ppm || { echo "Page $page arrives in another way"; exit 1; }
 done
