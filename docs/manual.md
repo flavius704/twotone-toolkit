@@ -614,12 +614,13 @@ tt_set_range(width, 0, 2500, 5); /* 0.0 to 250.0, in steps of 0.5 */
 tt_set_value(width, 195);        /* 19.5 */
 ```
 
-The two buttons, or Ctrl with the arrows up and down, change it by one step, from the value that
-is there. The user can also type a value between the steps.
+The two buttons, Ctrl with the arrows up and down, or the wheel while the number has the keyboard
+change it by one step, from the value that is there. The user can also type a value between the
+steps.
 
 `tt_set_unit(width, "%")` shows a unit behind the number, inside the frame. The user does not have
 to type it. Where several numbers stand close together, `tt_set_number_buttons(width, 0)` takes the
-two buttons away; the keys still work.
+two buttons away; the keys and the wheel still work.
 
 What the user types counts when it is finished: with Enter, by going elsewhere, or by pressing a
 button or its key. Then `TT_EVENT_CHANGE` comes first, and after it the event of the button. A

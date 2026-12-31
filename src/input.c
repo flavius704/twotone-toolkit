@@ -1,6 +1,7 @@
 #include "input.h"
 #include "edit_menu.h"
 #include "area.h"
+#include "carrier.h"
 #include "clipboard.h"
 #include "event.h"
 #include "field.h"
@@ -1332,6 +1333,22 @@ void tti_wheel_across(int window, int x, int y, int right, uint32_t time)
     wheel_across(window, x, y, right, time);
 }
 
+/* The number that has the keyboard: one step for each notch, up is more. Others are left alone,
+ * because who only scrolls a page must not change what is on it. Two fingers send less than a
+ * notch at a time, so the rest counts later. */
+static void wheel_number(int item, int down)
+{
+    enum { MOST = 10 * TTI_WHEEL_STEP };
+    static int rest;
+
+    rest = (rest < 0) == (down < 0) ? rest : 0;
+    rest += down > MOST ? MOST : down < -MOST ? -MOST : down;
+    for (; rest >= TTI_WHEEL_STEP; rest -= TTI_WHEEL_STEP)
+        tti_field_step(item, 0);
+    for (; rest <= -TTI_WHEEL_STEP; rest += TTI_WHEEL_STEP)
+        tti_field_step(item, 1);
+}
+
 void tti_wheel(int window, int x, int y, int down, uint32_t time)
 {
     int item;
@@ -1346,9 +1363,15 @@ void tti_wheel(int window, int x, int y, int down, uint32_t time)
     }
     if (dialog_of(window) >= 0 || !to_units(window, &x, &y))
         return;
+    item = item_at(window, x, y);
     tti_event_time(time);
+    if (item >= 0 && tti_items[item].kind == TTI_NUMBER && item == tti_windows[window].focus) {
+        wheel_number(item, down);
+        tti_event_time(0);
+        return;
+    }
     /* If the inner area is at its end, the one around it goes on. */
-    for (item = item_at(window, x, y); item >= 0; item = tti_items[item].parent) {
+    for (; item >= 0; item = tti_items[item].parent) {
         int64_t before = tti_items[item].offset;
         int page;
         if (tti_items[item].kind == TTI_PAGES && tti_tabs_at(item, x, y, &page) != TTI_NO_TAB)

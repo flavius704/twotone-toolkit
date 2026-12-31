@@ -327,6 +327,22 @@ static void check_plain_number(void)
     CHECK(value_of(number) == 100 && heard(number) == 0);
     key(window, TT_KEY_UP, TT_CTRL);
     CHECK(value_of(number) == 101 && heard(number) == TT_EVENT_CHANGE);
+    /* The wheel: up is more, and two fingers move it when they have done as much as a notch. */
+    tti_wheel(place_of(window), rect.x + 5, rect.y + 5, -2 * TTI_WHEEL_STEP, 0);
+    CHECK(value_of(number) == 103 && heard(number) == TT_EVENT_CHANGE);
+    for (int i = 0; i < TTI_WHEEL_STEP; i++) {
+        CHECK(value_of(number) == 103);
+        tti_wheel(place_of(window), rect.x + 5, rect.y + 5, 1, 0);
+    }
+    CHECK(value_of(number) == 102 && heard(number) == TT_EVENT_CHANGE);
+    tti_wheel(place_of(window), rect.x + 5, rect.y + 5, 1000000, 0);
+    CHECK(value_of(number) == 92 && heard(number) == TT_EVENT_CHANGE);
+    /* Not from elsewhere, and not without the keyboard. */
+    tti_wheel(place_of(window), rect.x + 5, rect.y + rect.height + 200, TTI_WHEEL_STEP, 0);
+    CHECK(tt_set_focus(field) == 0);
+    tti_wheel(place_of(window), rect.x + 5, rect.y + 5, TTI_WHEEL_STEP, 0);
+    CHECK(value_of(number) == 92 && heard(number) == 0);
+    CHECK(tt_set_focus(number) == 0);
     for (const char *const *good = (const char *const[]){"50", "50%", " 50 % ", NULL};
          *good != NULL; good++) {
         CHECK(tt_set_value(number, 101) == 0);

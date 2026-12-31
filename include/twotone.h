@@ -483,12 +483,14 @@ TT_PUBLIC int tt_password(int parent);
  * the limits, see tt_set_range(). What the user types counts when it is finished: with
  * Enter, or when the user goes elsewhere. So the program never gets a 1 on the way to
  * 195, and never a value outside of the limits. Escape brings the old number back.
- * Ctrl with the arrows up and down does what the buttons do. */
+ * Ctrl with the arrows up and down does what the buttons do, and so does the wheel while the
+ * number has the keyboard. */
 TT_PUBLIC int tt_number(int parent, int places);
 /* Numbers only: this stands behind the number, inside the frame, such as "%". The user does
  * not have to type it. "" is none. */
 TT_PUBLIC int tt_set_unit(int item, const char *unit);
-/* Numbers only: 0 takes the two buttons away. The keys still work. */
+/* Numbers only: 0 takes the two buttons away. The keys and the wheel
+ * still work. */
 TT_PUBLIC int tt_set_number_buttons(int item, int shown);
 /* Copies the text of a field, an area, or of anything else that has one. Returns how
  * many bytes it has, without the 0 at its end. If size is not greater than that, only
