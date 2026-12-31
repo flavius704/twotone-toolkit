@@ -276,6 +276,11 @@ One line of 1 and 10 MB, measured on 2026-12-31 in the same way:
 The Calculator needs no library that it did not need before: only the C library and libX11 with
 what that one brings.
 
+The Calculator with the library from before M9 (tag `m8`) and with this one, X only, type Release,
+measured six times in turns: start 7.0 and 7.4 ms, which is less than the difference between two
+rounds, and own memory 328 and 336 KB. Those 8 KB are single pages: one for the longer lists of
+addresses in the larger library, the others are heap and stack.
+
 `libtwotone.so`, stripped, without its 138 KB of font data. M9 has added large texts, the Font
 window and printing, and its goal was still the one of M6, 250 KB:
 
