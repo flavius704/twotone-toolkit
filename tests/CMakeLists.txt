@@ -207,6 +207,16 @@ foreach(server ${servers})
     endforeach()
     if(TWOTONE_CUPS)
         server_test(test_print ${server} $<TARGET_FILE:test_print>)
+        add_test(NAME test_print_printers_${server} COMMAND ${with_server} ${server}
+            $<TARGET_FILE:test_print> ${CMAKE_CURRENT_SOURCE_DIR}/bad_helper.sh)
+        # Up to a printer, with a CUPS of its own.
+        add_test(NAME test_print_cups_${server} COMMAND
+            sh ${CMAKE_CURRENT_SOURCE_DIR}/with-cups.sh ${with_server} ${server}
+            $<TARGET_FILE:test_print> cups)
+        set_tests_properties(test_print_printers_${server} test_print_cups_${server} PROPERTIES
+            LABELS server SKIP_RETURN_CODE 77 TIMEOUT 120)
+        set_property(TEST test_print_cups_${server} PROPERTY
+            ENVIRONMENT "TT_PRINT_HELPER=$<TARGET_FILE:twotone-print>")
     endif()
     set_property(TEST test_cut_${server} APPEND PROPERTY ENVIRONMENT
         "ASAN_OPTIONS=fast_unwind_on_malloc=0")
@@ -226,6 +236,8 @@ foreach(server ${servers})
     endif()
     # A short taste. For a milestone it runs for an hour: tools/check-random.sh
     server_test(random ${server} $<TARGET_FILE:random_program> 1 5)
+    set_property(TEST random_${server} APPEND PROPERTY ENVIRONMENT
+        "TT_PRINT_HELPER=${CMAKE_CURRENT_SOURCE_DIR}/bad_helper.sh")
 endforeach()
 
 # A user with a pointer and a keyboard, in a desktop: Sway, Sway's part for X (xwayland), or an X

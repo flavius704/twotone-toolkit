@@ -705,6 +705,188 @@ static void check_errors(void)
     unlink(in_root("x.pdf"));
 }
 
+/* ---- With printers ---- */
+
+/* What a label or a button says. */
+static int says(int item, const char *wanted)
+{
+    char text[1000] = "";
+
+    tt_text(item, text, sizeof text);
+    return strcmp(text, wanted) == 0;
+}
+
+/* The helper is a program of its own, so it takes a moment. Returns how often the paper has
+ * changed meanwhile. */
+static int wait_until_says(int item, const char *wanted)
+{
+    char text[1000] = "";
+    int papers = 0;
+
+    for (int patience = 400; patience > 0 && !says(item, wanted); patience--)
+        while (tt_wait(&event, 50) > 0)
+            papers += event.type == TT_EVENT_PAPER;
+    while (tt_wait(&event, 0) > 0)
+        papers += event.type == TT_EVENT_PAPER;
+    if (!says(item, wanted)) {
+        tt_text(item, text, sizeof text);
+        fprintf(stderr, "\"%s\" and not \"%s\"\n", text, wanted);
+    }
+    CHECK(says(item, wanted));
+    return papers;
+}
+
+enum { STATE = 1, LINE = 3 }; /* labels */
+
+/* Opens the list, and chooses with this key. */
+static void choose_printer(int job, int symbol)
+{
+    CHECK(tt_set_focus(part(job, TTI_DROPDOWN, 0)) == 0);
+    key(job, ' ', 0);
+    settle();
+    key(job, symbol, 0);
+    key(job, TT_KEY_ENTER, 0);
+}
+
+/* A print with 2 pages, when it is known what the usual printer can do. */
+static int start_ready(const char *state)
+{
+    int job = tt_print(window, "notes.txt", 0);
+
+    CHECK(wait_for(TT_EVENT_PAPER).item == job && tt_set_pages(job, 2, 0) == 0);
+    CHECK(wait_until_says(part(job, TTI_LABEL, STATE), state) == 0);
+    settle();
+    return job;
+}
+
+static void draw_pages(int job, int count)
+{
+    for (int page = 1; page <= count; page++) {
+        CHECK(wait_for(TT_EVENT_PAGE).value == page);
+        draw(job, page);
+        CHECK(tt_page_done(job) == 0);
+    }
+}
+
+static void check_two_printers(void)
+{
+    static const char ready[] = "Ready. Nothing is waiting.";
+    int job = start_ready(ready);
+    int list = part(job, TTI_DROPDOWN, 0);
+    int value;
+    tt_paper_info paper;
+    tt_event end;
+
+    /* The usual one is taken, although the other one was found first. */
+    CHECK(tt_count(list) == 3 && tt_value(list, &value) == 0 && value == 1);
+    CHECK(says(button(job, SAVE), "Print") && !(state(button(job, SAVE)) & TTI_DISABLED));
+    CHECK(says(part(job, TTI_LABEL, LINE), "2 pages of A4"));
+    CHECK(is_drawn_completely());
+    /* The keyboard is there from the beginning, although the button was disabled at first. */
+    CHECK(tti_input_has_focus(tti_item_find(button(job, SAVE))));
+    press(button(job, SAVE));
+    draw_pages(job, 2);
+    end = wait_for(TT_EVENT_PRINTED);
+    CHECK(end.value == 1 && has_words(job, "The first, \xC4\x85"));
+    CHECK(strstr(file_text(in_root("job.pdf")), "/Count 2") != NULL);
+    CHECK(strcmp(file_text(in_root("job")), "media a4\n") == 0);
+    unlink(in_root("job.pdf"));
+    unlink(in_root("job"));
+    settle();
+
+    /* The other one has another paper, and is gone when it should print. */
+    job = start_ready(ready);
+    choose_printer(job, TT_KEY_UP);
+    CHECK(wait_until_says(part(job, TTI_LABEL, STATE),
+                          "Stopped: media empty, toner low. 2 jobs are waiting.") == 1);
+    CHECK(tt_paper(job, &paper) == 0 && paper.real_width == 215900 - 30000 - 10000 &&
+          paper.real_height == 279400 - 15000 - 15000);
+    CHECK(state(button(job, SAVE)) & TTI_DISABLED); /* the pages are not counted again yet */
+    CHECK(tt_set_pages(job, 1, 0) == 0);
+    CHECK(says(part(job, TTI_LABEL, LINE), "1 page of US Letter"));
+    press(button(job, SAVE));
+    draw_pages(job, 1);
+    end = wait_for(TT_EVENT_PRINTED);
+    CHECK(end.value == TT_ERROR_SYSTEM &&
+          has_words(job, "This printer does not exist any more"));
+    CHECK(is_only("job"));
+    unlink(in_root("job"));
+    settle();
+
+    /* A file, although there are printers. */
+    job = start_ready(ready);
+    choose_printer(job, TT_KEY_DOWN);
+    settle();
+    CHECK(says(button(job, SAVE), "Save...") && says(part(job, TTI_LABEL, STATE), ""));
+    choose_file(job, in_root("a.pdf"));
+    draw_pages(job, 2);
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
+    settle();
+    CHECK(is_only("a.pdf"));
+    unlink(in_root("a.pdf"));
+}
+
+/* A printer that stops answering at the worst moment, and one that never begins to. */
+static void check_no_answers(void)
+{
+    int job;
+
+    setenv("BAD_HELPER", "busy", 1);
+    job = start_ready("Ready. Nothing is waiting.");
+    press(button(job, SAVE));
+    draw_pages(job, 2);
+    settle();
+    CHECK(says(part(job, TTI_LABEL, LINE), "Handing it over to the printer"));
+    press(button(job, CANCEL));
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 0);
+    unlink(in_root("job"));
+    settle();
+
+    setenv("BAD_HELPER", "silent", 1);
+    job = start_ready("Looking for printers...");
+    CHECK(tt_count(part(job, TTI_DROPDOWN, 0)) == 1 && (state(button(job, SAVE)) & TTI_DISABLED));
+    choose_printer(job, TT_KEY_HOME);
+    settle();
+    CHECK(says(button(job, SAVE), "Save...") && !(state(button(job, SAVE)) & TTI_DISABLED));
+    press(button(job, CANCEL));
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 0);
+
+    setenv("TT_PRINT_HELPER", "/nowhere/at/all", 1);
+    job = start_ready("The program twotone-print is missing");
+    CHECK(tt_count(part(job, TTI_DROPDOWN, 0)) == 1 && says(button(job, SAVE), "Save..."));
+    CHECK(tt_close(job) == 0);
+}
+
+/* In with-cups.sh: all of it, up to the printer. */
+static void check_cups(void)
+{
+    char path[1000];
+    int job = tt_print(window, "notes.txt", 0);
+    const char *settings;
+
+    wait_until_says(part(job, TTI_LABEL, STATE), "Ready. Nothing is waiting.");
+    CHECK(tt_set_pages(job, 2, 0) == 0);
+    CHECK(tt_count(part(job, TTI_DROPDOWN, 0)) == 2);
+    press(button(job, SAVE));
+    draw_pages(job, 2);
+    CHECK(wait_for(TT_EVENT_PRINTED).value == 1);
+    CHECK(has_words(job, "test"));
+    snprintf(path, sizeof path, "%s/jobs/1.options", getenv("CUPS_ROOT"));
+    for (int patience = 200; patience > 0 && *file_text(path) == '\0'; patience--)
+        nanosleep(&(struct timespec){0, 50000000}, NULL);
+    settings = file_text(path);
+    CHECK(strstr(settings, "PageSize=Letter") != NULL && strstr(settings, "number-up=1") != NULL);
+}
+
+static void check_printers(const char *helper)
+{
+    setenv("TT_PRINT_HELPER", helper, 1);
+    setenv("BAD_HELPER", "two", 1);
+    setenv("HELPER_JOB", in_root("job"), 1);
+    check_two_printers();
+    check_no_answers();
+}
+
 static void open_windows(void)
 {
     if (tt_init(TT_API_1) != 0)
@@ -717,13 +899,25 @@ static void open_windows(void)
     settle();
 }
 
-int main(void)
+/* Usage: test_print               without any printer
+ *        test_print HELPER        with bad_helper.sh
+ *        test_print cups          in with-cups.sh */
+int main(int argc, char **argv)
 {
     if (mkdtemp(root) == NULL)
         return 2;
     CHECK(tt_print(1, "x", 0) == TT_ERROR_NOT_STARTED);
     CHECK(tt_page_done(1) == TT_ERROR_HANDLE);
     open_windows();
+    if (argc > 1) {
+        if (strcmp(argv[1], "cups") == 0)
+            check_cups();
+        else
+            check_printers(argv[1]);
+        tt_quit();
+        CHECK(rmdir(root) == 0);
+        return CHECK_RESULT();
+    }
     check_way();
     check_unknown();
     check_nothing();

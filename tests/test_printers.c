@@ -39,7 +39,7 @@ static void wait_for(tti_printers *printers, int wanted)
     do
         news = wait_for_news(printers, 20000);
     while ((news == TTI_PRINTERS_FOUND || news == TTI_PRINTERS_LISTED) && wanted != news);
-    if (news == TTI_PRINTERS_FAILED && wanted != news)
+    if ((news == TTI_PRINTERS_FAILED || news == TTI_PRINTERS_NO_LIST) && wanted != news)
         fprintf(stderr, "%s\n", tti_printers_words(printers));
     CHECK(news == wanted);
 }
@@ -136,7 +136,7 @@ static void check_real(void)
     /* No CUPS at all. */
     setenv("CUPS_SERVER", "/nowhere/socket", 1);
     printers = tti_printers_start(fileno(pdf));
-    wait_for(printers, TTI_PRINTERS_FAILED);
+    wait_for(printers, TTI_PRINTERS_NO_LIST);
     CHECK(strstr(tti_printers_words(printers), "Is it running?") != NULL);
     tti_printers_stop(printers);
 }
@@ -173,7 +173,7 @@ static void check_end(const char *how, int found)
     tti_printers *printers = start_bad(how);
     int count;
 
-    wait_for(printers, TTI_PRINTERS_FAILED);
+    wait_for(printers, TTI_PRINTERS_NO_LIST);
     CHECK(strstr(tti_printers_words(printers), "twotone-print") != NULL);
     tti_printers_all(printers, &count);
     CHECK(count == found);

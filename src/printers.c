@@ -330,7 +330,7 @@ static int fail(tti_printers *printers, talk *with, const char *words)
     *with = (talk){NULL, NO_QUESTION};
     free(printers->words);
     printers->words = label_from(copy);
-    return TTI_PRINTERS_FAILED;
+    return with == &printers->search ? TTI_PRINTERS_NO_LIST : TTI_PRINTERS_FAILED;
 }
 
 /* The answer is complete. */

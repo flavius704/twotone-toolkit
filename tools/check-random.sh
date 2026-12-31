@@ -35,8 +35,8 @@ run() { # name, server, command...
     sh "$root/tests/with-server.sh" "$@" > "$work/$name.txt" 2>&1 &
     pids="$pids $name:$!"
 }
-run calls-x x "$work/tests/random_program" "$seed" "$seconds"
-run calls-wayland wayland "$work/tests/random_program" "$((seed + 1))" "$seconds"
+run calls-x x env "TT_PRINT_HELPER=$root/tests/bad_helper.sh" "$work/tests/random_program" "$seed" "$seconds"
+run calls-wayland wayland env "TT_PRINT_HELPER=$root/tests/bad_helper.sh" "$work/tests/random_program" "$((seed + 1))" "$seconds"
 # If Sway itself crashes, that must be said, and the time still has to be used up.
 user() { # server, seed, program
     pids=""

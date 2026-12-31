@@ -1062,6 +1062,12 @@ black and white are possible, and only pictures with two colours. `tt_draw_pictu
 formats as `tt_set_picture()`, and fits the picture into a box of any size. There is no black behind the
 white of a picture with two colours: only its ink is drawn.
 
+**Printers.** The window shows the printers that CUPS knows, and "Save as PDF file..." below them. Your
+program has nothing to do with that. The library is not linked with CUPS either: a small program,
+`twotone-print`, asks the printers, and runs only while a print window is open. If a printer never
+answers, your program does not wait for it. If `twotone-print` is missing, or CUPS does not run, the
+window says so, and there is still the PDF file.
+
 **Without printing.** The library can be built without this chapter. Then these functions return
 `TT_ERROR_NOT_SUPPORTED`. A program in C can also include `twotone_options.h`, where `TT_HAS_PRINT` is 1
 or 0.
@@ -1289,6 +1295,7 @@ These variables in the environment help while you work on a program:
 |---|---|
 | `TT_BACKEND=x` or `TT_BACKEND=wayland` | takes this one, and no other. Without it, Wayland comes first where there is one |
 | `TT_SCALE=1`, `2` or `3` | how many pixels a logical unit has |
+| `TT_PRINT_HELPER=/path/twotone-print` | another program that talks to CUPS. With a path that does not exist, there are no printers, and a test cannot print anything by accident |
 | `TT_COLOURS="amber on black"` | other colours. Try your program in white on black at least once |
 
 Before you give your program to others: use it once with the keyboard alone, once in the

@@ -580,6 +580,8 @@ static void print(question *asked)
         return;
     }
     reason = send_file(job, asked->title, asked->count, asked->settings);
+    if (reason == NULL && !may_send(0)) /* the user was a moment too late, but not for CUPS */
+        reason = "Cancelled";
     if (reason != NULL) {
         char copy[1000]; /* the next call of CUPS has another reason */
         snprintf(copy, sizeof copy, "%s", reason);

@@ -1,6 +1,25 @@
 #!/bin/sh
 # Stands in for twotone-print and does everything wrong that it can. BAD_HELPER says what.
+# "two" is a good one, with two printers that are always the same, for the tests of the window.
+# What it prints is in $HELPER_JOB.pdf, and the settings in $HELPER_JOB, if that is set.
 greet() { echo "twotone-print 1"; }
+answer() {
+    case $question$printer in
+    list) printf 'printer\tsecond\tThe second\t0\n'
+        printf 'printer\tfirst\tThe first, \304\205\t1\ndone\n' ;;
+    aboutfirst) printf 'state\t3\tnone\t1\t0\n'
+        printf 'paper\ta4\tA4\t21000\t29700\t400\t400\t400\t400\n'
+        printf 'usual\ta4\ndone\n' ;;
+    aboutsecond) printf 'state\t5\tmedia-empty-error,toner-low-warning\t1\t2\n'
+        printf 'paper\tletter\tUS Letter\t21590\t27940\t3000\t400\t400\t400\ndone\n' ;;
+    print*) [ $BAD_HELPER = two ] || return
+        case $printer in
+        first) cat <&3 > "${HELPER_JOB:-/dev/null}${HELPER_JOB:+.pdf}"
+            printf 'job\t1\ndone\n' ;;
+        second) printf 'failed\tThis printer does not exist any more\n' ;;
+        esac ;;
+    esac
+}
 exec 4<&0
 {
     case $BAD_HELPER in
@@ -13,6 +32,14 @@ exec 4<&0
         while [ $i -lt 3000 ]; do echo "printer	p$i	Printer $i"; i=$((i + 1)); done
         echo "done"; cat > /dev/null ;;
     noise) greet; read -r line; head -c 200000 /dev/urandom; echo; echo "done"; cat > /dev/null ;;
+    two | busy) greet
+        while read -r word name rest; do
+            case $word in
+            list | about | print) question=$word printer=$name ;;
+            set) echo "$name $rest" >> "${HELPER_JOB:-/dev/null}" ;;
+            '') answer ;; # Only now is the question complete.
+            esac
+        done ;;
     liar) greet
         while read -r word name rest; do
             case $word in

@@ -7,6 +7,7 @@
 #include "event.h"
 #include "item.h"
 #include "pdf.h"
+#include "print_window.h"
 #include "saving.h"
 #include "system_font.h"
 #include "window.h"
@@ -18,19 +19,17 @@
 #include <string.h>
 #include <unistd.h>
 
-/* A4 with some room around, in thousandths of a millimetre. */
-enum { PAPER_WIDTH = 210000, PAPER_HEIGHT = 297000 };
+/* Some room around the page, in thousandths of a millimetre. */
 enum { LEFT = 20000, RIGHT = 10000, ABOVE = 15000, BELOW = 15000 };
 enum { UNITS_PER_INCH = 96, INCH = 25400 };
 enum { USUAL_SIZE = 16 };
 enum { WHITE = 0xFFFFFF };
 
-enum { NOT_SAID = -2, NOT_KNOWN = -1 }; /* how many pages there are */
-
 enum {
     CHOOSING, /* the user looks at the window */
     MAKING,   /* the pages, one after another */
     SAVING,
+    HANDING,  /* to the printer */
     OVER      /* the program is to be told */
 };
 
@@ -42,9 +41,9 @@ typedef struct {
 } style;
 
 struct tti_print {
-    int window, dialog; /* handles, as all these */
-    int line, save, cancel;
-    int question; /* where to save, or 0 */
+    int window; /* a handle */
+    tti_print_window *choice;
+    int question; /* a handle: where to save, or 0 */
     char *name;
     int flags;
     int is_colourful;
@@ -52,6 +51,7 @@ struct tti_print {
     tti_faces faces;
     tti_drawing drawing; /* the page that the program draws now */
     style base, now;     /* for the start of each page, and for this one */
+    int paper_width, paper_height;
     tti_placed placed;
 
     int is_told;  /* the program knows the paper */
@@ -61,7 +61,8 @@ struct tti_print {
     int is_asked; /* and it knows that */
 
     int stage;
-    FILE *file;
+    FILE *file; /* for the PDF, or NULL */
+    int no_file; /* why not: errno */
     tti_pdf *pdf;
     char *path;
     tti_saving *saving;
@@ -138,14 +139,13 @@ static void want(tti_print *print, int page)
         snprintf(text, sizeof text, "Making page %d of %d", page, print->count);
     else
         snprintf(text, sizeof text, "Making page %d", page);
-    tt_set_text(print->line, text);
+    tti_print_window_say(print->choice, text);
 }
 
 static void start_making(tti_print *print)
 {
-    print->file = open_unnamed();
     if (print->file == NULL) {
-        end_with_error(print, TT_ERROR_SYSTEM, errno);
+        end_with_error(print, TT_ERROR_SYSTEM, print->no_file);
         return;
     }
     print->pdf = tti_pdf_new(print->file, &print->faces);
@@ -154,8 +154,36 @@ static void start_making(tti_print *print)
         return;
     }
     print->stage = MAKING;
-    tt_set_enabled(print->save, 0);
     want(print, 1);
+}
+
+static void save(tti_print *print)
+{
+    int system_error;
+    int error = tti_saving_start(&print->saving, fileno(print->file), print->path, &system_error);
+
+    stop_making(print);
+    if (error != 0) {
+        end_with_error(print, error, system_error);
+        return;
+    }
+    print->stage = SAVING;
+    tti_print_window_say(print->choice, "Saving the file");
+}
+
+static void hand_over(tti_print *print)
+{
+    int error;
+
+    rewind(print->file); /* it is read by somebody else */
+    error = tti_print_window_hand_over(print->choice, print->name);
+
+    if (error != 0) {
+        end_with_error(print, error, 0);
+        return;
+    }
+    print->stage = HANDING;
+    tti_print_window_say(print->choice, "Handing it over to the printer");
 }
 
 static void finish_making(tti_print *print)
@@ -173,14 +201,10 @@ static void finish_making(tti_print *print)
         end_with_error(print, error, system_error);
         return;
     }
-    error = tti_saving_start(&print->saving, fileno(print->file), print->path, &system_error);
-    stop_making(print);
-    if (error != 0) {
-        end_with_error(print, error, system_error);
-        return;
-    }
-    print->stage = SAVING;
-    tt_set_text(print->line, "Saving the file");
+    if (tti_print_window_is_file(print->choice))
+        save(print);
+    else
+        hand_over(print);
 }
 
 static void add_page(tti_print *print)
@@ -188,7 +212,7 @@ static void add_page(tti_print *print)
     int system_error;
     int error;
 
-    tti_pdf_page(print->pdf, PAPER_WIDTH, PAPER_HEIGHT);
+    tti_pdf_page(print->pdf, print->paper_width, print->paper_height);
     tti_pdf_draw(print->pdf, &print->drawing, &print->placed);
     tti_pdf_page_end(print->pdf);
     error = tti_pdf_error(print->pdf, &system_error);
@@ -216,7 +240,7 @@ static void take_page(tti_print *print)
 
 static void tell(tti_print *print, int type, int value)
 {
-    tt_event event = {.type = type, .window = print->window, .item = print->dialog, .value = value,
+    tt_event event = {.type = type, .window = print->window, .item = tti_print_dialog(print), .value = value,
                       .age = -1};
 
     tti_event_add(&event);
@@ -237,10 +261,52 @@ static void look_at_saving(tti_print *print)
         end_with_error(print, state, system_error);
 }
 
+static int larger(int a, int b) { return a > b ? a : b; }
+
+/* Where the page is on this paper. The printer may need more room around it. */
+static void set_paper(tti_print *print, const tti_paper *paper)
+{
+    int left = larger(LEFT, paper->left), above = larger(ABOVE, paper->above);
+    int width = larger(1000, paper->width - left - larger(RIGHT, paper->right));
+    int height = larger(1000, paper->height - above - larger(BELOW, paper->below));
+
+    print->placed = (tti_placed){width, height, left, above, width};
+    print->paper_width = paper->width;
+    print->paper_height = paper->height;
+}
+
+/* The program has to count its pages again if they get another size. */
+static void look_at_paper(tti_print *print)
+{
+    tti_placed old = print->placed;
+
+    if (!tti_print_window_knows_paper(print->choice) || print->stage != CHOOSING)
+        return;
+    set_paper(print, tti_print_window_paper(print->choice));
+    if (old.width != print->placed.width || old.height != print->placed.height) {
+        print->is_told = 0;
+        print->count = TTI_PRINT_NOT_SAID;
+        tti_print_window_count(print->choice, print->count);
+    }
+}
+
+static void look_at_printers(tti_print *print)
+{
+    int news = tti_print_window_news(print->choice);
+
+    if (news == TTI_PRINT_HANDED)
+        end(print, 1, tti_print_window_words(print->choice));
+    else if (news == TTI_PRINT_FAILED)
+        end(print, TT_ERROR_SYSTEM, tti_print_window_words(print->choice));
+    look_at_paper(print);
+}
+
 int tti_print_go_on(tti_print *print)
 {
     if (print->stage == SAVING)
         look_at_saving(print);
+    if (print->stage != OVER)
+        look_at_printers(print);
     if (print->stage == OVER) {
         tell(print, TT_EVENT_PRINTED, print->result);
         return 1;
@@ -265,76 +331,38 @@ int tti_print_go_on(tti_print *print)
 
 /* ---- The window ---- */
 
-int tti_print_dialog(const tti_print *print) { return print->dialog; }
+int tti_print_dialog(const tti_print *print) { return tti_print_window_dialog(print->choice); }
 
 int tti_print_question(const tti_print *print) { return print->question; }
 
-static void show_count(tti_print *print)
-{
-    char text[100];
-
-    if (print->count == NOT_SAID)
-        snprintf(text, sizeof text, "Counting the pages");
-    else if (print->count == NOT_KNOWN)
-        snprintf(text, sizeof text, "On A4. How many pages it will be is not known yet");
-    else
-        snprintf(text, sizeof text, "%d page%s of A4", print->count, print->count == 1 ? "" : "s");
-    tt_set_text(print->line, text);
-    tt_set_enabled(print->save, print->count > 0 || print->count == NOT_KNOWN);
-}
-
 int tti_print_open(tti_print **made, int window, const char *name, int flags)
 {
-    enum { WIDTH = 460 };
     tti_print *print = calloc(1, sizeof *print);
-    char title[TTI_TITLE_MOST + 20];
-    int grid, space;
     int error;
 
     if (print == NULL)
         return TT_ERROR_MEMORY;
-    snprintf(title, sizeof title, "Print \"%s\"", name);
-    if (strlen(title) > TTI_TITLE_MOST) /* the name is long enough to know what it is */
-        snprintf(title, sizeof title, "Print");
-    print->dialog = tt_dialog(window, title);
-    if (print->dialog < 0) {
-        error = print->dialog;
-        free(print);
-        return error;
-    }
     print->window = window;
     print->flags = flags;
-    print->count = NOT_SAID;
+    print->count = TTI_PRINT_NOT_SAID;
     print->base.size = USUAL_SIZE;
     print->now = print->base;
-    print->placed = (tti_placed){PAPER_WIDTH - LEFT - RIGHT, PAPER_HEIGHT - ABOVE - BELOW, LEFT,
-                                 ABOVE, PAPER_WIDTH - LEFT - RIGHT};
-    print->is_colourful =
-        tti_windows[tti_window_find(print->dialog)].colours == TT_COLOURS_FULL;
     print->name = tti_text_copy(name);
-    print->line = tt_label(print->dialog, "");
-    grid = tt_grid(print->dialog, 3);
-    space = tt_label(grid, "");
-    print->cancel = tt_button(grid, "Cancel");
-    print->save = tt_button(grid, "Save as PDF file...");
+    print->file = open_unnamed();
+    print->no_file = errno;
     /* The bundled font is number 0, which is what a page has that sets no other. */
-    if (tti_faces_find(&print->faces, "", &print->base.face) != 0 || print->name == NULL ||
-        print->line < 0 || grid < 0 || space < 0 || print->cancel < 0 || print->save < 0) {
-        tt_close(print->dialog);
-        tti_print_free(print);
-        return TT_ERROR_MEMORY;
-    }
-    tt_set_size(print->line, WIDTH, 0);
-    tt_weight(space, 1, 0);
-    tt_set_key(print->save, TT_KEY_ENTER, 0);
-    tt_set_focus(print->cancel);
-    show_count(print);
-    error = tt_show(print->dialog);
-    if (error < 0) {
-        tt_close(print->dialog);
+    if (print->name == NULL || tti_faces_find(&print->faces, "", &print->base.face) != 0)
+        error = TT_ERROR_MEMORY;
+    else
+        error = tti_print_window_open(&print->choice, window, name,
+                                      print->file == NULL ? -1 : fileno(print->file));
+    if (error != 0) {
         tti_print_free(print);
         return error;
     }
+    set_paper(print, tti_print_window_paper(print->choice));
+    print->is_colourful = tti_windows[tti_window_find(tti_print_dialog(print))].colours ==
+                          TT_COLOURS_FULL;
     *made = print;
     return 0;
 }
@@ -349,6 +377,8 @@ void tti_print_free(tti_print *print)
     free(print->name);
     free(print->path);
     free(print->words);
+    if (print->choice != NULL)
+        tti_print_window_free(print->choice);
     free(print);
 }
 
@@ -386,7 +416,7 @@ static void ask_where(tti_print *print)
     if (name[0] == '\0')
         snprintf(name, sizeof name - 4, "Document");
     memcpy(name + strlen(name), ".pdf", 5);
-    print->question = tt_ask_file(print->dialog, TT_FILE_SAVE, "Save as PDF file", name,
+    print->question = tt_ask_file(tti_print_dialog(print), TT_FILE_SAVE, "Save as PDF file", name,
                                   "PDF files (*.pdf)\nAll files (*)");
     if (print->question < 0) {
         end_with_error(print, print->question, 0);
@@ -410,22 +440,35 @@ static void take_path(tti_print *print, int is_chosen)
     print->question = 0;
 }
 
+static void cancel(tti_print *print)
+{
+    /* Too late if the file is there already: then it is not cancelled, but done. The same if the
+     * printer has said just now that it has the pages. */
+    if (print->saving != NULL && !tti_saving_cancel(print->saving))
+        return;
+    print->saving = NULL;
+    if (print->stage == HANDING)
+        look_at_printers(print);
+    if (print->stage != OVER)
+        end(print, 0, NULL); /* the helper takes back what it has sent */
+}
+
 void tti_print_event(tti_print *print, const tt_event *event)
 {
+    int what = TTI_PRINT_NOTHING;
+
     if (print->stage == OVER)
         return;
     if (event->type == TT_EVENT_ANSWER)
         take_path(print, event->value);
-    else if (event->type == TT_EVENT_PRESS && event->item == print->save)
+    else
+        what = tti_print_window_event(print->choice, event);
+    if (what == TTI_PRINT_CANCEL)
+        cancel(print);
+    else if (what == TTI_PRINT_GO && tti_print_window_is_file(print->choice))
         ask_where(print);
-    else if (event->type == TT_EVENT_CLOSE ||
-             (event->type == TT_EVENT_PRESS && event->item == print->cancel)) {
-        /* Too late if the file is there already: then it is not cancelled, but done. */
-        if (print->saving != NULL && !tti_saving_cancel(print->saving))
-            return;
-        print->saving = NULL;
-        end(print, 0, NULL);
-    }
+    else if (what == TTI_PRINT_GO)
+        start_making(print);
 }
 
 /* ---- What a program calls ---- */
@@ -468,8 +511,7 @@ int tt_set_pages(int job, int count, int current)
         return TT_ERROR_VALUE;
     print->count = count;
     print->current = current;
-    if (print->stage == CHOOSING)
-        show_count(print);
+    tti_print_window_count(print->choice, count);
     return 0;
 }
 

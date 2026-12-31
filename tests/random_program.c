@@ -230,6 +230,16 @@ static void draw_something(int on)
 
 static long pages;
 
+/* With printers of tests/bad_helper.sh, good ones and bad ones. */
+static int start_print(void)
+{
+    static const char *const kinds[] = {"two",  "two",  "two",   "two",  "busy",
+                                        "mute", "ends", "noise", "liar", "silent"};
+
+    setenv("BAD_HELPER", kinds[below(sizeof kinds / sizeof *kinds)], 1);
+    return tt_print(any_window(), any_text(), below(9) == 0 ? 2 : below(2));
+}
+
 static void answer_print(const tt_event *event)
 {
     tt_paper_info paper;
@@ -261,7 +271,7 @@ static void go_on_printing(void)
             const tti_item *it = &tti_items[i];
             if (it->kind != TTI_BUTTON || tt_text(tti_item_handle(i), text, sizeof text) < 0)
                 continue;
-            if (strcmp(text, "Save as PDF file...") == 0) {
+            if (strcmp(text, "Save...") == 0 || strcmp(text, "Print") == 0) {
                 tti_pointer(window, TTI_PRESS, it->rect.x + 3, it->rect.y + 3, 0);
                 tti_pointer(window, TTI_RELEASE, it->rect.x + 3, it->rect.y + 3, 0);
                 break;
@@ -283,7 +293,7 @@ static void call_for_documents(void)
     switch (below(24)) {
     case 20:
         if (below(4) == 0)
-            keep(tt_print(any_window(), any_text(), below(9) == 0 ? 2 : below(2)));
+            keep(start_print());
         break;
     case 21: draw_something(any_handle()); break;
     case 22: check(tt_set_pages(any_handle(), any_number(), any_number())); break;

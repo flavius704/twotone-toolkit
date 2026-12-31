@@ -13,6 +13,10 @@ set -eu
 
 kind=$1
 shift
+# No test may print, or even ask, with the CUPS of this computer. Those that need the helper say
+# which one, and with-cups.sh has a CUPS of its own.
+export TT_PRINT_HELPER="${TT_PRINT_HELPER:-/nowhere/twotone-print}"
+export CUPS_SERVER="${CUPS_SERVER:-/nowhere/cups.sock}"
 manager=
 case $kind in
 icewm | twm)

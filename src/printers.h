@@ -47,10 +47,11 @@ enum {
     TTI_PRINTERS_NOTHING, /* new */
     TTI_PRINTERS_FOUND,   /* one more, or one less */
     TTI_PRINTERS_LISTED,  /* these are all */
+    TTI_PRINTERS_NO_LIST, /* they cannot be found: tti_printers_words() */
     TTI_PRINTERS_KNOWN,   /* the abilities of the one that was asked about */
     TTI_PRINTERS_CHECKED, /* tti_printers_conflicts() */
     TTI_PRINTERS_PRINTED, /* tti_printers_job() */
-    TTI_PRINTERS_FAILED   /* tti_printers_words() */
+    TTI_PRINTERS_FAILED   /* all other questions: tti_printers_words() */
 };
 
 /* A setting for a question. */
