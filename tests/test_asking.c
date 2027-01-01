@@ -752,6 +752,50 @@ static void check_shown_even(void)
     CHECK(it(field)->view.width == 0 && tt_set_focus(field) == TT_ERROR_VALUE);
 }
 
+/* A server alone has no fullscreen. Then we say what a desktop would. */
+static void fill_screen(int on)
+{
+    int result = tt_set_fullscreen(window, on);
+
+    if (getenv("TEST_WAYLAND") == NULL) {
+        CHECK(result == (on ? TT_ERROR_NOT_SUPPORTED : 0));
+        tti_window_fullscreen(tti_window_find(window), on);
+    } else {
+        CHECK(result == 0);
+    }
+    do
+        CHECK(tt_wait(&event, 5000) > 0);
+    while (event.type != TT_EVENT_FULLSCREEN && check_failures == 0);
+    CHECK(event.window == window && event.value == on && tt_fullscreen(window) == on);
+    settle();
+}
+
+/* A picture that is all there is to be seen has no frame and no margin, but only in fullscreen. */
+static void check_fullscreen(void)
+{
+    int line = tt_label(window, "A line");
+    int picture = tt_picture(tt_grid(window, 1));
+    int dialog = tt_dialog(window, "Small");
+    const tti_window *w = &tti_windows[tti_window_find(window)];
+
+    CHECK(tt_set_fullscreen(dialog, 1) == TT_ERROR_HANDLE && tt_close(dialog) == 0);
+    CHECK(tt_set_fullscreen(line, 1) == TT_ERROR_HANDLE && tt_fullscreen(line) == TT_ERROR_HANDLE);
+    CHECK(tt_fullscreen(window) == 0 && tt_set_shown(line, 0) == 0);
+    settle();
+    CHECK(it(picture)->rect.x == TTI_MARGIN && tti_layout_frame(it(picture)) > 0);
+
+    fill_screen(1);
+    CHECK(it(picture)->rect.x == 0 && it(picture)->rect.y == 0);
+    CHECK(it(picture)->rect.width == w->width && it(picture)->rect.height == w->height);
+    CHECK(tti_layout_frame(it(picture)) == 0 && is_drawn_completely());
+    CHECK(tt_set_shown(line, 1) == 0);
+    settle();
+    CHECK(it(picture)->rect.x == TTI_MARGIN && tti_layout_frame(it(picture)) > 0);
+    CHECK(tt_set_shown(line, 0) == 0);
+    fill_screen(0);
+    CHECK(it(picture)->rect.x == TTI_MARGIN && is_drawn_completely());
+}
+
 static void with_window(void (*check)(void))
 {
     window = tt_window("Asking", TT_COLOURS_2);
@@ -778,6 +822,7 @@ int main(void)
     with_window(check_optional_height);
     with_window(check_shown);
     with_window(check_shown_even);
+    with_window(check_fullscreen);
     tt_quit();
     return check_failures != 0;
 }

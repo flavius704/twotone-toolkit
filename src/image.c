@@ -123,12 +123,14 @@ void tti_image_draw(tti_picture *picture, const tti_item *item, int state)
     (void)state;
     if (tti_layout_frame(item) > 0)
         tti_frame(picture, item->rect, tti_layout_frame(item), TTI_INK);
-    if (item->image->bits == NULL)
-        return;
-    at = whole(item);
-    picture->clip = tti_rect_common(before, tti_image_place(item));
-    tti_bits(picture, at.x, at.y, item->image->bits, item->image->stride, at.width, at.height);
-    picture->clip = before;
+    if (tti_layout_fills_screen(item)) /* nothing should shine beside it */
+        tti_fill(picture, item->rect, tti_scheme_is_light() ? TTI_PAPER : TTI_INK);
+    if (item->image->bits != NULL) {
+        at = whole(item);
+        picture->clip = tti_rect_common(before, tti_image_place(item));
+        tti_bits(picture, at.x, at.y, item->image->bits, item->image->stride, at.width, at.height);
+        picture->clip = before;
+    }
     if (item->first >= 0)
         tti_fill(picture, tti_layout_over(item), TTI_PAPER);
 }

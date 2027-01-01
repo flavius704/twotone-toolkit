@@ -237,6 +237,7 @@ static track *tracks_of(int grid, int axis)
 /* What a frame, a title and so on take at both ends. */
 static int is_bare(const tti_item *item);
 static int is_filled(const tti_item *window);
+static int screen_picture(const tti_item *window);
 
 static int holds_bare(const tti_item *item)
 {
@@ -277,7 +278,7 @@ static void edges_of(const tti_item *item, int axis, int *before, int *after)
     if (item->kind == TTI_SCROLL && axis == ACROSS && item->has_bar)
         *after += TTI_SCROLL_WIDTH;
     if (item->kind == TTI_WINDOW)
-        *before = *after = is_filled(item) ? 0 : TTI_MARGIN;
+        *before = *after = is_filled(item) || screen_picture(item) >= 0 ? 0 : TTI_MARGIN;
 }
 
 static void measure(int index, int axis);
@@ -826,6 +827,8 @@ static int is_bare(const tti_item *item)
     const tti_item *around = &tti_items[item->parent];
     int is_document = around->kind == TTI_PAGE && tti_items[around->parent].tabs != 0;
 
+    if (tti_layout_fills_screen(item))
+        return 1;
     if (around->first != around->last)
         return 0;
     if (item->kind == TTI_SCROLL)
@@ -834,6 +837,34 @@ static int is_bare(const tti_item *item)
         return 0;
     return item->kind == TTI_TABLE || item->kind == TTI_LOG || item->kind == TTI_PICTURE ||
            (is_document && (item->kind == TTI_AREA || item->kind == TTI_LIST));
+}
+
+/* The picture that is all there is to be seen in a window in fullscreen, or -1. */
+static int screen_picture(const tti_item *window)
+{
+    int only = (int)(window - tti_items);
+
+    if (!tti_windows[window->window].is_fullscreen)
+        return -1;
+    while (tti_items[only].kind == TTI_WINDOW || tti_items[only].kind == TTI_GRID) {
+        int count = 0;
+        for (int i = tti_items[only].first, next; i >= 0; i = next) {
+            next = tti_items[i].next;
+            if (has_no_cell(&tti_items[i]) || tti_items[i].hidden)
+                continue;
+            count++;
+            only = i;
+        }
+        if (count != 1)
+            return -1;
+    }
+    return tti_items[only].kind == TTI_PICTURE ? only : -1;
+}
+
+int tti_layout_fills_screen(const tti_item *item)
+{
+    return item->kind == TTI_PICTURE &&
+           screen_picture(&tti_items[tti_windows[item->window].item]) == (int)(item - tti_items);
 }
 
 static int is_filled(const tti_item *window)

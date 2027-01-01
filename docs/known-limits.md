@@ -94,6 +94,9 @@ These are not our faults, but a program that uses TT/AT can meet them.
 - **X: an input method that hangs, or ends in the middle of a question.** Xlib waits for its
   answer without a limit, and the program with it, like every program that uses Xlib for
   this. If the X server is lost meanwhile, the wait ends.
+- **twm: no window fills the whole screen.** It does not know that wish, and
+  `tt_set_fullscreen()` returns `TT_ERROR_NOT_SUPPORTED`. The same goes for an X server without a
+  window manager.
 - **IceWM: a key right after a click.** IceWM holds a click back for a moment to look at it, but not
   the keys. A key within about a millisecond after a click can arrive before it. That matters only
   to programs that play the user, such as our tests.

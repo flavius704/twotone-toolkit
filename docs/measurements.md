@@ -291,3 +291,14 @@ window and printing, and its goal was still the one of M6, 250 KB:
 | Release (`-O3`) | 565 KB | 421 KB | 619 KB | 475 KB |
 
 All of them are over that goal. 35,109 lines without font data and tests.
+
+## A new goal for the size, 2027-01-01
+
+The goal is now the whole file, with its font data, with everything switched on, for X and Wayland,
+stripped and built to be small (MinSizeRel): under 600 KiB, which is 614,400 bytes. It may grow past
+that when more features come.
+
+| `libtwotone.so` | Bytes | KiB |
+|---|---|---|
+| At the end of M9 | 551,768 | 539 |
+| With fullscreen, hidden items, and items on a picture | 559,992 | 547 |

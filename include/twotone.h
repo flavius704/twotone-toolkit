@@ -63,8 +63,10 @@ enum {
                               * now: read it with tt_paper(), and call tt_set_pages() */
     TT_EVENT_PAGE = 17,      /* item: a print, value: a page. Draw it now, 1 is the first, and
                               * then call tt_page_done() */
-    TT_EVENT_PRINTED = 18    /* item: a print that is over. value: 1, or 0 if the user has
+    TT_EVENT_PRINTED = 18,   /* item: a print that is over. value: 1, or 0 if the user has
                               * cancelled it, or an error. tt_answer() has the words for it */
+    TT_EVENT_FULLSCREEN = 19 /* window: it fills the whole screen now, value: 1, or no longer: 0.
+                              * Also if the user has done it with the keys of the desktop */
 };
 
 /* Keys are Unicode characters. Keys that are not characters have numbers above
@@ -160,6 +162,15 @@ TT_PUBLIC int tt_show(int window);
 /* Brings a window that is open to the front, as far as the desktop allows it: it may refuse, so
  * that nobody is disturbed while typing in another program. */
 TT_PUBLIC int tt_present(int window);
+/* Lets a window fill the whole screen, without a title bar, or gives the screen back. Also before
+ * tt_show(). Not for dialogs. The desktop decides: TT_EVENT_FULLSCREEN says when it is done.
+ * TT_ERROR_NOT_SUPPORTED: this desktop cannot do it, such as twm.
+ *
+ * If one place for a picture is all there is to be seen then, it has no frame and no margin, and
+ * is black where the picture ends. Hide the rest with tt_set_shown(). */
+TT_PUBLIC int tt_set_fullscreen(int window, int on);
+/* 1: it does so now. 0: it does not, or not yet. */
+TT_PUBLIC int tt_fullscreen(int window);
 /* Closes the window and forgets all its items and waiting events. The dialogs that
  * belong to it are closed, too. */
 TT_PUBLIC int tt_close(int window);
@@ -295,7 +306,7 @@ TT_PUBLIC int tt_set_shown(int item, int shown);
  * better. 0: as needed. */
 TT_PUBLIC int tt_set_size(int item, int width, int height);
 /* How large a window is now, for tt_set_size() at the next start. 0 and 0 as long
- * as it has no size. */
+ * as it has no size. In fullscreen it is that of the screen: do not remember that one. */
 TT_PUBLIC int tt_window_size(int window, int *width, int *height);
 /* Of a window, this is the title. A number takes only tt_set_value(). */
 TT_PUBLIC int tt_set_text(int item, const char *text);

@@ -206,11 +206,15 @@ int tti_window_open(int window, tti_rect anchor)
     w->number = opened = opened < INT_MAX ? opened + 1 : 1;
     w->open = 1; /* first, because the carrier already reports the size */
     error = tti_server->open(window, &opening);
-    if (error != 0)
+    if (error != 0) {
         w->open = 0;
-    else
-        tti_input_opened(window);
-    return error;
+        return error;
+    }
+    tti_input_opened(window);
+    /* Only now: a window manager that never saw it smaller could not give it that size later. */
+    if (w->wants_fullscreen)
+        tti_server->set_fullscreen(window, 1);
+    return 0;
 }
 
 void tti_window_close(int window)
@@ -265,12 +269,36 @@ void tti_window_exposed(int window, tti_rect pixels)
 
 void tti_window_ready(int window) { tti_windows[window].blocked = 0; }
 
+static void choose_title(int window)
+{
+    tti_window *w = &tti_windows[window];
+    int own_title = w->has_no_title && !w->is_fullscreen;
+
+    if (w->own_title == own_title)
+        return;
+    w->own_title = own_title;
+    arrange(window); /* at once: the first size is being decided right now */
+}
+
 void tti_window_own_title(int window, int on)
 {
-    if (tti_windows[window].own_title == on)
+    tti_windows[window].has_no_title = on;
+    choose_title(window);
+}
+
+void tti_window_fullscreen(int window, int on)
+{
+    tti_window *w = &tti_windows[window];
+    tt_event event = {.type = TT_EVENT_FULLSCREEN, .value = on};
+
+    if (w->is_fullscreen == on)
         return;
-    tti_windows[window].own_title = on;
-    arrange(window); /* at once: the first size is being decided right now */
+    w->is_fullscreen = on;
+    choose_title(window);
+    tti_window_arrange(window); /* a picture can fill all of it */
+    event.window = tti_item_handle(w->item);
+    if (!w->ours)
+        tti_event_add(&event);
 }
 
 void tti_window_close_wanted(int window) { tti_input_close(window); }
@@ -697,6 +725,30 @@ int tt_present(int handle)
     tti_server->present(tti_window_with_keyboard(window), tti_one_copy_token());
     tti_one_copy_token_used();
     return 0;
+}
+
+int tt_set_fullscreen(int handle, int on)
+{
+    int window = tti_window_find(handle);
+
+    if (window < 0)
+        return window;
+    if (tti_windows[window].kind != TTI_NORMAL)
+        return TT_ERROR_HANDLE;
+    if (on && !tti_server->has_fullscreen())
+        return TT_ERROR_NOT_SUPPORTED;
+    if (tti_windows[window].open)
+        tti_server->set_fullscreen(window, on != 0);
+    else
+        tti_windows[window].wants_fullscreen = on != 0;
+    return 0;
+}
+
+int tt_fullscreen(int handle)
+{
+    int window = tti_window_find(handle);
+
+    return window < 0 ? window : tti_windows[window].is_fullscreen;
 }
 
 int tt_close(int handle)

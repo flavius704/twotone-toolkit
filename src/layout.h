@@ -23,6 +23,8 @@ tti_rect tti_layout_scroll_bar(const tti_item *item);
 tti_rect tti_layout_bar_below(const tti_item *item);
 /* How thick the frame of a text area, a log, a list, a table or a picture is: it can be 0. */
 int tti_layout_frame(const tti_item *item);
+/* A picture that is all there is to be seen in a window in fullscreen. */
+int tti_layout_fills_screen(const tti_item *item);
 /* What is inside of that frame, without the scroll bar. */
 tti_rect tti_layout_body(const tti_item *item);
 /* What the item on a picture covers of it, with the paper around it. Empty if there is none. */

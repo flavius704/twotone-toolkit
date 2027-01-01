@@ -35,7 +35,7 @@ enum {
     WM_PROTOCOLS, WM_DELETE_WINDOW, NET_WM_PING, NET_WM_PID, NET_WM_NAME,
     UTF8_STRING, NET_WM_WINDOW_TYPE, NET_WM_WINDOW_TYPE_NORMAL, NET_WM_WINDOW_TYPE_DIALOG,
     NET_WM_WINDOW_TYPE_DROPDOWN_MENU, NET_WM_STATE, NET_WM_STATE_MODAL,
-    NET_WM_ICON, CLIPBOARD, TARGETS, TIMESTAMP, INCR, ANSWER,
+    NET_WM_STATE_FULLSCREEN, NET_WM_ICON, CLIPBOARD, TARGETS, TIMESTAMP, INCR, ANSWER,
     NET_SUPPORTED, NET_ACTIVE_WINDOW, ATOMS
 };
 
@@ -43,8 +43,8 @@ static char *atom_names[ATOMS] = {
     "WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "_NET_WM_PID",
     "_NET_WM_NAME", "UTF8_STRING", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_NORMAL",
     "_NET_WM_WINDOW_TYPE_DIALOG", "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU", "_NET_WM_STATE",
-    "_NET_WM_STATE_MODAL", "_NET_WM_ICON", "CLIPBOARD", "TARGETS", "TIMESTAMP", "INCR",
-    "TWOTONE_ANSWER", "_NET_SUPPORTED", "_NET_ACTIVE_WINDOW",
+    "_NET_WM_STATE_MODAL", "_NET_WM_STATE_FULLSCREEN", "_NET_WM_ICON", "CLIPBOARD", "TARGETS",
+    "TIMESTAMP", "INCR", "TWOTONE_ANSWER", "_NET_SUPPORTED", "_NET_ACTIVE_WINDOW",
 };
 
 static Display *display;
@@ -563,7 +563,8 @@ static int x_open(int window, const tti_opening *opening)
     attributes.save_under = opening->kind == TTI_MENU;
     attributes.event_mask = ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask |
                             ButtonPressMask | ButtonReleaseMask | PointerMotionMask |
-                            EnterWindowMask | LeaveWindowMask | FocusChangeMask | KeymapStateMask;
+                            EnterWindowMask | LeaveWindowMask | FocusChangeMask | KeymapStateMask |
+                            PropertyChangeMask;
     if (opening->kind != TTI_NORMAL)
         place(window, opening, w->width, w->height, &x, &y);
     w->id = XCreateWindow(display, DefaultRootWindow(display), x, y, (unsigned)w->width,
@@ -923,7 +924,8 @@ static void x_start_token(char *buffer, size_t size)
     unsetenv("DESKTOP_STARTUP_ID"); /* or the programs that we start would say that it is theirs */
 }
 
-static int has_active_window(void)
+/* Is it in this list of a window? */
+static int has_atom(Window id, int property, int value)
 {
     Atom type;
     int format;
@@ -932,38 +934,53 @@ static int has_active_window(void)
     unsigned char *found = NULL;
     int has = 0;
 
-    if (XGetWindowProperty(display, DefaultRootWindow(display), atoms[NET_SUPPORTED], 0, 1024,
-                           False, XA_ATOM, &type, &format, &count, &left, &found) != Success)
+    if (XGetWindowProperty(display, id, atoms[property], 0, 1024, False,
+                           XA_ATOM, &type, &format, &count, &left, &found) != Success)
         return 0;
     if (format == 32)
         for (unsigned long i = 0; i < count; i++)
-            has |= ((Atom *)(void *)found)[i] == atoms[NET_ACTIVE_WINDOW];
+            has |= ((Atom *)(void *)found)[i] == atoms[value];
     if (found != NULL)
         XFree(found);
     return has;
 }
 
+/* Does the window manager know this? */
+static int is_supported(int what)
+{
+    return has_atom(DefaultRootWindow(display), NET_SUPPORTED, what);
+}
+
+/* The ways to ask it for something are all alike. */
+static void ask_manager(Window id, int message, long first, long second, long fourth)
+{
+    XEvent event = {0};
+
+    event.xclient.type = ClientMessage;
+    event.xclient.window = id;
+    event.xclient.message_type = atoms[message];
+    event.xclient.format = 32;
+    event.xclient.data.l[0] = first;
+    event.xclient.data.l[1] = second;
+    event.xclient.data.l[3] = fourth;
+    XSendEvent(display, DefaultRootWindow(display), False,
+               SubstructureNotifyMask | SubstructureRedirectMask, &event);
+}
+
 static void present_now(Time time)
 {
     Window id = presented < 0 ? None : windows[presented].id;
-    XEvent event = {0};
 
     presented = -1;
     if (id == None || lost)
         return;
-    if (!has_active_window()) { /* an old window manager: we may do it ourselves */
+    if (!is_supported(NET_ACTIVE_WINDOW)) { /* an old window manager: we may do it ourselves */
         XMapRaised(display, id);
         XSetInputFocus(display, id, RevertToParent, time);
         return;
     }
-    event.xclient.type = ClientMessage;
-    event.xclient.window = id;
-    event.xclient.message_type = atoms[NET_ACTIVE_WINDOW];
-    event.xclient.format = 32;
-    event.xclient.data.l[0] = 1; /* a program asks, and not a task bar */
-    event.xclient.data.l[1] = (long)time;
-    XSendEvent(display, DefaultRootWindow(display), False,
-               SubstructureNotifyMask | SubstructureRedirectMask, &event);
+    /* 1: a program asks, and not a task bar */
+    ask_manager(id, NET_ACTIVE_WINDOW, 1, (long)time, 0);
 }
 
 /* With an old window manager the keyboard can stay with another window of ours: the twm of NetBSD
@@ -978,7 +995,8 @@ static void take_keyboard(int window, Time time)
     if (windows[window].kind == TTI_MENU)
         return;
     XGetInputFocus(display, &focus, &back);
-    if (focus == windows[window].id || find_window(focus) < 0 || has_active_window())
+    if (focus == windows[window].id || find_window(focus) < 0 ||
+        is_supported(NET_ACTIVE_WINDOW))
         return;
     XSetInputFocus(display, windows[window].id, RevertToParent, time);
 }
@@ -1000,6 +1018,14 @@ static void x_present(int window, const char *token)
     if (owner == None)
         owner = hidden_window();
     XChangeProperty(display, owner, atoms[ANSWER], XA_INTEGER, 32, PropModeAppend, NULL, 0);
+}
+
+static int x_has_fullscreen(void) { return !lost && is_supported(NET_WM_STATE_FULLSCREEN); }
+
+static void x_set_fullscreen(int window, int on)
+{
+    if (!lost) /* the last 1: a program asks */
+        ask_manager(windows[window].id, NET_WM_STATE, on, (long)atoms[NET_WM_STATE_FULLSCREEN], 1);
 }
 
 static int x_own(int which)
@@ -1460,7 +1486,17 @@ static void handle(XEvent *event)
     note_time(event);
     if (event->type == KeyPress || event->type == KeyRelease)
         event->xkey.window = typed_into(event->xkey.window);
-    if (is_filtered(event) || handle_clipboard(event))
+    if (is_filtered(event))
+        return;
+    /* The window manager writes there what has become of a window. */
+    if (event->type == PropertyNotify && find_window(event->xproperty.window) >= 0) {
+        if (event->xproperty.atom == atoms[NET_WM_STATE])
+            tti_window_fullscreen(find_window(event->xproperty.window),
+                                  has_atom(event->xproperty.window, NET_WM_STATE,
+                                           NET_WM_STATE_FULLSCREEN));
+        return;
+    }
+    if (handle_clipboard(event))
         return;
 
     if (event->type == MappingNotify) {
@@ -1610,4 +1646,6 @@ const tti_carrier tti_carrier_x = {
     .display_name = x_display_name,
     .start_token = x_start_token,
     .present = x_present,
+    .has_fullscreen = x_has_fullscreen,
+    .set_fullscreen = x_set_fullscreen,
 };

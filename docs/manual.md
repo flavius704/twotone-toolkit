@@ -116,6 +116,7 @@ What happened stands in a `tt_event`. `event.type` says which of the other field
 | `TT_EVENT_HANDED` | the program was started again, and that start has given its files to this one | `item`, `value` |
 | `TT_EVENT_SORT` | the heading of a table was pressed. Unless you sort it yourself, there is nothing to do | `item` |
 | `TT_EVENT_SIZE` | the place for a picture has another size | `item` |
+| `TT_EVENT_FULLSCREEN` | a window fills the whole screen now, or no longer: `event.value` is 1 or 0 | `window`, `value` |
 | `TT_EVENT_WAKE` | `tt_wake()` was called | |
 | `TT_EVENT_DESCRIPTOR` | a file that you watch has data | `fd` |
 
@@ -136,6 +137,8 @@ int tt_dialog(int window, const char *title);
 int tt_tool_window(int window, const char *title);
 int tt_show(int window);
 int tt_present(int window);
+int tt_set_fullscreen(int window, int on);
+int tt_fullscreen(int window);
 int tt_close(int window);
 ```
 
@@ -209,6 +212,24 @@ of the main window stops the tool window, too.
 
 `tt_present()` brings a window to the front. The desktop may refuse, so that nobody is disturbed
 while typing somewhere else.
+
+`tt_set_fullscreen(window, 1)` lets a window fill the whole screen, without a title bar, and 0 gives
+the screen back. You can call it before `tt_show()`, too. It is not for dialogs. The desktop does
+it, and the user can do it with the keys of the desktop: in both cases `TT_EVENT_FULLSCREEN` says so,
+and that is the moment to change what is in the window. `tt_fullscreen()` tells how it is now. Where
+the desktop cannot do it, such as twm, `tt_set_fullscreen()` returns `TT_ERROR_NOT_SUPPORTED`.
+
+For showing one picture, hide everything else with `tt_set_shown()`. If the place for the picture is
+all that is left, it has no frame and no margin, and is black where the picture ends:
+
+```c
+int tools = tt_grid(window, 3);
+
+tt_picture(window);
+while (tt_wait(&event, -1) > 0)
+    if (event.type == TT_EVENT_FULLSCREEN)
+        tt_set_shown(tools, !event.value);
+```
 
 ### One copy of a program
 
@@ -318,7 +339,7 @@ int tt_set_shown(int item, int shown);
   opens with, but it never opens smaller than what is in it needs. Later the user, or the desktop, can make it smaller than that.
   Then something is cut off, or lies over something else.
 - `tt_window_size()` tells how large a window is now. Keep it, and give it to `tt_set_size()` at the
-  next start.
+  next start. In fullscreen it is the size of the screen: do not keep that one.
 - A scrolled area without a title that is all a page of `tt_pages()` holds has no frame of its
   own, and its bar stands at the edge of the page. So a page with a lot in it scrolls in a small
   window.

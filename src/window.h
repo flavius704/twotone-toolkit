@@ -10,7 +10,10 @@ typedef struct {
     int item;  /* place in tti_items; of a menu, the menu */
     int owner; /* place in tti_windows, or -1 */
     int open;  /* the server knows it */
-    int own_title;
+    int own_title;          /* we draw a title bar now */
+    int has_no_title;       /* the server draws none: then we do, but not in fullscreen */
+    int is_fullscreen;      /* as the server says */
+    int wants_fullscreen;   /* from the beginning; only for a window that is not open yet */
     int ours;   /* the About box: nothing for the program to change or hear of */
     int number; /* grows with each window that is opened */
 

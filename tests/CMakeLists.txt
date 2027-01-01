@@ -159,6 +159,7 @@ twotone_program(text_program)
 twotone_program(document_program)
 twotone_program(held_program)
 twotone_program(colour_program)
+twotone_program(fullscreen_program)
 
 if(TWOTONE_WAYLAND)
     set(servers wayland)
@@ -262,6 +263,11 @@ function(drive_window server)
     server_test(drive_window ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_window.py
         $<TARGET_FILE:window_program>)
 endfunction()
+function(drive_fullscreen server)
+    server_test(drive_fullscreen ${server} ${PYTHON3}
+        ${CMAKE_CURRENT_SOURCE_DIR}/drive_fullscreen.py
+        $<TARGET_FILE:fullscreen_program>)
+endfunction()
 function(drive_text server)
     server_test(drive_text ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_text.py
         $<TARGET_FILE:text_program>)
@@ -286,6 +292,7 @@ function(drive_calculator server calculator)
 endfunction()
 function(drive_everything server)
     drive_window(${server})
+    drive_fullscreen(${server})
     drive_text(${server})
     drive_documents(${server})
     drive_menus(${server})
@@ -337,6 +344,7 @@ if(TWOTONE_WAYLAND AND PYTHON3)
     if(TWOTONE_X)
         # Few, because Sway loses windows of X now and then: docs/known-limits.md
         drive_window(xwayland)
+        drive_fullscreen(xwayland)
         drive_text(xwayland)
         drive_documents(xwayland)
         drive_menus(xwayland)
@@ -349,6 +357,7 @@ if(TWOTONE_X AND PYTHON3)
     drive_everything(icewm)
     # A desktop that ignores all modern hints, and where the keyboard follows the pointer.
     drive_window(twm)
+    drive_fullscreen(twm)
     server_test(drive_cursor x ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_cursor.py
         $<TARGET_FILE:document_program>)
     drive_calculator(twm calculator)

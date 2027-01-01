@@ -1619,6 +1619,7 @@ static void toplevel_configure(void *data, struct xdg_toplevel *toplevel, int32_
 {
     wayland_window *w = data;
     const char *state = states->data;
+    int is_fullscreen = 0;
 
     (void)toplevel;
     w->offered_width = width;
@@ -1630,7 +1631,9 @@ static void toplevel_configure(void *data, struct xdg_toplevel *toplevel, int32_
         if (value == XDG_TOPLEVEL_STATE_MAXIMIZED || value == XDG_TOPLEVEL_STATE_FULLSCREEN ||
             (value >= XDG_TOPLEVEL_STATE_TILED_LEFT && value <= XDG_TOPLEVEL_STATE_TILED_BOTTOM))
             w->fixed = 1;
+        is_fullscreen |= value == XDG_TOPLEVEL_STATE_FULLSCREEN;
     }
+    tti_window_fullscreen((int)(w - windows), is_fullscreen);
 }
 
 static void toplevel_close(void *data, struct xdg_toplevel *toplevel)
@@ -1868,6 +1871,17 @@ static void wayland_close(int window)
         keyboard_window = -1;
     if (touch_window == window)
         touch_window = -1;
+}
+
+/* No program can ask if it is possible. The server says what has come of it. */
+static int wayland_has_fullscreen(void) { return 1; }
+
+static void wayland_set_fullscreen(int window, int on)
+{
+    if (on)
+        xdg_toplevel_set_fullscreen(windows[window].toplevel, NULL); /* NULL: it takes the screen */
+    else
+        xdg_toplevel_unset_fullscreen(windows[window].toplevel);
 }
 
 static void open_toplevel(int window, const tti_opening *opening)
@@ -2291,4 +2305,6 @@ const tti_carrier tti_carrier_wayland = {
     .display_name = wayland_display_name,
     .start_token = wayland_start_token,
     .present = wayland_present,
+    .has_fullscreen = wayland_has_fullscreen,
+    .set_fullscreen = wayland_set_fullscreen,
 };

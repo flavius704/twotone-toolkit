@@ -358,7 +358,12 @@ static void call_something(void)
     switch (below(100)) {
     case 0: keep(tt_window(any_text(), below(20) ? 2 * below(2) : any_number())); break;
     case 1: if (below(8) == 0) check(tt_close(any_handle())); break;
-    case 2: check(tt_show(any_handle())); break;
+    case 2:
+        check(tt_show(any_handle()));
+        if (below(4) == 0)
+            check(below(2) ? tt_set_fullscreen(any_window(), below(3))
+                           : tt_fullscreen(any_handle()));
+        break;
     case 3: keep(tt_grid(any_handle(), below(5) ? 1 + below(6) : any_number())); break;
     case 4:
     case 5:
@@ -553,6 +558,8 @@ static void invent_input(void)
     default:
         if (below(20) == 0)
             tti_keyboard_left(window);
+        if (below(9) == 0 && w->kind != TTI_MENU)
+            tti_window_fullscreen(window, below(2));
         break;
     }
 }

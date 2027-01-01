@@ -74,6 +74,11 @@ typedef struct {
      * program wants it by itself. The desktop may refuse. */
     void (*present)(int window, const char *token);
 
+    /* Can a window fill the whole screen here? Then it is asked for, or given back. What comes
+     * of it is told with tti_window_fullscreen(). */
+    int (*has_fullscreen)(void);
+    void (*set_fullscreen)(int window, int on);
+
     /* The user drags our own title bar, or an edge (TTI_LEFT + TTI_TOP...). */
     void (*drag)(int window, int edges);
 } tti_carrier;
@@ -120,6 +125,8 @@ void tti_window_ready(int window);
 void tti_window_placed(int window, int x, int y); /* a menu, in its owner */
 /* The server draws no title bar for this window. */
 void tti_window_own_title(int window, int on);
+/* It fills the whole screen from now on, or no longer, whoever wanted that. */
+void tti_window_fullscreen(int window, int on);
 void tti_window_close_wanted(int window);
 void tti_window_focused(int window); /* it has got the keyboard */
 void tti_window_dismissed(int window); /* a menu was closed by the server */
