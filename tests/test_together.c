@@ -836,6 +836,7 @@ static void check_file_comes(int area)
     fclose(file);
 }
 
+#ifdef TWOTONE_CUPS
 /* The program takes a print back while the library has something to say about it. */
 static void check_print_taken_back(const tti_carrier *carrier)
 {
@@ -851,6 +852,28 @@ static void check_print_taken_back(const tti_carrier *carrier)
     while (tt_wait(&event, 0) == 1)
         CHECK(event.item != print);
 }
+
+/* The same as for the program's own window, with the one for printing. */
+static void check_print_window(const tti_carrier *carrier, int area)
+{
+    check_print_taken_back(carrier);
+    check_file_comes(area);
+    settle();
+    restless = place_of(tt_print(window, "notes", 0));
+    CHECK(restless >= 0);
+    settle();
+    tti_server = carrier;
+    check_waits();
+    tti_server = true_server;
+}
+#else
+static void check_print_window(const tti_carrier *carrier, int area)
+{
+    (void)carrier;
+    (void)area;
+    CHECK(tt_print(window, "notes", 0) == TT_ERROR_NOT_SUPPORTED);
+}
+#endif
 
 /* The preview in the window for printing hears of every new size. Those events are only for the
  * library: the program gets none of them. */
@@ -871,16 +894,8 @@ static void check_two_sizes_by_turns(void)
     check_file_comes(area);
     tti_server = true_server;
     settle();
-    check_print_taken_back(&carrier);
-    check_file_comes(area);
-    settle();
-    restless = place_of(tt_print(window, "notes", 0));
-    CHECK(restless >= 0);
-    settle();
-    tti_server = &carrier;
-    check_waits();
+    check_print_window(&carrier, area);
     alarm(0);
-    tti_server = true_server;
     settle();
     /* Sway, after so many sizes, can still be about to name others of its own. */
     if (getenv("TEST_WAYLAND") == NULL)
