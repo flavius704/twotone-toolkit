@@ -26,10 +26,10 @@ if MANAGER == "sway":
 
 
 class Text:
-    def __init__(self, path):
-        self.process = start([path], stdin=subprocess.PIPE,
+    def __init__(self, path, title="Text test"):
+        self.process = start([path, title], stdin=subprocess.PIPE,
                              env=dict(os.environ, LC_ALL=LANGUAGE))
-        wait_until(lambda: window("Text test") and window("Text test").focused, "the window")
+        wait_until(lambda: window(title) and window(title).focused, "the window")
         at_rest()
 
     def ask(self, command="say"):
@@ -178,6 +178,22 @@ def repeating(user):
     program.empty()
 
 
+def uninvited():
+    """The program copies something before the user has pressed anything, which Sway refuses. The
+    user can still paste what another program copies then."""
+    program.ask("copy")
+    if "WAYLAND_DISPLAY" in os.environ and copied() == "uninvited":
+        print("Not tested, because this desktop takes it: a copy that is refused")
+    return paste_into(False, b"invited")
+
+
+def after_uninvited(user, source):
+    user.do("key v ctrl")
+    program.expect("invited", "what another program has copied after ours was refused")
+    source.kill()
+    program.empty()
+
+
 def copying(user):
     user.do("key a", "key b", "key Multi_key", "key less", "key c", "key a ctrl", "key c ctrl")
     wait_until(lambda: copied() == "abč", "our text in another program")
@@ -197,6 +213,23 @@ def copying(user):
     user.do(f"move {x + 60} {y + 40}", "middle")
     program.expect("vidurinis", "the middle button")
     source.kill()
+    program.empty()
+
+
+def elsewhere(user):
+    """What we copied is still ours when the user comes back from another window."""
+    user.do("key m", "key a ctrl", "key c ctrl")
+    wait_until(lambda: copied() == "m", "a letter in another program")
+    other = Text(sys.argv[1], "Another text")
+    user.do("key v ctrl")
+    wait_until(lambda: other.text() == "m", "the letter in a second program")
+    other.process.stdin.close()
+    other.process.wait(10)
+    wait_until(lambda: window("Text test").focused, "the keyboard to come back")
+    at_rest()
+    assert copied() == "m", "our text is lost"
+    user.do("key End", "key v ctrl")
+    program.expect("mm", "our own text, after another window")
     program.empty()
 
 
@@ -405,10 +438,15 @@ def never(user):
 
 
 program = Text(sys.argv[1])
+others = ("wl-copy", "wl-paste") if MANAGER == "sway" else ("xclip",)
+has_others = all(map(shutil.which, others))
+invited = uninvited() if has_others else None
 american = typing()
 repeating(american)
-if all(map(shutil.which, ("wl-copy", "wl-paste") if MANAGER == "sway" else ("xclip",))):
+if has_others:
+    after_uninvited(american, invited)
     copying(american)
+    elsewhere(american)
     pictures(american)
     passwords(american)
     never(american)

@@ -525,8 +525,8 @@ TT_PUBLIC int tt_replace(int area, const tt_range *ranges, int count, const char
 TT_PUBLIC int tt_edit(int item, int command);
 /* Puts a text of the program on the clipboard, as if the user had copied it: UTF-8, of any
  * length, but not empty. Do it only when the user asks for it, with a key or a click. Otherwise
- * the desktop may refuse it. It is there for others as long as the program runs, or until
- * somebody else copies something. */
+ * the desktop may refuse it: that is TT_ERROR_SYSTEM on X, but Wayland does not say so. It is
+ * there for others as long as the program runs, or until somebody else copies something. */
 TT_PUBLIC int tt_copy_text(const char *text);
 /* The text that is there now is saved. After tt_set_text() and tt_read_text() it is, too.
  * If the user goes back to it with Undo, it counts as unchanged again. */

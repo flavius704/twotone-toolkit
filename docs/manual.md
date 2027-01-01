@@ -1048,7 +1048,7 @@ too small, the place can be 0 pixels high, whatever you have asked for. The bits
 
 **Copying.** `tt_copy_picture()` puts a picture on the clipboard, and `tt_copy_text()` a text, for
 instance the name of a file. What the user selects in a field or in a text area needs neither of
-them: that is copied by itself.
+them: the user copies that with Ctrl+C.
 
 ```c
 static const unsigned char arrow[] = {0x18, 0x3C, 0x7E, 0xFF, 0x18, 0x18, 0x18, 0x18};
@@ -1058,13 +1058,15 @@ if (event.type == TT_EVENT_KEY && event.key == 'c' && event.modifiers == TT_CTRL
 ```
 
 - Call them only when the user has asked for it, with a key or a click. Otherwise the desktop may
-  refuse it, and under Wayland your program does not hear of that.
+  refuse it. On X the result is `TT_ERROR_SYSTEM` then. Under Wayland it is 0, because the program
+  does not hear of it.
 - Other programs get the picture as a PNG file with exactly these pixels, so give the whole picture
   and not only the part that the window shows. The 1 of `TT_PICTURE_BITS` and `TT_PICTURE_PHOTO` is
   black in it, whatever colours the user has chosen. `TT_PICTURE_RGB` needs no window with
   `TT_COLOURS_FULL` here.
 - The file is not compressed. In colours it takes 3 bytes of memory for each pixel, until something
-  else is copied.
+  else is copied. A large photo is ready in less than a second on a usual computer, and the windows
+  stand still for that time.
 - What was copied is gone when your program ends, unless the desktop keeps it.
 - A text must be UTF-8 and not empty, and can be of any length. A picture cannot be pasted into a
   field or a text area.

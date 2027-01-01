@@ -1,6 +1,7 @@
 /* A window with a field, an area and a password. For each line that it reads, it says
  * what is in them, and how many keys nothing used: so the test also sees that the program is alive.
- * After "picture FORMAT WIDTH HEIGHT" and "name", F2 copies such a picture or a name. */
+ * After "picture FORMAT WIDTH HEIGHT" and "name", F2 copies such a picture or a name.
+ * "copy" copies at once, although the user has pressed nothing. */
 #include "twotone.h"
 
 #include <stdio.h>
@@ -41,7 +42,7 @@ static int copy_picture(int format, int width, int height)
     return result;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     int items[4];
     int keys = 0; /* that nothing used */
@@ -53,7 +54,7 @@ int main(void)
     if (tt_init(TT_API_1) != 0)
         return 1;
     tt_set_application("twotone-text-test");
-    items[0] = tt_window("Text test", TT_COLOURS_2);
+    items[0] = tt_window(argc > 1 ? argv[1] : "Text test", TT_COLOURS_2);
     items[1] = tt_field(items[0], "");
     items[2] = tt_area(items[0], "");
     items[3] = tt_password(items[0]);
@@ -76,6 +77,8 @@ int main(void)
         if (command[0] == 'p' && sscanf(command, "picture %d %d %d", &picture[0], &picture[1],
                                         &picture[2]) != 3)
             break;
+        if (command[0] == 'c')
+            tt_copy_text("uninvited");
         if (command[0] == 'n')
             picture[0] = 0;
         if (command[0] == 'e') {

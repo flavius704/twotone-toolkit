@@ -1271,8 +1271,8 @@ static int handle_clipboard(const XEvent *event)
     if (event->type == SelectionClear) {
         int which = event->xselectionclear.selection == atoms[CLIPBOARD] ? TTI_CLIPBOARD
                                                                          : TTI_SELECTED;
-        /* We may have copied again since that happened. The numbers can start again at 0. */
-        if ((int32_t)(uint32_t)(event->xselectionclear.time - owned_since[which]) >= 0)
+        /* We may have copied again since that happened. */
+        if (XGetSelectionOwner(display, event->xselectionclear.selection) != owner)
             tti_clipboard_lost(which);
         return 1;
     }

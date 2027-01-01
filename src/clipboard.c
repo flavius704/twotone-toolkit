@@ -52,6 +52,7 @@ void tti_clipboard_offer(int which, const tti_pieces *text, int64_t from, int64_
         error = tti_pieces_part(text, from, to, &part);
     if (error == 0) /* or the old one stays */
         tti_clipboard_give(which, &part, 0);
+    tti_pieces_free(&part); /* the clipboard has taken it, or it is half done */
 }
 
 const tti_pieces *tti_clipboard_content(int which)

@@ -382,6 +382,7 @@ static void check_counted(void)
     enum { LINES = 300000, LENGTH = 21 };
     static const char line[LENGTH + 1] = "some words in a line\n";
     char *text = malloc(LINES * LENGTH + 1);
+    int result;
 
     CHECK(text != NULL);
     if (text == NULL)
@@ -394,7 +395,8 @@ static void check_counted(void)
     look();
     /* On a busy computer, the time can be over before the counting is. Only when nothing is left
      * to count, no event means that none comes. */
-    while (now.invalid < 0 && (tt_wait(&event, 1000) == 1 || is_counting()))
+    while (now.invalid < 0 && ((result = tt_wait(&event, 1000)) == 1 ||
+                               (result == 0 && is_counting())))
         if (event.type == TT_EVENT_CURSOR)
             look();
     CHECK(now.invalid == 0 && now.lines == LINES + 1);

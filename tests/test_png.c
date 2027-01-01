@@ -165,6 +165,22 @@ static void check_colours(int width, int height)
     forget_file();
 }
 
+/* The largest bytes, so that a sum that is divided too late would be wrong. */
+static void check_white(void)
+{
+    enum { WIDTH = 30000 };
+    uint32_t *pixels = malloc(WIDTH * sizeof *pixels);
+
+    CHECK(pixels != NULL);
+    if (pixels == NULL)
+        return;
+    for (int i = 0; i < WIDTH; i++)
+        pixels[i] = 0xFFFFFF;
+    write_file(TT_PICTURE_RGB, WIDTH, 1, WIDTH * 4, pixels);
+    free(pixels);
+    forget_file();
+}
+
 int main(void)
 {
     check_bits();
@@ -178,5 +194,6 @@ int main(void)
     check_colours(1456, 15);   /* 65535, one block */
     check_colours(21845, 1);   /* 65536 */
     check_colours(1456, 30);   /* two of them */
+    check_white();
     return CHECK_RESULT();
 }

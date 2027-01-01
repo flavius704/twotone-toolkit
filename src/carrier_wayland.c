@@ -822,6 +822,7 @@ typedef struct {
     struct wl_data_offer *data;
     struct zwp_primary_selection_offer_v1 *selected;
     const char *type; /* that we would ask for, or NULL: it is no text */
+    int is_ours;
 } wayland_offer;
 
 static wayland_offer described[TTI_CLIPBOARDS], current[TTI_CLIPBOARDS], dragged;
@@ -831,6 +832,13 @@ static struct zwp_primary_selection_source_v1 *selected_source;
 static const char *const text_types[] = {"text/plain;charset=utf-8", "UTF8_STRING", "text/plain"};
 enum { TEXT_TYPES = 3 };
 static const char picture_type[] = "image/png";
+
+/* The server can refuse what we copy, and tells nobody. We would go on pasting our own text, also
+ * when the user has copied something else since. So everything from us has a type that no other
+ * program has, and if an offer comes without it, the clipboard is not ours. Offers that come
+ * before the server has heard of our last copy say nothing: then `copy_check` is under way. */
+static char own_type[64];
+static struct wl_callback *copy_check;
 
 /* What is on its way through a pipe. The other end can be slow, or never do anything, so the
  * windows get their turn again after TURN. A pipe can hold 64 KB, or only 4: if the other end is at
@@ -863,6 +871,7 @@ static void note_type(int which, const char *type)
 {
     int rank = TEXT_TYPES;
 
+    described[which].is_ours |= strcmp(type, own_type) == 0;
     for (int i = 0; i < TEXT_TYPES; i++) {
         if (described[which].type == text_types[i])
             rank = i;
@@ -940,6 +949,39 @@ static void data_device_motion(void *data, struct wl_data_device *device, uint32
     (void)y;
 }
 
+static void copy_checked(void *data, struct wl_callback *callback, uint32_t number)
+{
+    (void)data;
+    (void)number;
+    wl_callback_destroy(callback);
+    copy_check = NULL;
+}
+
+static const struct wl_callback_listener copy_check_listener = {copy_checked};
+
+static void check_copy(void)
+{
+    if (copy_check != NULL)
+        wl_callback_destroy(copy_check);
+    copy_check = wl_display_sync(display);
+    if (copy_check != NULL)
+        wl_callback_add_listener(copy_check, &copy_check_listener, NULL);
+}
+
+/* Another program has copied something, or ours was refused. */
+static void lose_clipboard(int which)
+{
+    if (which == TTI_CLIPBOARD && data_source != NULL) {
+        wl_data_source_destroy(data_source);
+        data_source = NULL;
+    }
+    if (which == TTI_SELECTED && selected_source != NULL) {
+        zwp_primary_selection_source_v1_destroy(selected_source);
+        selected_source = NULL;
+    }
+    tti_clipboard_lost(which);
+}
+
 static void take_offer(int which, const void *offer)
 {
     const wayland_offer *new = &described[which];
@@ -949,6 +991,8 @@ static void take_offer(int which, const void *offer)
         (offer == (const void *)new->data || offer == (const void *)new->selected)) {
         current[which] = *new;
         memset(&described[which], 0, sizeof described[which]);
+        if (!current[which].is_ours && copy_check == NULL)
+            lose_clipboard(which);
     }
 }
 
@@ -1197,11 +1241,8 @@ static void data_source_cancelled(void *data, struct wl_data_source *source)
 {
     (void)data;
     /* One that we have replaced ourselves is destroyed already. */
-    if (source != data_source)
-        return;
-    wl_data_source_destroy(source);
-    data_source = NULL;
-    tti_clipboard_lost(TTI_CLIPBOARD);
+    if (source == data_source)
+        lose_clipboard(TTI_CLIPBOARD);
 }
 
 static void data_source_nothing(void *data, struct wl_data_source *source)
@@ -1234,11 +1275,8 @@ static void selected_source_send(void *data, struct zwp_primary_selection_source
 static void selected_source_cancelled(void *data, struct zwp_primary_selection_source_v1 *source)
 {
     (void)data;
-    if (source != selected_source)
-        return;
-    zwp_primary_selection_source_v1_destroy(source);
-    selected_source = NULL;
-    tti_clipboard_lost(TTI_SELECTED);
+    if (source == selected_source)
+        lose_clipboard(TTI_SELECTED);
 }
 
 static const struct zwp_primary_selection_source_v1_listener selected_source_listener = {
@@ -1257,7 +1295,9 @@ static int own_clipboard(void)
     else
         for (int i = 0; i < TEXT_TYPES; i++)
             wl_data_source_offer(data_source, text_types[i]);
+    wl_data_source_offer(data_source, own_type);
     wl_data_device_set_selection(data_device, data_source, press_serial);
+    check_copy();
     if (before != NULL)
         wl_data_source_destroy(before);
     return 0;
@@ -1273,7 +1313,9 @@ static int own_selected(void)
     zwp_primary_selection_source_v1_add_listener(selected_source, &selected_source_listener, NULL);
     for (int i = 0; i < TEXT_TYPES; i++)
         zwp_primary_selection_source_v1_offer(selected_source, text_types[i]);
+    zwp_primary_selection_source_v1_offer(selected_source, own_type);
     zwp_primary_selection_device_v1_set_selection(selected_device, selected_source, press_serial);
+    check_copy();
     if (before != NULL)
         zwp_primary_selection_source_v1_destroy(before);
     return 0;
@@ -1316,6 +1358,8 @@ static void open_clipboard(void)
 {
     if (seat == NULL)
         return;
+    snprintf(own_type, sizeof own_type, "application/x-twotone-%ld-%lld", (long)getpid(),
+             (long long)tti_clock_ms());
     if (data_manager != NULL && data_device == NULL) {
         data_device = wl_data_device_manager_get_data_device(data_manager, seat);
         wl_data_device_add_listener(data_device, &data_device_listener, NULL);
@@ -1340,6 +1384,9 @@ static void close_clipboard(void)
         forget_offer(&current[i]);
     }
     forget_offer(&dragged);
+    if (copy_check != NULL)
+        wl_callback_destroy(copy_check);
+    copy_check = NULL;
     if (data_source != NULL)
         wl_data_source_destroy(data_source);
     if (selected_source != NULL)

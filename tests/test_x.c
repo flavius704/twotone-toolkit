@@ -382,6 +382,8 @@ static void press(Window window, Time time)
     settle();
 }
 
+static Time key_time; /* of the next ones, or CurrentTime */
+
 static void send_key(Window window, int type, int code)
 {
     XEvent event;
@@ -392,6 +394,7 @@ static void send_key(Window window, int type, int code)
     event.xkey.root = DefaultRootWindow(outside);
     event.xkey.same_screen = True;
     event.xkey.keycode = (unsigned)code;
+    event.xkey.time = key_time;
     XSendEvent(outside, window, False, type == KeyPress ? KeyPressMask : KeyReleaseMask, &event);
 }
 
@@ -668,6 +671,37 @@ static Atom ask_for(const char *form, unsigned char *bytes, unsigned long size, 
     return type;
 }
 
+/* Another program has copied something since the last key. Then ours comes too late, and says so.
+ * Without any key it is taken, until the next one copies. */
+static void check_refused_copy(void)
+{
+    Window other = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 0, 0, 1, 1, 0, 0, 0);
+    Atom clipboard = XInternAtom(outside, "CLIPBOARD", False);
+
+    CHECK(tt_init(TT_API_1) == 0);
+    CHECK(tt_show(tt_window("Late", 2)) == 0);
+    settle();
+    CHECK(tt_copy_text("without a key") == 0 && tti_clipboard_content(TTI_CLIPBOARD) != NULL);
+    XSetSelectionOwner(outside, clipboard, other, CurrentTime);
+    XSync(outside, False);
+    CHECK(tt_copy_text("again") == 0);
+    settle(); /* the news about the first one comes only now */
+    CHECK(tti_clipboard_content(TTI_CLIPBOARD) != NULL);
+    XSetSelectionOwner(outside, clipboard, other, CurrentTime);
+    XSync(outside, False);
+    settle();
+    CHECK(tti_clipboard_content(TTI_CLIPBOARD) == NULL);
+    key_time = 1;
+    type_key(find_window("Late"), XKeysymToKeycode(outside, XK_F2));
+    key_time = CurrentTime;
+    CHECK(tt_copy_text("too late") == TT_ERROR_SYSTEM);
+    CHECK(tti_clipboard_content(TTI_CLIPBOARD) == NULL);
+    CHECK(XGetSelectionOwner(outside, clipboard) == other);
+    XDestroyWindow(outside, other);
+    XSync(outside, False);
+    tt_quit();
+}
+
 /* More than goes at once. */
 static void check_large_picture(Atom png)
 {
@@ -907,6 +941,7 @@ int main(int count, char **arguments)
     check_letters_for_question();
     check_keys_for_dialog();
     check_copied_picture();
+    check_refused_copy();
     check_busy_while_sending();
     check_dpi("Xft.dpi:\t96\n", 1);
     check_dpi("a.b: c\nXft.dpi:\t143\nXft.x: 1\n", 1);

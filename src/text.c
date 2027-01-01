@@ -175,7 +175,10 @@ int tt_copy_text(const char *text)
     if (text == NULL || text[0] == '\0')
         return TT_ERROR_VALUE;
     error = tti_pieces_append(&content, text, (int64_t)strlen(text));
-    return error != 0 ? error : tti_clipboard_give(TTI_CLIPBOARD, &content, 0);
+    if (error == 0)
+        error = tti_clipboard_give(TTI_CLIPBOARD, &content, 0);
+    tti_pieces_free(&content); /* the clipboard has taken it, or it is half done */
+    return error;
 }
 
 int tt_set_saved(int handle)

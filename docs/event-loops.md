@@ -75,16 +75,16 @@ can be read: while a file is read, and when the server asks for another size
 again and again, which Sway can do. So the program may always wait with `poll`,
 `epoll`, `kqueue` or anything else, for level or for edge.
 
-There is one exception, on Wayland only: while a copied text of more than about 64 KB
+There is one exception, on Wayland only: while a copied text or picture of more than about 64 KB
 goes to another program, and all our windows are hidden, nothing wakes the loop.
-`tt_wait()` with a time limit looks after it by itself. In another loop, the rest of
-the text goes on when a window is seen again or anything else happens. The same is true
+`tt_wait()` with a time limit looks after it by itself. In another loop, the rest
+goes on when a window is seen again or anything else happens. The same is true
 for a key that is held after there was no memory for a picture in a new size: it repeats
 again when the window could be drawn.
 
-Also on Wayland only: while a text is on its way that is too large to go at once, each
+Also on Wayland only: while a text or picture is on its way that is too large to go at once, each
 `tt_wait()` may work on it for about 10 milliseconds, even with a timeout of 0. In another
-loop it goes on with every picture, so a large text takes a little longer there.
+loop it goes on with every picture, so what is large takes a little longer there.
 
 If the server is slow to take what is sent, `tt_wait()` waits until it does,
 even with a timeout of 0. The program never has to wait for "can be written".
