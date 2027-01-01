@@ -173,13 +173,13 @@ def has_unseen_menu(known, before):
 
 
 def what_x_says():
-    """For the message about a failure. The picture of the screen is kept beside the log."""
+    """About a failure. The picture of the screen is kept beside the log."""
     if not IS_XWAYLAND:
-        return ""
+        return None
     Screen().save(os.path.join(work, "screen.ppm"))
     menus = [(place, "drawn" if is_drawn_in_x(number) else "not drawn")
              for number, place in menus_in_x().items()]
-    return f"; in X the button is {'held' if has_stuck_button() else 'up'}, menus: {menus}"
+    return f"In X the button is {'held' if has_stuck_button() else 'up'}, menus: {menus}"
 
 
 def quit_with_mouse():
@@ -257,8 +257,10 @@ def still_listens():
             silent += 1
             return
     if way != "mouse" or not wayland or not traffic.two_sizes_by_turns(log, since):
-        sys.exit(f"The {way} has no effect any more, seed {seed}, {actions} actions, see {log}"
-                 f"{what_x_says()}")
+        # First of all, this: if Sway is gone by now, asking X raises something else.
+        print(f"The {way} has no effect any more, seed {seed}, {actions} actions, see {log}",
+              flush=True)
+        sys.exit(what_x_says() or 1)
     jumped += 1
     shutil.copy(log, f"{log}-jumped-{jumped}")
     program.process.kill()
@@ -300,7 +302,7 @@ def test():
 
 try:
     test()
-except (SystemExit, ValueError, OSError, AttributeError):
+except (SystemExit, ValueError, OSError, AttributeError, subprocess.SubprocessError):
     # Whatever went wrong: if Sway is gone, that is the reason. It may take a
     # moment to die.
     for _ in range(20):
