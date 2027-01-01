@@ -392,7 +392,9 @@ static void check_counted(void)
     free(text);
     CHECK(is_counting());
     look();
-    while (now.invalid < 0 && tt_wait(&event, 5000) == 1)
+    /* On a busy computer, the time can be over before the counting is. Only when nothing is left
+     * to count, no event means that none comes. */
+    while (now.invalid < 0 && (tt_wait(&event, 1000) == 1 || is_counting()))
         if (event.type == TT_EVENT_CURSOR)
             look();
     CHECK(now.invalid == 0 && now.lines == LINES + 1);
