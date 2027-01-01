@@ -172,9 +172,11 @@ def typing():
 def repeating(user):
     user.do("key x", "keydown a")
     time.sleep(1.2)
-    user.do("keyup a")
+    # When the last key has come, all that was on its way before has come, too.
+    user.do("keyup a", "key y")
+    wait_until(lambda: program.text().endswith("y"), "the key after the one that was held")
     text = program.text()
-    if not (5 <= len(text) <= 60 and text == "x" + "a" * (len(text) - 1)):
+    if not (5 <= len(text) <= 60 and text == "x" + "a" * (len(text) - 2) + "y"):
         sys.exit(f"a key that was held for 1.2 seconds: {text!r}")
     time.sleep(0.3)
     program.expect(text, "a key that was let go", seconds=0)
