@@ -185,7 +185,7 @@ All of them, with causes and links: [docs/known-limits.md](docs/known-limits.md)
 | `include/twotone.h` | the public interface |
 | `src/` | the library |
 | `examples/` | small programs in C, C++, Python and Rust, which a test builds and uses |
-| `demo/` | the calculator and the parts, as samplers, and two mock-ups of larger programs |
+| `demo/` | the calculator and the parts, as samplers |
 | `docs/` | the manual, event loops, testing, measurements, known limits |
 | `packaging/gentoo/` | a package for Gentoo, always of the newest state |
 | `tools/check-all.sh` | all checks that must pass before a merge |

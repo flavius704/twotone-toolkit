@@ -21,13 +21,6 @@ foreach(program calculator parts)
     endforeach()
 endforeach()
 
-# Two screens that only look. They show that the parts are enough for real programs.
-foreach(name game mill)
-    add_executable(mockup-${name} mockup_${name}.c)
-    target_compile_options(mockup-${name} PRIVATE ${warnings})
-    target_link_libraries(mockup-${name} PRIVATE twotone)
-endforeach()
-
 # The Calculator again, in fasm. It is only for x86-64, and not installed, because it
 # would take the place of the other one.
 find_program(FASM NAMES fasm.x64 fasm)

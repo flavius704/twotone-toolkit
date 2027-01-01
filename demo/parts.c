@@ -12,16 +12,16 @@ static struct {
     int tabs, weights, dialog;       /* buttons of the page "Structure" */
     int inner_pages, light, heavy;   /* what they change */
     int question, yes, no, answer;   /* the dialog, and where its answer is shown */
-    int coolant, cut, tool;          /* the page "Choices" */
-    int speed, speed_text, progress, busy, more;
+    int milk, cup, drink;            /* the page "Choices" */
+    int zoom, zoom_text, progress, busy, more;
     int measure, area;               /* the page "Text" */
-    int games, wood, woods, log;     /* the page "Data" */
+    int games, fruit, fruits, log;   /* the page "Data" */
     int black[2], coloured;          /* the places for pictures */
     int photo;                       /* is the first one a photograph? */
     int message, line, open, save, folder, font, print; /* the page "Asking": its buttons */
     int asked_font; /* the question for a font */
     int answers;                     /* the log beside them */
-    int jobs, play, edit, full, gone; /* a list, and its context menu */
+    int films, play, edit, full, gone; /* a list, and its context menu */
 } parts;
 
 static void structure_page(int page)
@@ -71,7 +71,7 @@ static void structure_page(int page)
     tt_weight(parts.dialog, 0, 0);
     tt_weight(parts.answer, 1, 0);
     tt_label(tt_page(parts.inner_pages, "Files"), "The page \"Files\".");
-    tt_label(tt_page(parts.inner_pages, "Machine"), "The page \"Machine\".");
+    tt_label(tt_page(parts.inner_pages, "Details"), "The page \"Details\".");
     tt_set_enabled(tt_page(parts.inner_pages, "Disabled"), 0);
 }
 
@@ -80,52 +80,52 @@ static void name_beside(int grid, const char *name) { tt_weight(tt_label(grid, n
 
 static void choices_page(int page)
 {
-    static const char *const tools[] = {"3 mm end mill", "6 mm end mill", "8 mm end mill",
-                                        "12 mm end mill", "90 degree chamfer"};
+    static const char *const drinks[] = {"Coffee", "Green tea", "Black tea", "Hot chocolate",
+                                         "Apple juice"};
     int row = tt_grid(page, 2);
     int panel = tt_panel(row, "Checkbox and options");
     int grid;
     int item;
     char text[20];
 
-    parts.coolant = tt_check(panel, "Coolant");
-    tt_set_value(parts.coolant, 1);
+    parts.milk = tt_check(panel, "With milk");
+    tt_set_value(parts.milk, 1);
     tt_set_enabled(tt_check(panel, "Disabled"), 0);
     tt_line(panel);
-    parts.cut = tt_options(panel, 3);
-    tt_add(parts.cut, "Climb");
-    tt_add(parts.cut, "Usual");
-    tt_add(parts.cut, "Disabled");
-    tt_set_entry_enabled(parts.cut, 2, 0);
-    tt_set_value(parts.cut, 1);
+    parts.cup = tt_options(panel, 3);
+    tt_add(parts.cup, "Small");
+    tt_add(parts.cup, "Large");
+    tt_add(parts.cup, "Disabled");
+    tt_set_entry_enabled(parts.cup, 2, 0);
+    tt_set_value(parts.cup, 1);
 
     grid = tt_grid(tt_panel(row, "Drop-down list"), 2);
-    name_beside(grid, "Tool");
-    parts.tool = tt_dropdown(grid);
-    tt_weight(parts.tool, 1, 0);
+    name_beside(grid, "Drink");
+    parts.drink = tt_dropdown(grid);
+    tt_weight(parts.drink, 1, 0);
     for (int i = 0; i < 5; i++)
-        tt_add(parts.tool, tools[i]);
-    tt_set_entry_enabled(parts.tool, 3, 0);
-    tt_set_value(parts.tool, 1);
+        tt_add(parts.drink, drinks[i]);
+    tt_set_entry_enabled(parts.drink, 3, 0);
+    tt_set_value(parts.drink, 1);
     name_beside(grid, "Many");
     item = tt_dropdown(grid);
     for (int i = 1; i <= 200; i++) {
-        snprintf(text, sizeof text, "Program %d", i);
+        snprintf(text, sizeof text, "Page %d", i);
         tt_add(item, text);
     }
     name_beside(grid, "Disabled");
     item = tt_dropdown(grid);
-    tt_add(item, "6 mm end mill");
+    tt_add(item, "Green tea");
     tt_set_value(item, 0);
     tt_set_enabled(item, 0);
 
     grid = tt_grid(tt_panel(page, "Slider and progress"), 3);
-    name_beside(grid, "Feed");
-    parts.speed = tt_slider(grid);
-    tt_weight(parts.speed, 1, 0);
-    tt_set_range(parts.speed, 10, 200, 5);
-    tt_set_value(parts.speed, 100);
-    parts.speed_text = tt_label(grid, "100 %");
+    name_beside(grid, "Zoom");
+    parts.zoom = tt_slider(grid);
+    tt_weight(parts.zoom, 1, 0);
+    tt_set_range(parts.zoom, 10, 200, 5);
+    tt_set_value(parts.zoom, 100);
+    parts.zoom_text = tt_label(grid, "100 %");
     name_beside(grid, "Disabled");
     item = tt_slider(grid);
     tt_set_value(item, 60);
@@ -181,21 +181,22 @@ static void text_page(int page)
     int grid = tt_grid(tt_panel(page, "Text field"), 4);
     int item;
 
-    named_field(grid, "Normal", "\xC5\xA0onas, kair\xC4\x97");
-    named_field(grid, "Too long", "Virtuv\xC4\x97s fasadai, de\xC5\xA1in\xC4\x97 pus\xC4\x97, "
-                                  "antras variantas, su skyl\xC4\x97mis vyriams");
-    tt_set_enabled(named_field(grid, "Disabled", "\xC5\xA0onas, kair\xC4\x97"), 0);
-    tt_set_read_only(named_field(grid, "Read only", "\xC5\xA0onas, kair\xC4\x97"), 1);
+    named_field(grid, "Normal", "\xC5\xA0uo ir kat\xC4\x97");
+    named_field(grid, "Too long", "Obuoli\xC5\xB3 pyragas su cinamonu, "
+                                  "pagal mo\xC4\x8Diut\xC4\x97s recept\xC4\x85, "
+                                  "su rie\xC5\xA1utais ir medumi");
+    tt_set_enabled(named_field(grid, "Disabled", "\xC5\xA0uo ir kat\xC4\x97"), 0);
+    tt_set_read_only(named_field(grid, "Read only", "\xC5\xA0uo ir kat\xC4\x97"), 1);
     name_beside(grid, "Password");
     item = tt_password(grid);
     tt_weight(item, 1, 0);
     tt_set_text(item, "password");
     parts.measure = named_field(grid, "Only a measure", "18,5,2");
     tt_set_valid(parts.measure, 0);
-    tt_set_hint(named_field(grid, "Hint", ""), "(name of the job)");
+    tt_set_hint(named_field(grid, "Hint", ""), "(name of the file)");
 
     grid = tt_grid(tt_panel(page, "Number field"), 4);
-    name_beside(grid, "Depth, mm");
+    name_beside(grid, "Width, cm");
     item = tt_number(grid, 1);
     tt_weight(item, 1, 0);
     tt_set_range(item, 0, 500, 5);
@@ -210,9 +211,9 @@ static void text_page(int page)
     grid = tt_panel(page, "Text area");
     tt_weight(grid, 1, 1);
     parts.area = tt_area(
-        grid, "Pirma frezuoti skyles, tada kont\xC5\xABr\xC4\x85.\n"
-              "Plok\xC5\xA1t\xC4\x97 18 mm, perpjauti 1,5 mm giliau.\n"
-              "Klausimai: Flavius\n\nSecond side tomorrow.\n\n"
+        grid, "Nupirkti duonos, s\xC5\xABrio ir obuoli\xC5\xB3.\n"
+              "\xC5\xA0" "e\xC5\xA1tadien\xC4\xAF va\xC5\xBEiuojame prie e\xC5\xBE" "ero.\n"
+              "Paskambinti mo\xC4\x8Diutei.\n\nThe tickets are on the table.\n\n"
               "A long line is broken at words, and it is broken again when the window gets "
               "another size. Nothing is added to the text for that.\n\nThe end.");
 }
@@ -228,7 +229,7 @@ static void add_game(const char *name, const char *runner, const char *hours, co
     tt_set_cell(parts.games, row, 3, played);
 }
 
-static int add_woods(int parent, const char *name)
+static int add_fruits(int parent, const char *name)
 {
     int list;
 
@@ -236,10 +237,10 @@ static int add_woods(int parent, const char *name)
     tt_label(parent, name);
     list = tt_list(parent);
     tt_weight(list, 1, 1);
-    tt_add(list, "Pine");
-    tt_add(list, "MDF");
-    tt_add(list, "Plywood");
-    tt_add(list, "Acrylic");
+    tt_add(list, "Apple");
+    tt_add(list, "Pear");
+    tt_add(list, "Plum");
+    tt_add(list, "Cherry");
     tt_set_entry_enabled(list, 3, 0);
     tt_set_value(list, 1);
     return list;
@@ -247,9 +248,10 @@ static int add_woods(int parent, const char *name)
 
 static void data_page(int page)
 {
-    static const char *const lines[] = {"> $H", "ok", "> G38.2 Z-30 F100",
-                                        "[PRB:212.400,148.050,-61.300:1]",
-                                        "> doors_18mm_mdf.nc started", "Paused. Spindle still on"};
+    static const char *const lines[] = {"09:12 Looking for new files", "09:12 412 files found",
+                                        "09:13 letters/anna.txt copied",
+                                        "09:14 music/evening.ogg copied",
+                                        "09:15 notes.txt is the same", "09:15 Done"};
     int grid = tt_grid(page, 2);
     int panel = tt_panel(grid, "Table");
     int lists;
@@ -274,9 +276,9 @@ static void data_page(int page)
     tt_weight(panel, 2, 1);
     lists = tt_grid(panel, 2);
     tt_weight(lists, 1, 1);
-    parts.wood = add_woods(lists, "One");
-    parts.woods = add_woods(lists, "Several");
-    tt_set_multiple(parts.woods, 1);
+    parts.fruit = add_fruits(lists, "One");
+    parts.fruits = add_fruits(lists, "Several");
+    tt_set_multiple(parts.fruits, 1);
 
     panel = tt_panel(grid, "Log");
     tt_weight(panel, 3, 1);
@@ -320,7 +322,7 @@ static void picture_page(int page)
     tt_set_colours(item, RED, WHITE);
     tt_set_enabled(item, 0);
     tt_weight(item, 0, 0);
-    item = tt_label(row, " Spindle: 84 \xC2\xB0" "C ");
+    item = tt_label(row, " Outside: 24 \xC2\xB0" "C ");
     tt_set_colours(item, YELLOW, 0x000000);
     tt_weight(item, 0, 0);
     item = tt_progress(row);
@@ -361,15 +363,15 @@ static void asking_page(int page)
     tt_weight(grid, 1, 1);
     panel = tt_panel(grid, "Context menu");
     tt_weight(panel, 1, 1);
-    tt_label(panel, "Press a job with the right button, hold a finger on it, or press the Menu "
+    tt_label(panel, "Press a film with the right button, hold a finger on it, or press the Menu "
                     "key.");
-    parts.jobs = tt_list(panel);
-    tt_weight(parts.jobs, 1, 1);
-    tt_set_help(parts.jobs, "This line explains what the pointer or the keyboard is at.");
-    tt_add(parts.jobs, "doors_18mm_mdf");
-    tt_add(parts.jobs, "edge_test");
-    tt_add(parts.jobs, "skydelis");
-    menu = tt_context_menu(parts.jobs);
+    parts.films = tt_list(panel);
+    tt_weight(parts.films, 1, 1);
+    tt_set_help(parts.films, "This line explains what the pointer or the keyboard is at.");
+    tt_add(parts.films, "Summer by the sea");
+    tt_add(parts.films, "Birthday");
+    tt_add(parts.films, "\xC5\xA0oki\xC5\xB3 vakaras");
+    menu = tt_context_menu(parts.films);
     parts.play = tt_menu_item(menu, "Play");
     parts.edit = tt_menu_item(menu, "Edit");
     tt_set_key(parts.edit, TT_KEY_F1 + 1, 0);
@@ -386,19 +388,19 @@ static void asking_page(int page)
 
 static int ask(int item)
 {
-    static const char filters[] = "G-code (*.nc *.gcode)\nAll files (*)";
+    static const char filters[] = "Texts (*.txt *.md)\nAll files (*)";
 
     if (item == parts.message)
         return tt_ask(parts.window, "Message",
-                      "Save the changes to \"doors_18mm_mdf\" before closing? Otherwise the last "
+                      "Save the changes to \"Shopping list\" before closing? Otherwise the last "
                       "12 minutes are lost.",
                       "Cancel", "Do not save", "Save");
     if (item == parts.line)
-        return tt_ask_line(parts.window, "Name of the copy", "doors_18mm_mdf (2)");
+        return tt_ask_line(parts.window, "Name of the copy", "Shopping list (2)");
     if (item == parts.open)
         return tt_ask_file(parts.window, TT_FILE_OPEN, "Open a file", NULL, filters);
     if (item == parts.save)
-        return tt_ask_file(parts.window, TT_FILE_SAVE, "Save as", "doors_18mm_mdf.nc", filters);
+        return tt_ask_file(parts.window, TT_FILE_SAVE, "Save as", "Shopping list.txt", filters);
     if (item == parts.folder)
         return tt_ask_file(parts.window, TT_FILE_FOLDER, "Choose a folder", NULL, NULL);
     if (item == parts.font)
@@ -519,14 +521,14 @@ static int tell_row(const char *what, int item)
     return tt_add(parts.log, line);
 }
 
-static int show_speed(void)
+static int show_zoom(void)
 {
     char text[20];
-    int speed = 0;
+    int zoom = 0;
 
-    tt_value(parts.speed, &speed);
-    snprintf(text, sizeof text, "%d %%", speed);
-    return tt_set_text(parts.speed_text, text);
+    tt_value(parts.zoom, &zoom);
+    snprintf(text, sizeof text, "%d %%", zoom);
+    return tt_set_text(parts.zoom_text, text);
 }
 
 /* Five more percent, and round again. */
@@ -653,14 +655,14 @@ static int run(void)
             return 0;
         if (event.type == TT_EVENT_PRESS)
             result = press(event.item);
-        if (event.type == TT_EVENT_CHANGE && event.item == parts.speed)
-            result = show_speed();
+        if (event.type == TT_EVENT_CHANGE && event.item == parts.zoom)
+            result = show_zoom();
         if (event.type == TT_EVENT_CHANGE && event.item == parts.photo)
             result = draw_picture(parts.black[1]);
         if (event.type == TT_EVENT_CHANGE && event.item == parts.measure)
             result = check_measure();
         if (event.type == TT_EVENT_CHANGE &&
-            (event.item == parts.games || event.item == parts.wood || event.item == parts.woods))
+            (event.item == parts.games || event.item == parts.fruit || event.item == parts.fruits))
             result = tell_row("Chosen", event.item);
         if (event.type == TT_EVENT_ACTIVATE && event.item == parts.games)
             result = tell_row("Started", event.item);
