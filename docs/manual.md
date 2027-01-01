@@ -466,8 +466,9 @@ while the keyboard is in its list, and has only an outline while it is elsewhere
 `TT_SYMBOL_NONE` takes it away. It stands in front of the text with `TT_SYMBOL_BEFORE`, behind it
 with `TT_SYMBOL_AFTER`, and instead of it with `TT_SYMBOL_ALONE`. While the window is too narrow for
 everything, all its buttons with a symbol show only that, and items with `tt_set_optional()` are
-away. In a grid, this makes room only where the columns have sizes of their own, see `tt_weight()`.
-Give each of these buttons a text in any case, and with `tt_set_help()` a line that explains it:
+away. Where all columns of a grid are equal, each stays as wide as the widest button, so let one of
+them grow with `tt_weight()`, as below, and the others take only the room that they need. Give each
+of these buttons a text in any case, and with `tt_set_help()` a line that explains it:
 
 ```c
 int tools = tt_grid(window, 3);

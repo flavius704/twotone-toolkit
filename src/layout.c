@@ -444,7 +444,7 @@ static int button_width(const tti_item *item)
     if (item->symbol == TT_SYMBOL_NONE)
         return greater(TTI_BUTTON_WIDTH_LEAST, limited(text + 2 * TTI_BUTTON_PADDING));
     if (is_narrow || item->symbol_place == TT_SYMBOL_ALONE || item->text[0] == '\0')
-        return TTI_BUTTON_HEIGHT; /* a square */
+        return TTI_BUTTON_HEIGHT; /* a square, unless the text has a very large font */
     return limited(tti_symbol_width(item->symbol) + TTI_SYMBOL_GAP + text + 2 * TTI_BUTTON_PADDING);
 }
 

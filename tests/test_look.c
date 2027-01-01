@@ -55,23 +55,25 @@ static void draw_symbols(int scale)
         {"", TT_SYMBOL_PREVIOUS, 0, 0, TTI_BUTTON_HEIGHT},
         {"", TT_SYMBOL_NEXT, 0, TTI_PRESSED, TTI_BUTTON_HEIGHT},
         {"", TT_SYMBOL_FULLSCREEN, 0, 0, TTI_BUTTON_HEIGHT},
-        /* Wider than it has to be, and two that have not enough room. */
+        /* Wider than it has to be, and one that has not enough room. */
         {"Next", TT_SYMBOL_NEXT, 1, 0, 120},
         {"Previous", TT_SYMBOL_PREVIOUS, 0, 0, 80},
-        {"Previous", TT_SYMBOL_PREVIOUS, 1, 0, 80},
     };
     tti_picture picture = {0};
     int x = 14;
     int y = 14;
 
     start(&picture, 364, 238, scale);
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < 11; i++) {
         tti_rect rect = {x, y, buttons[i].width, TTI_BUTTON_HEIGHT};
         tti_paint_symbol_button(&picture, rect, &tti_font_bold, buttons[i].text,
                                 buttons[i].symbol, buttons[i].is_after, buttons[i].state);
         x += i % 3 == 2 ? 14 - x : buttons[i].width + TTI_GAP;
         y += i % 3 == 2 ? TTI_BUTTON_HEIGHT + TTI_GAP : 0;
     }
+    /* Too low for its font: a smaller one is taken. */
+    tti_paint_symbol_button(&picture, (tti_rect){x, y, 80, 30}, &tti_font_large, "Next",
+                            TT_SYMBOL_NEXT, 1, 0);
     compare("symbols", &picture);
     tti_picture_free(&picture);
 }

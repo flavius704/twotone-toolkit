@@ -723,6 +723,13 @@ static void check_symbols(void)
     CHECK(is_shown_with(next, "Next", TT_SYMBOL_NEXT, 1));
     CHECK(is_shown_with(full, "", TT_SYMBOL_FULLSCREEN, 0));
 
+    /* Nothing to read leaves no gap beside the symbol. */
+    CHECK(tt_set_text(next, "") == 0);
+    settle();
+    CHECK(it(next)->rect.width == TTI_BUTTON_HEIGHT);
+    CHECK(tt_set_text(next, "Next") == 0);
+    settle();
+
     /* Only symbols, and they still can be pressed. */
     CHECK(tti_windows[place].least_width < least);
     resize_to(window, tti_windows[place].least_width, 200);
