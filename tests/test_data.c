@@ -1456,6 +1456,33 @@ static void check_pointer(void)
         CHECK(event.type != TT_EVENT_POINTER && event.type != TT_EVENT_WHEEL);
 }
 
+/* The wheel first belongs to a list that lies on the picture. At its end, it is the picture's. */
+static void check_wheel_over_list(void)
+{
+    int picture = tt_picture(window);
+    int list = tt_list(picture);
+    const tti_window *w = &tti_windows[place_of(window)];
+    tti_rect place;
+    tti_rect over;
+
+    for (int i = 0; i < 100; i++)
+        tt_add(list, "Entry");
+    tt_weight(picture, 1, 1);
+    CHECK(tt_set_pointer(picture, 1) == 0);
+    settle();
+    place = tti_image_place(it(picture));
+    over = tti_picture_pixels(&w->picture, it(list)->rect);
+    over.x += 9 - place.x;
+    over.y += 9 - place.y;
+    turn_wheel(picture, over.x, over.y, 60);
+    CHECK(it(list)->offset == 60);
+    hears_nothing();
+    turn_wheel(picture, over.x, over.y, -60);
+    turn_wheel(picture, over.x, over.y, -60);
+    CHECK(it(list)->offset == 0);
+    hears(TT_EVENT_WHEEL, -60, over.x, over.y);
+}
+
 /* With a page goes the picture on it, also while it is held, and all that it still had to say. */
 static void check_pointer_on_page(void)
 {
@@ -1509,6 +1536,7 @@ int main(void)
     with_window(check_picture);
     with_window(check_over_picture);
     with_window(check_pointer);
+    with_window(check_wheel_over_list);
     with_window(check_pointer_on_page);
     with_window(check_colours);
     check_scrolled_colours();

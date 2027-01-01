@@ -1,5 +1,5 @@
-/* A picture that is all there is in a window, so a place in the window is one in the picture, too.
- * Prints what it hears of the pointer. For tests/drive_pointer.py. */
+/* A picture with a context menu, and a line of help below it. Prints what it hears of the pointer.
+ * For tests/drive_pointer.py. */
 #include "twotone.h"
 
 #include <stdio.h>
@@ -27,6 +27,8 @@ int main(void)
     window = tt_window("Pointer", TT_COLOURS_2);
     picture = tt_picture(window);
     tt_set_size(picture, 300, 200);
+    tt_set_help(picture, "Drag me");
+    tt_menu_item(tt_context_menu(picture), "Entry");
     result = tt_set_pointer(picture, 1);
     if (result >= 0)
         result = tt_show(window);

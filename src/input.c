@@ -1383,6 +1383,20 @@ void tti_pointer(int window, int what, int x, int y, uint32_t time)
     tti_event_time(0);
 }
 
+int tti_pointer_holds(int window)
+{
+    return closing.window == window ||
+           (held.item >= 0 && tti_items[held.item].window == window);
+}
+
+void tti_pointer_lost(int window)
+{
+    if (!tti_pointer_holds(window))
+        return;
+    tti_input_let_go(); /* where it was last */
+    tti_pointer(window, TTI_LEAVE, 0, 0, 0);
+}
+
 void tti_modifiers(int modifiers) { modifiers_down = modifiers; }
 
 void tti_middle(int window, int x, int y, uint32_t time)
@@ -1484,16 +1498,15 @@ void tti_wheel(int window, int x, int y, int down, uint32_t time)
         tti_event_time(0);
         return;
     }
-    if (picture_under(item) >= 0) {
-        if (down != 0)
-            tell_pointer(picture_under(item), TT_EVENT_WHEEL, down);
-        tti_event_time(0);
-        return;
-    }
     /* If the inner area is at its end, the one around it goes on. */
     for (; item >= 0; item = tti_items[item].parent) {
         int64_t before = tti_items[item].offset;
         int page;
+        if (tti_items[item].has_pointer) {
+            if (down != 0)
+                tell_pointer(item, TT_EVENT_WHEEL, down);
+            break;
+        }
         if (tti_items[item].kind == TTI_PAGES && tti_tabs_at(item, x, y, &page) != TTI_NO_TAB)
             tti_tabs_move(item, down);
         if (tti_items[item].kind != TTI_SCROLL && tti_items[item].kind != TTI_AREA &&

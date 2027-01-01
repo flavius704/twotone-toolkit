@@ -404,17 +404,18 @@ TT_PUBLIC int tt_picture_size(int item, int *width, int *height);
 
 /* The program hears of the pointer on this picture from now on, or no longer. x and y are pixels
  * of the place, from its upper left corner, and can be outside of it while the button is down.
- * Moves that wait become one, and turns of the wheel are added up, so a slow program does not
- * fall behind.
+ * Moves that wait one after the other become one, and so do turns of the wheel, added up.
  *
- * Moves and the wheel are also told over an item that lies on the picture. Nothing is told while
- * a menu or a dialog is open. The right button opens the context menu as everywhere. */
+ * Moves and the wheel are also told over an item that lies on the picture, unless the wheel scrolls
+ * that item. Nothing is told while a menu or a dialog is open. The right button opens the context
+ * menu as everywhere, and so does a long press that stays in its place. */
 enum {
-    TT_POINTER_MOVE = 1,   /* it has moved, and the button is not down */
+    TT_POINTER_MOVE = 1,   /* it has moved, and no press is going on */
     TT_POINTER_PRESS = 2,  /* the left button, or a finger, went down */
     TT_POINTER_DRAG = 3,   /* it has moved since, and is still down */
     TT_POINTER_RELEASE = 4 /* the end of every press, also if something has come between, such as
-                            * a menu. Not if the picture is removed or its window closed */
+                            * a menu. Not if the picture is removed, its window closed, or after
+                            * tt_set_pointer(picture, 0) */
 };
 enum { TT_WHEEL_NOTCH = 60 }; /* one step of a wheel, down. Up is -60, and two fingers send less */
 TT_PUBLIC int tt_set_pointer(int picture, int on);

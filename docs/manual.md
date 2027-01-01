@@ -985,15 +985,16 @@ picture, for instance to zoom it or to move it about:
 
 | `event.type` | `event.value` | |
 |---|---|---|
-| `TT_EVENT_POINTER` | `TT_POINTER_MOVE` | it has moved, and the button is not down |
+| `TT_EVENT_POINTER` | `TT_POINTER_MOVE` | it has moved, and no press is going on |
 | | `TT_POINTER_PRESS` | the left button, or a finger, went down |
 | | `TT_POINTER_DRAG` | it has moved with the button down |
 | | `TT_POINTER_RELEASE` | the button is up again, or something has come between, such as a menu |
 | `TT_EVENT_WHEEL` | `TT_WHEEL_NOTCH` for one notch down, less than 0 for up | two fingers send less than a notch |
 
 `event.x` and `event.y` are pixels of the place, not logical units, and start at its upper left
-corner. With the button down they can be outside of it. Moves that wait become one event, and turns
-of the wheel are added up, so a slow program does not fall behind:
+corner. With the button down they can be outside of it. Moves that wait one after the other become
+one event, and so do turns of the wheel, added up. Each press has its release, unless the picture is
+removed, its window closed, or `tt_set_pointer(place, 0)` called in the meantime:
 
 ```c
 static int from_x, from_y;  /* where the pointer was */
@@ -1010,9 +1011,10 @@ if (event.type == TT_EVENT_POINTER && event.value == TT_POINTER_PRESS) {
 }
 ```
 
-Moves and the wheel are also told over an item that lies on the picture, presses are not. While a
-menu or a dialog is open, nothing is told. The right button opens the context menu of the picture,
-if it has one: see [chapter 9](#9-menus-keys-and-help).
+Moves and the wheel are also told over an item that lies on the picture, unless the wheel scrolls
+that item. Presses there are not told. While a menu or a dialog is open, nothing is told. The right
+button opens the context menu of the picture, if it has one, and so does a long press that stays in
+its place: see [chapter 9](#9-menus-keys-and-help).
 
 `TT_PICTURE_BITS` has one bit for each pixel, 1 is ink, and the highest bit of a byte is at the
 left. `TT_PICTURE_PHOTO` is the same for photographs, where 1 is always the darker colour.

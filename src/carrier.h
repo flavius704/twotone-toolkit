@@ -136,6 +136,11 @@ int tti_window_with_keyboard(int window);
 enum { TTI_MOVE = 1, TTI_PRESS = 2, TTI_RELEASE = 3, TTI_LEAVE = 4 };
 /* The time is the server's clock in milliseconds, or 0 if it says none. */
 void tti_pointer(int window, int what, int x, int y, uint32_t time);
+/* Does it hold something down in this window? */
+int tti_pointer_holds(int window);
+/* It does not belong to this window any more, and the button came up, or will, without our hearing
+ * of it: nothing may go on being dragged. */
+void tti_pointer_lost(int window);
 /* Which of Shift, Ctrl and Alt are down from now on, for the clicks that come. */
 void tti_modifiers(int modifiers);
 /* The wheel, or two fingers. down is a distance in logical units. */
