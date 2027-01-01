@@ -52,7 +52,8 @@ typedef struct {
     int (*send)(int window, const tti_picture *picture, tti_rect pixels);
 
     /* Sends everything that waits, then handles every event that is there.
-     * Never waits for an event. 0, or an error. */
+     * Never waits for an event. 0, or an error. 1: a part of a large text has moved, and there
+     * is more to do. Then others get their turn before it is called again. */
     int (*receive)(void);
 
     /* A text field has got the keyboard in this window, or lost it. */

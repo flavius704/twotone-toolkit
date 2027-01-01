@@ -205,6 +205,8 @@ static struct {
     int64_t done;
     int64_t moved; /* when it last went on, milliseconds */
 } sends[SENDS_MOST];
+/* A part of a large text went or came. */
+static int part_moved;
 
 static void x_disconnect(void)
 {
@@ -1134,6 +1136,7 @@ static void handle_part(const XPropertyEvent *event)
 {
     if (!in_parts || event->state != PropertyNewValue || event->atom != atoms[ANSWER])
         return;
+    part_moved = 1;
     if (read_answer() > 0)
         return;
     tti_clipboard_end(1); /* an empty part is the end */
@@ -1210,6 +1213,7 @@ static void go_on_sending(const XPropertyEvent *event)
     length = tti_pieces_copy(&sends[send].content, sends[send].done, part, sizeof part);
     XChangeProperty(display, event->window, event->atom, sends[send].type, 8, PropModeReplace,
                     (unsigned char *)part, (int)length);
+    part_moved = 1;
     sends[send].done += length;
     sends[send].moved = tti_clock_ms();
     if (length == 0)
@@ -1662,10 +1666,15 @@ static int x_receive(void)
     /* XPending() also sends what waits, and reads what has arrived. It has to be the last to
      * speak with the server: Xlib keeps what comes during another question, and then the
      * descriptor knows nothing of it. */
+    part_moved = 0;
     do {
         if (input_method_gone && !lost)
             replace_input_method();
         while (!lost && XPending(display) > 0) {
+            /* A fast program has always asked for the next part already. Without this, nobody
+             * else would get a turn until all of a large text is over there. */
+            if (part_moved)
+                return 1;
             XNextEvent(display, &event);
             if (!lost)
                 handle(&event);

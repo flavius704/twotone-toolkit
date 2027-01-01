@@ -14,6 +14,7 @@
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #include <dlfcn.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -92,6 +93,19 @@ static void check_old_name(Window window, const char *title)
     XFree(property.value);
 }
 
+/* What a window manager sends when the user closes the window. */
+static void want_closed(Window window)
+{
+    XEvent message = {0};
+
+    message.xclient.type = ClientMessage;
+    message.xclient.window = window;
+    message.xclient.message_type = XInternAtom(outside, "WM_PROTOCOLS", False);
+    message.xclient.format = 32;
+    message.xclient.data.l[0] = (long)XInternAtom(outside, "WM_DELETE_WINDOW", False);
+    XSendEvent(outside, window, False, NoEventMask, &message);
+}
+
 static void check_scale(int scale)
 {
     char text[2] = {(char)('0' + scale), '\0'};
@@ -135,14 +149,7 @@ static void check_scale(int scale)
     settle();
     check_colour(window, 50, 50, white);
 
-    /* What a window manager sends when the user closes the window. */
-    memset(&message, 0, sizeof message);
-    message.xclient.type = ClientMessage;
-    message.xclient.window = window;
-    message.xclient.message_type = XInternAtom(outside, "WM_PROTOCOLS", False);
-    message.xclient.format = 32;
-    message.xclient.data.l[0] = (long)XInternAtom(outside, "WM_DELETE_WINDOW", False);
-    XSendEvent(outside, window, False, NoEventMask, &message);
+    want_closed(window);
     memset(&last, 0, sizeof last);
     settle();
     CHECK(last.type == TT_EVENT_CLOSE && last.window == handle);
@@ -642,6 +649,171 @@ static void check_busy_while_sending(void)
     tt_quit();
 }
 
+/* How many parts have come to this window since the last time. */
+static int new_parts(Window taker)
+{
+    XEvent event;
+    int parts = 0;
+
+    XSync(outside, False);
+    while (XCheckWindowEvent(outside, taker, PropertyChangeMask, &event))
+        parts += event.xproperty.state == PropertyNewValue;
+    return parts;
+}
+
+/* Would an event loop of the program's own go on now? */
+static int is_awake(void)
+{
+    int descriptors[4];
+    struct pollfd waiting[4];
+    int count = tt_descriptors(descriptors, 4);
+
+    for (int i = 0; i < count; i++)
+        waiting[i] = (struct pollfd){descriptors[i], POLLIN, 0};
+    return poll(waiting, (nfds_t)count, 0) > 0;
+}
+
+/* This window wants so many parts, all at once. */
+static void want_parts(Window taker, Atom property, int parts)
+{
+    XEvent event = {0};
+
+    event.xproperty.type = PropertyNotify;
+    event.xproperty.window = taker;
+    event.xproperty.atom = property;
+    event.xproperty.state = PropertyDelete;
+    for (int i = 0; i < parts; i++)
+        XSendEvent(outside, taker, False, PropertyChangeMask, &event);
+    new_parts(taker); /* these events come to us, too */
+}
+
+/* A program that takes a large text faster than we give it has always asked for the next part
+ * already. Ours gets its turn nevertheless, also with an event loop of its own, and the text
+ * goes on. */
+static void check_turns_while_sending(void)
+{
+    enum { LENGTH = 2000000, WANTED = 12 };
+    Window taker = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 0, 0, 1, 1, 0, 0, 0);
+    Atom property = XInternAtom(outside, "TAKEN", False);
+    char *text = malloc(LENGTH + 1);
+    int ends[2];
+    int parts;
+    int turns = 0;
+    tt_event event;
+
+    CHECK(text != NULL && pipe(ends) == 0);
+    if (text == NULL)
+        return;
+    memset(text, 'a', LENGTH);
+    text[LENGTH] = '\0';
+    CHECK(tt_init(TT_API_1) == 0);
+    CHECK(tt_show(tt_window("Giver", 2)) == 0);
+    CHECK(tt_copy_text(text) == 0);
+    free(text);
+    XSelectInput(outside, taker, PropertyChangeMask);
+    XConvertSelection(outside, XInternAtom(outside, "CLIPBOARD", False),
+                      XInternAtom(outside, "UTF8_STRING", False), property, taker, CurrentTime);
+    settle();
+    CHECK(new_parts(taker) == 1); /* the announcement */
+
+    want_parts(taker, property, WANTED);
+    CHECK(write(ends[1], "x", 1) == 1 && tt_watch(ends[0]) == 0);
+    CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_DESCRIPTOR);
+    CHECK(tt_unwatch(ends[0]) == 0);
+    parts = new_parts(taker);
+    CHECK(parts >= 1 && parts <= 2);
+
+    while (is_awake()) {
+        int now;
+        while (tt_wait(&event, 0) > 0)
+            ;
+        now = new_parts(taker);
+        CHECK(now <= 3); /* one a step: tt_wait() makes two, and one more if it was rung for */
+        parts += now;
+        turns++;
+    }
+    CHECK(parts == WANTED && turns >= WANTED / 3 - 1);
+    close(ends[0]);
+    close(ends[1]);
+    XDestroyWindow(outside, taker);
+    XSync(outside, False);
+    tt_quit();
+}
+
+/* Says to who asks for a text that it will come in parts. */
+static void announce_parts(const XSelectionRequestEvent *asked)
+{
+    XEvent answer = {0};
+    long length = 1000000;
+
+    answer.xselection.type = SelectionNotify;
+    answer.xselection.requestor = asked->requestor;
+    answer.xselection.selection = asked->selection;
+    answer.xselection.target = asked->target;
+    answer.xselection.property = asked->property;
+    answer.xselection.time = asked->time;
+    XChangeProperty(outside, asked->requestor, asked->property,
+                    XInternAtom(outside, "INCR", False), 32, PropModeReplace,
+                    (unsigned char *)&length, 1);
+    XSendEvent(outside, asked->requestor, False, NoEventMask, &answer);
+}
+
+/* The same for a large text that comes. What has arrived behind a part is with Xlib already, so
+ * the connection does not wake an event loop for it: tt_wait() has to.
+ * is_watching: the program watches something else, which comes between the two. */
+static void check_turns_while_receiving(int is_watching)
+{
+    Window giver = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 0, 0, 1, 1, 0, 0, 0);
+    Atom clipboard = XInternAtom(outside, "CLIPBOARD", False);
+    XSelectionRequestEvent asked;
+    XEvent event = {0};
+    Window taker;
+    tt_event got;
+    int ends[2];
+    int window;
+    int area;
+
+    CHECK(pipe(ends) == 0 && write(ends[1], "x", 1) == 1);
+    CHECK(tt_init(TT_API_1) == 0);
+    window = tt_window("Taker", 2);
+    area = tt_area(window, "");
+    CHECK(tt_show(window) == 0);
+    settle();
+    taker = find_window("Taker");
+    XSetSelectionOwner(outside, clipboard, giver, CurrentTime);
+    XSync(outside, False);
+    tti_clipboard_ask(TTI_CLIPBOARD, tti_item_find(area));
+    settle();
+    CHECK(XCheckTypedWindowEvent(outside, giver, SelectionRequest, &event));
+    asked = event.xselectionrequest;
+    announce_parts(&asked);
+    settle();
+
+    /* A part, and in the same moment the user closes the window. */
+    memset(&last, 0, sizeof last);
+    XGrabServer(outside);
+    XChangeProperty(outside, asked.requestor, asked.property, asked.target, 8, PropModeReplace,
+                    (const unsigned char *)"part", 4);
+    want_closed(taker);
+    XUngrabServer(outside);
+    XSync(outside, False);
+    if (is_watching) {
+        CHECK(tt_watch(ends[0]) == 0);
+        CHECK(tt_wait(&got, 0) == 1 && got.type == TT_EVENT_DESCRIPTOR);
+        CHECK(tt_unwatch(ends[0]) == 0);
+    }
+    do
+        while (tt_wait(&got, 0) > 0)
+            last = got;
+    while (is_awake());
+    CHECK(last.type == TT_EVENT_CLOSE);
+    close(ends[0]);
+    close(ends[1]);
+    XDestroyWindow(outside, giver);
+    XSync(outside, False);
+    tt_quit();
+}
+
 /* What another program gets when it asks for the clipboard in this form: the bytes of a short
  * answer, or None as its type. */
 static Atom ask_for(const char *form, unsigned char *bytes, unsigned long size, long *count)
@@ -943,6 +1115,9 @@ int main(int count, char **arguments)
     check_copied_picture();
     check_refused_copy();
     check_busy_while_sending();
+    check_turns_while_sending();
+    check_turns_while_receiving(0);
+    check_turns_while_receiving(1);
     check_dpi("Xft.dpi:\t96\n", 1);
     check_dpi("a.b: c\nXft.dpi:\t143\nXft.x: 1\n", 1);
     check_dpi("Xft.dpi: 144", 2);

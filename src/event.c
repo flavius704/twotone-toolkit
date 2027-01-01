@@ -334,6 +334,7 @@ int tt_wait(tt_event *event, int timeout_ms)
     tti_ask_tidy();
     for (;;) {
         int result;
+        int has_more;
         int is_restless;
         int is_new;
         int is_busy;
@@ -359,6 +360,7 @@ int tt_wait(tt_event *event, int timeout_ms)
             result = tti_server->receive();
         if (result < 0)
             return result;
+        has_more = result > 0;
         tti_areas_tell();
         /* Before sleeping, nothing may be left to do. */
         is_restless = queue_length > 0 || tti_windows_waiting();
@@ -378,7 +380,7 @@ int tt_wait(tt_event *event, int timeout_ms)
         is_busy = has_time ? tti_areas_work() : 1;
         tti_areas_tell(); /* the end of the work can be news, too, and here nothing else sees it */
         is_new = !is_restless && (queue_length > 0 || queue_failed || tti_windows_waiting());
-        is_busy |= is_restless | is_new;
+        is_busy |= is_restless | is_new | has_more;
         left = timeout_ms > 0 ? time_left(&start, timeout_ms) : timeout_ms; /* it took some */
         /* While there is more of it, this only looks whether something else has happened. */
         result = sleep_until_readable(is_busy ? 0 : left);
