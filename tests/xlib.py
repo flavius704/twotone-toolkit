@@ -41,7 +41,7 @@ class Display:
     def __init__(self):
         self.x = x = library("X11")
         for function in (x.XRootWindow, x.XInternAtom, x.XStringToKeysym, x.XkbKeycodeToKeysym,
-                         x.XCreateSimpleWindow):
+                         x.XCreateSimpleWindow, x.XGetSelectionOwner):
             function.restype = NUMBER
         x.XOpenDisplay.restype = POINTER
         x.XGetImage.restype = ctypes.POINTER(XImage)
@@ -94,6 +94,10 @@ class Display:
             value = ctypes.string_at(data, count.value)
         self.x.XFree(data)
         return value
+
+    def owner(self, selection):
+        """The number of the window that has the clipboard, 0 if none has it."""
+        return self.x.XGetSelectionOwner(self.display, self.atom(selection))
 
     def title(self, window):
         name = self.property(window, "_NET_WM_NAME") or self.property(window, "WM_NAME") or b""

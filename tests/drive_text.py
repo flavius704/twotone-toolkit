@@ -85,8 +85,27 @@ def other_program(selected, *arguments):
     return ["xclip", "-selection", "primary" if selected else "clipboard", *arguments]
 
 
-def paste_into(selected, data, wait=True, env=FOREIGN):
-    """Another program copies this."""
+# How the other program takes what is on the clipboard.
+TAKE = ("wl-paste", "--no-newline") if MANAGER == "sway" else ("-o", "-t", "UTF8_STRING")
+KINDS = ("wl-paste", "--list-types") if MANAGER == "sway" else ("-o", "-t", "TARGETS")
+
+
+def taken(selected, how=TAKE):
+    return subprocess.run(other_program(selected, *how), env=FOREIGN, capture_output=True,
+                          timeout=10).stdout
+
+
+def copied(selected=False):
+    return taken(selected).decode()
+
+
+def paste_into(selected, data, env=FOREIGN):
+    """Another program copies this. That it has started is not enough: until it has copied, the
+    clipboard still has what was there before."""
+    is_large = len(data) > 100000
+    if is_large: # It is not read only to compare it. So nothing may be there before.
+        paste_into(selected, b"short").kill()
+        wait_until(lambda: not taken(selected, KINDS), "an empty clipboard")
     how = ("wl-copy", "--foreground", "--type", "text/plain;charset=utf-8") \
         if MANAGER == "sway" else ("-quiet", "-t", "UTF8_STRING")
     process = start(other_program(selected, *how), stdin=subprocess.PIPE,
@@ -96,12 +115,14 @@ def paste_into(selected, data, wait=True, env=FOREIGN):
         process.stdin.close()
     except BrokenPipeError:
         pass
-    if wait:
-        how = ("wl-paste", "--list-types") if MANAGER == "sway" else ("-o", "-t", "TARGETS")
-        wait_until(lambda: re.search("text/plain|UTF8_STRING", subprocess.run(
-            other_program(selected, *how), env=FOREIGN, capture_output=True, text=True).stdout),
-            "the other program")
-        time.sleep(0.2)  # until Xwayland has heard of it, too
+    if is_large:
+        wait_until(lambda: re.search(b"text/plain|UTF8_STRING", taken(selected, KINDS)),
+                   "the other program")
+    else:
+        wait_until(lambda: taken(selected) == data, "the text of the other program")
+    if MANAGER == "sway" and sway.IS_XWAYLAND:
+        wait_until(lambda: sway.gives_to_x("PRIMARY" if selected else "CLIPBOARD"),
+                   "Xwayland to hear of it")
     return process
 
 
@@ -124,15 +145,6 @@ def all_at_once(text):
 def ours(source):
     """What we copied is on the clipboard: then the program that had it before ends."""
     wait_until(lambda: source.poll() is not None, "our text on the clipboard")
-
-
-# How the other program takes what is on the clipboard.
-TAKE = ("wl-paste", "--no-newline") if MANAGER == "sway" else ("-o", "-t", "UTF8_STRING")
-
-
-def copied(selected=False):
-    return subprocess.run(other_program(selected, *TAKE), env=FOREIGN, capture_output=True,
-                          timeout=10).stdout.decode()
 
 
 def typing():

@@ -99,6 +99,16 @@ def menus_in_x():
             if about and about.override_redirect and about.width > 10}
 
 
+def gives_to_x(selection):
+    """Whether X programs get this clipboard from Sway, and no longer from one of them."""
+    display = xlib.Display()
+    owner = display.owner(selection)
+    manager = display.property(display.root, "_NET_SUPPORTING_WM_CHECK")
+    display.close()
+    # Windows of one program have numbers that differ only in the lower bits.
+    return owner != 0 and bool(manager) and (owner ^ manager[0]) < 1 << 18
+
+
 def is_drawn_in_x(number):
     """Whether the program has drawn this window. If not, it is the program's fault that nobody
     sees it, and not Sway's."""
