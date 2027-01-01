@@ -227,6 +227,9 @@ def too_late(user):
     program.expect("m", "a letter")
     os.kill(program.process.pid, signal.SIGSTOP)
     user.do("key c ctrl")
+    # X counts in milliseconds, and some systems start a program in less than one. Then nobody
+    # could say who was the last. No person is that fast.
+    time.sleep(0.02)
     source = paste_into(False, b"second")
     os.kill(program.process.pid, signal.SIGCONT)
     wait_until(lambda: pastes(user) == "second", "the text that was copied last")
