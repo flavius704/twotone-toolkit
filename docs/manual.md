@@ -222,8 +222,9 @@ cases `TT_EVENT_FULLSCREEN` says so, and that is the moment to change what is in
 
 For showing one picture, hide everything else with `tt_set_shown()`. If the place for the picture is
 all that is left, it has no frame and no margin. Where the picture ends, it has the darker one of
-the user's two colours, which is usually black. In a window with menus or a line at the bottom that
-does not happen, because those cannot be hidden.
+the user's two colours, which is usually black. In a window with menus, or with the line at the
+bottom that `tt_set_help()` and `tt_set_status()` make, that does not happen, because those cannot
+be hidden.
 
 ```c
 int tools = tt_grid(window, 3);
@@ -968,6 +969,9 @@ while (tt_wait(&event, -1) > 0 && event.type != TT_EVENT_CLOSE) {
     }
 }
 ```
+
+A hidden place has the size that it had last. So you can change its picture then, too, and it is
+there when the place is shown again. If the size is another one by then, `TT_EVENT_SIZE` comes.
 
 One item can lie on the picture, for instance a grid with buttons: make it with the picture as its
 parent. It stands at the bottom in the middle, on paper, and is as large as it needs to be. The

@@ -168,7 +168,8 @@ TT_PUBLIC int tt_present(int window);
  *
  * If one place for a picture is all there is to be seen then, it has no frame and no margin.
  * Where the picture ends it has the darker one of the user's two colours, usually black. Hide the
- * rest with tt_set_shown(). Menus and the line at the bottom cannot be hidden. */
+ * rest with tt_set_shown(). Menus and the line of tt_set_help() and tt_set_status() cannot be
+ * hidden. */
 TT_PUBLIC int tt_set_fullscreen(int window, int on);
 /* 1: it does so now. 0: it does not, or not yet. */
 TT_PUBLIC int tt_fullscreen(int window);
@@ -378,7 +379,8 @@ TT_PUBLIC int tt_selected(int item, int entry); /* 1, 0, or an error */
 /* Shows a picture in this place, in the middle. Nothing is converted and nothing is
  * scaled: what is too large is cut off. So ask tt_picture_size() first how many real
  * pixels the place has, and make the picture of that size. TT_EVENT_SIZE comes when the
- * place has got its first size, after tt_show(), and with each other one.
+ * place has got its first size, after tt_show(), and with each other one. A hidden place has
+ * the size that it had last, so a picture can also be changed then.
  *
  * stride is how many bytes there are from one row of the picture to the next. The
  * pixels are copied. NULL takes the picture away; the other numbers are 0 then. */

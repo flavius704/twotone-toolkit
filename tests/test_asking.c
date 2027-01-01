@@ -798,23 +798,32 @@ static void check_shown_others(void)
     settle();
 }
 
-/* While a place for a picture is hidden it has no size, and the program hears of none. What is
- * hidden on it needs no room. */
+/* While a place for a picture is hidden, the program hears of no size and is told the last one, so
+ * that it can change the picture. What is hidden on it needs no room. */
 static void check_shown_picture(void)
 {
     int picture = tt_picture(window);
     int wide = tt_button(picture, "A button that is wider than the picture has to be");
     const tti_window *w = &tti_windows[tti_window_find(window)];
+    int width = -1, height = -1, width_then, height_then;
 
+    CHECK(tt_set_shown(picture, 0) == 0);
     settle();
+    CHECK(tt_picture_size(picture, &width, &height) == 0 && width == 0 && height == 0);
+    CHECK(tt_set_shown(picture, 1) == 0 && last(TT_EVENT_SIZE) == picture);
     CHECK(it(picture)->need_width > it(wide)->need_width && it(wide)->need_width > 200);
     CHECK(tt_set_shown(wide, 0) == 0);
     settle();
     CHECK(it(picture)->need_width < 200);
     last(TT_EVENT_SIZE);
+    CHECK(tt_picture_size(picture, &width, &height) == 0 && width > w->width / 2 && height > 0);
     CHECK(tt_set_shown(picture, 0) == 0 && last(TT_EVENT_SIZE) == 0);
     CHECK(is_drawn_completely());
+    CHECK(tt_picture_size(picture, &width_then, &height_then) == 0);
+    CHECK(width_then == width && height_then == height);
     CHECK(tt_set_shown(picture, 1) == 0 && last(TT_EVENT_SIZE) == 0);
+    CHECK(tt_picture_size(picture, &width_then, &height_then) == 0);
+    CHECK(width_then == width && height_then == height);
     CHECK(it(picture)->rect.width > w->width / 2);
 }
 

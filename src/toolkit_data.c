@@ -402,8 +402,10 @@ int tt_picture_size(int handle, int *width, int *height)
         return item;
     if (width == NULL || height == NULL)
         return TT_ERROR_VALUE;
+    /* A hidden place keeps its last size: if it returns with that one, no event comes, and a
+     * picture that was made in the meantime has to fit. */
     tti_window_settle(tti_items[item].window);
-    *width = tti_image_place(&tti_items[item]).width;
-    *height = tti_image_place(&tti_items[item]).height;
+    *width = tti_items[item].image->told_width;
+    *height = tti_items[item].image->told_height;
     return 0;
 }
