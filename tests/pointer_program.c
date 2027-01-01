@@ -1,8 +1,13 @@
 /* A picture with a context menu, a long list, a button to stop, and a line of help. Prints what it
- * hears. To stop opens another window. For tests/drive_pointer.py. */
+ * hears. To stop opens another window. The entry of the menu leaves the server and begins anew.
+ * For tests/drive_pointer.py. */
 #include "twotone.h"
 
 #include <stdio.h>
+
+static int window;
+static int again;
+static int stop;
 
 static const char *name_of(const tt_event *event)
 {
@@ -15,7 +20,7 @@ static const char *name_of(const tt_event *event)
                      : 0];
 }
 
-static int show_tool(int window)
+static int show_tool(void)
 {
     int tool = tt_tool_window(window, "Tool");
 
@@ -23,19 +28,16 @@ static int show_tool(int window)
     return tt_show(tool);
 }
 
-int main(void)
+static int begin(void)
 {
-    tt_event event;
-    int window;
     int picture;
     int list;
-    int stop;
     int result = tt_init(TT_API_1);
 
     if (result != 0)
-        return 1;
+        return result;
     window = tt_window("Pointer", TT_COLOURS_2);
-    tt_menu_item(tt_menu(window, "File"), "Entry");
+    again = tt_menu_item(tt_menu(window, "File"), "Again");
     picture = tt_picture(window);
     tt_set_size(picture, 300, 200);
     list = tt_dropdown(window);
@@ -46,8 +48,14 @@ int main(void)
     tt_set_help(picture, "Drag me");
     tt_menu_item(tt_context_menu(picture), "Entry");
     result = tt_set_pointer(picture, 1);
-    if (result >= 0)
-        result = tt_show(window);
+    return result < 0 ? result : tt_show(window);
+}
+
+int main(void)
+{
+    tt_event event;
+    int result = begin();
+
     while (result >= 0 && (result = tt_wait(&event, -1)) > 0) {
         if (event.type == TT_EVENT_CLOSE) {
             tt_quit();
@@ -59,7 +67,12 @@ int main(void)
                    event.age < 0 ? "?" : "aged");
         if (event.type == TT_EVENT_PRESS && event.item == stop) {
             printf("stop 0 0 0 - aged\n");
-            result = show_tool(window);
+            result = show_tool();
+        }
+        if (event.type == TT_EVENT_PRESS && event.item == again) {
+            printf("again 0 0 0 - aged\n");
+            tt_quit();
+            result = begin();
         }
         fflush(stdout);
     }

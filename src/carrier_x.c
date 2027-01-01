@@ -59,6 +59,12 @@ static unsigned char keys_down[256 / 8];
 static int focus_is_given;
 static int focus_is_new; /* it came from another window, not from a grab */
 static int presented = -1; /* this window waits for the time to come to the front with */
+/* Until we read an event that came after our last menu had gone, all we read is older. */
+static int menu_lingers;
+static unsigned long menu_gone; /* the request with which it went */
+/* The server gives the pointer to the window in which the button goes down, until it is up again.
+ * Not while a menu has it: the press that closes the menu leaves it with nobody. */
+static int press_has_pointer;
 static Time last_time; /* of the last key or click: the clipboard belongs to the newest */
 static XIM input_method;
 static int input_method_tried;
@@ -297,6 +303,7 @@ static int x_connect(void)
     focus_is_given = 0;
     focus_is_new = 0;
     last_time = CurrentTime;
+    menu_lingers = 0; /* this connection counts its requests anew */
     input_method = NULL;
     input_method_tried = 0;
     owner = asker = None;
@@ -504,10 +511,6 @@ static int grab_pointer(Window id)
     return XGrabPointer(display, id, True, events, GrabModeAsync, GrabModeAsync, None, None,
                         CurrentTime) == GrabSuccess;
 }
-
-/* Until we read an event that came after our last menu had gone, all we read is older. */
-static int menu_lingers;
-static unsigned long menu_gone; /* the request with which it went */
 
 static int stop_typing(int window, XEvent *event)
 {
@@ -1497,10 +1500,6 @@ static int is_without_menu(const XAnyEvent *event)
     return !menu_lingers;
 }
 
-/* The server gives the pointer to the window in which the button goes down, until it is up again.
- * Not while a menu has it: the press that closes the menu leaves it with nobody. */
-static int press_has_pointer;
-
 /* Our own menus grab the pointer, and that is not leaving. When others do, for instance to move
  * the window with Alt and the pointer, it is. Outside while something is held is not either, if the
  * moves go on coming, and so does the release. */
@@ -1511,7 +1510,7 @@ static int is_leaving(int window, const XEvent *event)
     return !tti_pointer_holds(window) || !(menu_is_open() || press_has_pointer);
 }
 
-/* The button is not down, or only now. What is still held has missed that it was let go. */
+/* The button is up, or goes down only now. What is still held has missed that it was let go. */
 static void let_go_of_all(void)
 {
     for (int i = 0; i < TTI_WINDOWS_MOST; i++)
@@ -1595,6 +1594,9 @@ static void handle(XEvent *event)
             let_go_of_all();
             press_has_pointer = is_without_menu(&event->xany);
         }
+        if (event->type == ButtonRelease && event->xbutton.button == Button1 &&
+            !tti_pointer_holds(window))
+            let_go_of_all(); /* a scroll bar of a list that was pulled as far as here */
         if (event->xbutton.button == Button1)
             tti_pointer(window, event->type == ButtonPress ? TTI_PRESS : TTI_RELEASE,
                         event->xbutton.x, event->xbutton.y, (uint32_t)event->xbutton.time);

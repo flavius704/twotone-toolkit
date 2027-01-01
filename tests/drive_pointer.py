@@ -150,6 +150,17 @@ if MANAGER == "icewm":
     third = at_rest(entries)
     user.do(f"move {left + width - 29} {top + 100}")
     assert at_rest(entries) == third, "the list moves with the button up"
+
+    # Let go in our other window, its arrow does not go on looking pressed.
+    def arrow():
+        return Screen((left + width - 42, top + 233, 26, 20)).pixels
+
+    other = window("Tool")
+    calm = at_rest(arrow)
+    user.do(f"move {left + width - 29} {top + 243}", "down")
+    wait_until(lambda: arrow() != calm, "the arrow is down")
+    user.do(f"move {other.x + 20} {other.y + 20}", "up")
+    wait_until(lambda: arrow() == calm, "the arrow is up again")
     user.do("key Escape")
     wait_until(lambda: entries() == closed, "no list any more")
 
@@ -190,7 +201,6 @@ if MANAGER == "icewm":
         ("press", x + 20 - edge[0]), ("release", x + 20 - edge[0]), ("press", x + 25 - edge[0])
     ], heard()
     show_frame(False)
-    other = window("Tool")
     user.do("up", f"move {other.x + 20} {other.y + 20}")
     wait_until(lambda: count("release") == 5, "the end of the press in another window")
     # Where it was last in its own window.
@@ -199,6 +209,20 @@ if MANAGER == "icewm":
     user.do(f"move {left + x + 30} {top + y}")
     hears("move", x + 30, y)
     assert count("release") == 5 and count("drag") == drags, heard()
+
+    # After a new connection to the server, all this is forgotten.
+    user.do(to_menu, "down", "up")
+    wait_until(lambda: entries() != closed, "the menu of the first connection")
+    user.do(f"move {left + 30} {top + 50}", "down", "up")
+    wait_until(lambda: count("again") == 1 and not window("Tool"), "the second connection")
+    wait_shown("Pointer")
+    at_rest()
+    move(window("Pointer"), 200, 150)
+    at_rest()
+    user.do(f"move {left + x} {top + y}", "down", f"move {left - OUTSIDE} {top + y + 13}")
+    hears("drag", -OUTSIDE, y + 13)
+    user.do("up")
+    hears("release", -OUTSIDE, y + 13)
 
 # All servers on this computer take our clock.
 assert all(line.endswith(" aged") for line in program.read().split("\n")
