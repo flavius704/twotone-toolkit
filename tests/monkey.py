@@ -165,10 +165,21 @@ def wait_for_program():
 def has_unseen_menu(known, before):
     """Whether X has a new menu with a picture in it, but its place on the screen looks as it did
     before."""
+    # First X, then the screen: a menu that we draw only now is not Sway's fault.
+    drawn = [place for number, place in menus_in_x().items()
+             if number not in known and is_drawn_in_x(number)]
     after = Screen()
-    return any(number not in known and is_drawn_in_x(number) and
-               before.part(*place) == after.part(*place)
-               for number, place in menus_in_x().items())
+    return any(before.part(*place) == after.part(*place) for place in drawn)
+
+
+def what_x_says():
+    """For the message about a failure. The picture of the screen is kept beside the log."""
+    if not IS_XWAYLAND:
+        return ""
+    Screen().save(os.path.join(work, "screen.ppm"))
+    menus = [(place, "drawn" if is_drawn_in_x(number) else "not drawn")
+             for number, place in menus_in_x().items()]
+    return f"; in X the button is {'held' if has_stuck_button() else 'up'}, menus: {menus}"
 
 
 def quit_with_mouse():
@@ -246,7 +257,8 @@ def still_listens():
             silent += 1
             return
     if way != "mouse" or not wayland or not traffic.two_sizes_by_turns(log, since):
-        sys.exit(f"The {way} has no effect any more, seed {seed}, {actions} actions, see {log}")
+        sys.exit(f"The {way} has no effect any more, seed {seed}, {actions} actions, see {log}"
+                 f"{what_x_says()}")
     jumped += 1
     shutil.copy(log, f"{log}-jumped-{jumped}")
     program.process.kill()

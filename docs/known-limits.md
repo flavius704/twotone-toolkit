@@ -126,6 +126,6 @@ These are not our faults, but a program that uses TT/AT can meet them.
   down, the X server sometimes does not hear that the button came up again. It takes the button for
   held, and the next click can get lost. Each time we saw it, the one after that worked. In our test
   one of about 10,900 clicks was lost in this way. After a program that uses only Xlib the server
-  also takes the button for held.
+  can also take the button for held.
 
 [glibc-f63444c8]: https://sourceware.org/git/?p=glibc.git;a=commit;h=f63444c892a5442717fe623601ca5eee5125dec0
