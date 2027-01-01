@@ -14,7 +14,10 @@ import threading
 import time
 import zlib
 
-from desktop import at_rest, clock, MANAGER, start, User, wait_until, window
+from desktop import at_rest, clock, focus, MANAGER, start, User, wait_until, window
+
+if MANAGER == "sway":
+    import sway
 
 installed = subprocess.run(["locale", "-a"], capture_output=True,
                            text=True).stdout.lower().replace("-", "")
@@ -194,6 +197,62 @@ def after_uninvited(user, source):
     program.empty()
 
 
+def pastes(user):
+    program.empty()
+    user.do("key v ctrl")
+    wait_until(lambda: program.text() != "", "anything that is pasted")
+    return program.text()
+
+
+def too_late(user):
+    """What we copy is refused, and the other text was there before. We cannot know that at once,
+    but very soon."""
+    if "WAYLAND_DISPLAY" in os.environ:
+        source = paste_into(False, b"first")
+        program.ask("copy")
+        if copied() == "first":
+            wait_until(lambda: pastes(user) == "first", "the text that was there before ours")
+        source.kill()
+        program.empty()
+    # The user copies here while we are busy, and then in another program.
+    user.do("key m", "key a ctrl")
+    program.expect("m", "a letter")
+    os.kill(program.process.pid, signal.SIGSTOP)
+    user.do("key c ctrl")
+    source = paste_into(False, b"second")
+    os.kill(program.process.pid, signal.SIGCONT)
+    wait_until(lambda: pastes(user) == "second", "the text that was copied last")
+    assert copied() == "second"
+    source.kill()
+    program.empty()
+
+
+def both_busy(user):
+    """The user copies in a second program and then here, and both do it only later. When we copy,
+    we have not read yet that the other one has: the last one still wins."""
+    other = Text(sys.argv[1], "Another text")
+    user.do("key z", "key a ctrl")
+    wait_until(lambda: other.text() == "z", "a letter in a second program")
+    os.kill(other.process.pid, signal.SIGSTOP)
+    user.do("key c ctrl")
+    focus(window("Text test"))
+    wait_until(lambda: window("Text test").focused, "the keyboard to come back")
+    user.do("key n", "key a ctrl")
+    program.expect("n", "a letter")
+    os.kill(program.process.pid, signal.SIGSTOP)
+    user.do("key c ctrl")
+    os.kill(other.process.pid, signal.SIGCONT)
+    wait_until(lambda: copied() == "z", "the letter of the second program")
+    os.kill(program.process.pid, signal.SIGCONT)
+    wait_until(lambda: copied() == "n", "our letter, which was copied last")
+    user.do("key End", "key v ctrl")
+    program.expect("nn", "our own letter")
+    assert copied() == "n", "our letter is lost"
+    other.process.stdin.close()
+    other.process.wait(10)
+    program.empty()
+
+
 def copying(user):
     user.do("key a", "key b", "key Multi_key", "key less", "key c", "key a ctrl", "key c ctrl")
     wait_until(lambda: copied() == "abč", "our text in another program")
@@ -220,6 +279,8 @@ def elsewhere(user):
     """What we copied is still ours when the user comes back from another window."""
     user.do("key m", "key a ctrl", "key c ctrl")
     wait_until(lambda: copied() == "m", "a letter in another program")
+    if "WAYLAND_DISPLAY" in os.environ:
+        sway.swaymsg("create_output")  # as if somebody had plugged in a monitor
     other = Text(sys.argv[1], "Another text")
     user.do("key v ctrl")
     wait_until(lambda: other.text() == "m", "the letter in a second program")
@@ -446,6 +507,8 @@ repeating(american)
 if has_others:
     after_uninvited(american, invited)
     copying(american)
+    too_late(american)
+    both_busy(american)
     elsewhere(american)
     pictures(american)
     passwords(american)

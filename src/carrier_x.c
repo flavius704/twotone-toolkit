@@ -1272,7 +1272,7 @@ static int handle_clipboard(const XEvent *event)
         int which = event->xselectionclear.selection == atoms[CLIPBOARD] ? TTI_CLIPBOARD
                                                                          : TTI_SELECTED;
         /* We may have copied again since that happened. */
-        if (XGetSelectionOwner(display, event->xselectionclear.selection) != owner)
+        if (XGetSelectionOwner(display, selection_name(which)) != owner)
             tti_clipboard_lost(which);
         return 1;
     }

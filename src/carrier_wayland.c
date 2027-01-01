@@ -835,8 +835,9 @@ static const char picture_type[] = "image/png";
 
 /* The server can refuse what we copy, and tells nobody. We would go on pasting our own text, also
  * when the user has copied something else since. So everything from us has a type that no other
- * program has, and if an offer comes without it, the clipboard is not ours. Offers that come
- * before the server has heard of our last copy say nothing: then `copy_check` is under way. */
+ * program has, and if an offer comes without it, the clipboard is not ours. While `copy_check` is
+ * under way, the server has not heard of our last copy yet. What it offers then is judged when the
+ * answer is there: if the server took our copy, it has offered us that one before. */
 static char own_type[64];
 static struct wl_callback *copy_check;
 
@@ -949,25 +950,6 @@ static void data_device_motion(void *data, struct wl_data_device *device, uint32
     (void)y;
 }
 
-static void copy_checked(void *data, struct wl_callback *callback, uint32_t number)
-{
-    (void)data;
-    (void)number;
-    wl_callback_destroy(callback);
-    copy_check = NULL;
-}
-
-static const struct wl_callback_listener copy_check_listener = {copy_checked};
-
-static void check_copy(void)
-{
-    if (copy_check != NULL)
-        wl_callback_destroy(copy_check);
-    copy_check = wl_display_sync(display);
-    if (copy_check != NULL)
-        wl_callback_add_listener(copy_check, &copy_check_listener, NULL);
-}
-
 /* Another program has copied something, or ours was refused. */
 static void lose_clipboard(int which)
 {
@@ -980,6 +962,31 @@ static void lose_clipboard(int which)
         selected_source = NULL;
     }
     tti_clipboard_lost(which);
+}
+
+/* Without the keyboard we have heard nothing. Then the offer that comes with it decides. */
+static void copy_checked(void *data, struct wl_callback *callback, uint32_t number)
+{
+    (void)data;
+    (void)number;
+    wl_callback_destroy(callback);
+    copy_check = NULL;
+    for (int i = 0; i < TTI_CLIPBOARDS; i++) {
+        const wayland_offer *now = &current[i];
+        if (keyboard_window >= 0 && (now->data != NULL || now->selected != NULL) && !now->is_ours)
+            lose_clipboard(i);
+    }
+}
+
+static const struct wl_callback_listener copy_check_listener = {copy_checked};
+
+static void check_copy(void)
+{
+    if (copy_check != NULL)
+        wl_callback_destroy(copy_check);
+    copy_check = wl_display_sync(display);
+    if (copy_check != NULL)
+        wl_callback_add_listener(copy_check, &copy_check_listener, NULL);
 }
 
 static void take_offer(int which, const void *offer)
@@ -1358,8 +1365,9 @@ static void open_clipboard(void)
 {
     if (seat == NULL)
         return;
-    snprintf(own_type, sizeof own_type, "application/x-twotone-%ld-%lld", (long)getpid(),
-             (long long)tti_clock_ms());
+    if (own_type[0] == '\0') /* we come here again for each new output */
+        snprintf(own_type, sizeof own_type, "application/x-twotone-%ld-%lld", (long)getpid(),
+                 (long long)tti_clock_ms());
     if (data_manager != NULL && data_device == NULL) {
         data_device = wl_data_device_manager_get_data_device(data_manager, seat);
         wl_data_device_add_listener(data_device, &data_device_listener, NULL);
@@ -1387,6 +1395,7 @@ static void close_clipboard(void)
     if (copy_check != NULL)
         wl_callback_destroy(copy_check);
     copy_check = NULL;
+    own_type[0] = '\0';
     if (data_source != NULL)
         wl_data_source_destroy(data_source);
     if (selected_source != NULL)
