@@ -474,7 +474,10 @@ static void call_something(void)
     case 83: check(below(2) ? tt_set_tag(any_handle(), any_entry(), any_number())
                             : tt_tag(any_handle(), any_entry(), below(9) ? descriptors : NULL));
              break;
-    case 84: set_any_picture(); break;
+    case 84:
+        set_any_picture();
+        check(tt_set_pointer(any_handle(), below(4)));
+        break;
     case 86: keep(tt_context_menu(any_handle())); break;
     case 87:
         check(below(2) ? tt_set_help(any_handle(), any_text())

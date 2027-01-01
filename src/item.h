@@ -88,6 +88,7 @@ typedef struct {
     int tabs_width; /* the room there was at that time */
     int optional;   /* it goes away when the window is too narrow */
     int hidden;     /* tt_set_shown(): the program has put it away */
+    int has_pointer; /* of a picture: tt_set_pointer() */
     char *help;     /* for the line at the bottom of the window, or NULL */
     struct {
         int key, modifiers;

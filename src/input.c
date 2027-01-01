@@ -5,6 +5,7 @@
 #include "clipboard.h"
 #include "event.h"
 #include "field.h"
+#include "image.h"
 #include "item.h"
 #include "layout.h"
 #include "look.h"
@@ -39,6 +40,11 @@ static struct {
 static struct {
     int window, over;
 } closing = {-1, 0};
+
+/* Where the pointer was last, in pixels of its window. Only pictures need it that exactly. */
+static struct {
+    int x, y;
+} pixel;
 
 static int modifiers_down; /* for clicks: see tti_modifiers() */
 static int alt_alone; /* Alt is down, and nothing else happened since */
@@ -114,11 +120,33 @@ void tti_input_forget(int window)
     alt_alone = 0;
 }
 
+/* To the program, which has asked for it with tt_set_pointer(). */
+static void tell_pointer(int picture, int type, int value)
+{
+    tt_event event = event_in(tti_items[picture].window, type);
+    tti_rect place = tti_image_place(&tti_items[picture]);
+
+    event.item = tti_item_handle(picture);
+    event.value = value;
+    event.x = pixel.x - place.x;
+    event.y = pixel.y - place.y;
+    event.modifiers = modifiers_down;
+    /* Who only moves the pointer has not finished typing a number. */
+    if (type == TT_EVENT_POINTER && value == TT_POINTER_MOVE)
+        tti_event_add(&event);
+    else
+        user_event(&event);
+}
+
 void tti_input_let_go(void)
 {
-    if (held.item >= 0)
-        tti_input_changed(held.item);
+    int item = held.item;
+
     held.item = -1;
+    if (item >= 0 && tti_items[item].kind == TTI_PICTURE)
+        tell_pointer(item, TT_EVENT_POINTER, TT_POINTER_RELEASE);
+    else if (item >= 0)
+        tti_input_changed(item);
     if (closing.window >= 0)
         tti_window_changed_all(closing.window);
     closing.window = -1;
@@ -1059,6 +1087,22 @@ static void press_rows(int item, int x, int y, int clicks)
         tti_rows_press(item, x, y, clicks, modifiers_down);
 }
 
+/* The picture at this item that wants to hear of the pointer: itself, or what it lies on; or -1. */
+static int picture_under(int item)
+{
+    while (item >= 0 && !tti_items[item].has_pointer)
+        item = tti_items[item].parent;
+    return item;
+}
+
+/* It has no focus, and looks the same when it is held. */
+static void press_picture(int item)
+{
+    held.item = item;
+    held.part = TTI_NOWHERE;
+    tell_pointer(item, TT_EVENT_POINTER, TT_POINTER_PRESS);
+}
+
 static void press_item(int window, int x, int y, uint32_t time)
 {
     /* In a text, two letters are two places. A row is one, and a finger is not exact. */
@@ -1079,6 +1123,8 @@ static void press_item(int window, int x, int y, uint32_t time)
         press_tab(item, x, y);
     } else if (tti_items[item].kind == TTI_SCROLL) {
         tti_input_press_bar(item, x, y);
+    } else if (tti_items[item].has_pointer) {
+        press_picture(item);
     } else if (!can_focus(item)) {
         return;
     } else if (tti_field_is(item)) {
@@ -1207,14 +1253,25 @@ static struct {
     uint32_t time;
 } pressed = {-1, 0, 0, 0};
 
-static int was_held_long(int window, int x, int y, uint32_t time)
+enum { NEAR_ENOUGH = 8 }; /* logical units: a finger never stays exactly in its place */
+
+static int was_held_long(int window, uint32_t time)
 {
-    enum { LONG = 600, NEAR = 8 }; /* milliseconds, logical units */
-    int is_free = held.item < 0 || (tti_field_is(held.item) && held.part == TTI_NOWHERE);
+    enum { LONG = 600 }; /* milliseconds */
+    int is_free = held.item < 0 || tti_items[held.item].kind == TTI_PICTURE ||
+                  (tti_field_is(held.item) && held.part == TTI_NOWHERE);
 
     return is_free && pressed.window == window && pressed.time != 0 && time != 0 &&
-           time - pressed.time >= LONG && time - pressed.time < INT_MAX &&
-           is_near(x, y, pressed.x, pressed.y, NEAR);
+           time - pressed.time >= LONG && time - pressed.time < INT_MAX;
+}
+
+/* Of a picture that is held. */
+static void drag_picture(int item, int what)
+{
+    if (what == TTI_MOVE)
+        tell_pointer(item, TT_EVENT_POINTER, TT_POINTER_DRAG);
+    else
+        tti_input_let_go();
 }
 
 static void item_pointer(int window, int what, int x, int y, uint32_t time)
@@ -1229,10 +1286,18 @@ static void item_pointer(int window, int what, int x, int y, uint32_t time)
         press_item(window, x, y, time);
         return;
     }
-    if (what == TTI_RELEASE && was_held_long(window, x, y, time) && open_context(window, x, y))
+    if (!is_near(x, y, pressed.x, pressed.y, NEAR_ENOUGH)) /* and not if it only comes back */
+        pressed.time = 0;
+    if (what == TTI_RELEASE && was_held_long(window, time) && open_context(window, x, y))
         return;
+    if (item < 0 && what == TTI_MOVE && picture_under(item_at(window, x, y)) >= 0)
+        tell_pointer(picture_under(item_at(window, x, y)), TT_EVENT_POINTER, TT_POINTER_MOVE);
     if (item < 0 || tti_items[item].window != window)
         return;
+    if (tti_items[item].kind == TTI_PICTURE) {
+        drag_picture(item, what);
+        return;
+    }
     if (what == TTI_MOVE) {
         int over = is_over(item, x, y) &&
                    (tti_items[item].kind != TTI_PAGES || is_over_part(item, x, y));
@@ -1269,13 +1334,16 @@ static int units(int pixels, int scale)
     return pixels < 0 ? -1 - (-1 - pixels) / scale : pixels / scale;
 }
 
-/* From pixels to units. 0 if the window has no picture yet: then nothing can be meant. */
+/* From pixels to units, and remembers the pixels. 0 if the window has no picture yet: then nothing
+ * can be meant. */
 static int to_units(int window, int *x, int *y)
 {
     int scale = tti_windows[window].picture.scale;
 
     if (scale == 0)
         return 0;
+    pixel.x = *x;
+    pixel.y = *y;
     *x = units(*x, scale);
     *y = units(*y, scale);
     return 1;
@@ -1413,6 +1481,12 @@ void tti_wheel(int window, int x, int y, int down, uint32_t time)
     tti_event_time(time);
     if (item >= 0 && tti_items[item].kind == TTI_NUMBER && item == tti_windows[window].focus) {
         wheel_number(item, down);
+        tti_event_time(0);
+        return;
+    }
+    if (picture_under(item) >= 0) {
+        if (down != 0)
+            tell_pointer(picture_under(item), TT_EVENT_WHEEL, down);
         tti_event_time(0);
         return;
     }

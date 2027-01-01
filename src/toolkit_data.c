@@ -1,4 +1,5 @@
 /* The public functions for everything with entries, for logs and for pictures. */
+#include "event.h"
 #include "field.h"
 #include "image.h"
 #include "input.h"
@@ -407,5 +408,20 @@ int tt_picture_size(int handle, int *width, int *height)
     tti_window_settle(tti_items[item].window);
     *width = tti_items[item].image->told_width;
     *height = tti_items[item].image->told_height;
+    return 0;
+}
+
+int tt_set_pointer(int handle, int on)
+{
+    int item = tti_find_kind(handle, TTI_PICTURE);
+
+    if (item < 0)
+        return item;
+    if (!on) {
+        tti_input_disabled(item);
+        tti_event_forget(TT_EVENT_POINTER, handle);
+        tti_event_forget(TT_EVENT_WHEEL, handle);
+    }
+    tti_items[item].has_pointer = on != 0;
     return 0;
 }

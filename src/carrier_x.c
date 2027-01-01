@@ -1572,6 +1572,7 @@ static void handle(XEvent *event)
                              (uint32_t)event->xbutton.time);
         break;
     case MotionNotify:
+        tti_modifiers(modifiers_in(event->xmotion.state));
         tti_pointer(window, TTI_MOVE, event->xmotion.x, event->xmotion.y,
                     (uint32_t)event->xmotion.time);
         break;
@@ -1583,8 +1584,11 @@ static void handle(XEvent *event)
         if (event->xcrossing.focus && !focus_is_given && event->xcrossing.mode == NotifyNormal)
             tti_keyboard_left(window);
         /* Our own menus grab the pointer, and that is not leaving. When others
-         * do, for instance to move the window with Alt and the pointer, it is. */
-        if (event->xcrossing.mode == NotifyNormal || !menu_is_open())
+         * do, for instance to move the window with Alt and the pointer, it is. Outside with the
+         * button down is not either: the moves go on coming, and so does the release. */
+        if (event->xcrossing.mode != NotifyNormal ? !menu_is_open()
+                                                  : menu_is_open() ||
+                                                        !(event->xcrossing.state & Button1Mask))
             tti_pointer(window, TTI_LEAVE, event->xcrossing.x, event->xcrossing.y,
                         (uint32_t)event->xcrossing.time);
         break;

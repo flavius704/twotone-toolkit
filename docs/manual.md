@@ -117,6 +117,7 @@ What happened stands in a `tt_event`. `event.type` says which of the other field
 | `TT_EVENT_SORT` | the heading of a table was pressed. Unless you sort it yourself, there is nothing to do | `item` |
 | `TT_EVENT_SIZE` | the place for a picture has another size | `item` |
 | `TT_EVENT_FULLSCREEN` | a window fills the whole screen now, or no longer: `event.value` is 1 or 0 | `window`, `value` |
+| `TT_EVENT_POINTER`, `TT_EVENT_WHEEL` | the pointer or the wheel on a picture, see `tt_set_pointer()` | `item`, `value`, `x`, `y`, `modifiers` |
 | `TT_EVENT_WAKE` | `tt_wake()` was called | |
 | `TT_EVENT_DESCRIPTOR` | a file that you watch has data | `fd` |
 
@@ -940,6 +941,7 @@ at first only fonts whose letters all have the same width. The user can change t
 int tt_picture(int parent);
 int tt_picture_size(int item, int *width, int *height);
 int tt_set_picture(int item, int format, int width, int height, int stride, const void *pixels);
+int tt_set_pointer(int picture, int on);
 int tt_set_colours(int item, int background, int text);
 int tt_set_font(int item, const char *name, int size);
 int tt_set_icon(int width, int height, int stride, const void *bits);
@@ -977,6 +979,40 @@ One item can lie on the picture, for instance a grid with buttons: make it with 
 parent. It stands at the bottom in the middle, on paper, and is as large as it needs to be. The
 place is then at least large enough for it. `tt_set_shown()` takes it away and brings it back; the
 picture stays as it is. A second item gives `TT_ERROR_FULL`.
+
+After `tt_set_pointer(place, 1)` the program hears what the user does with the pointer on the
+picture, for instance to zoom it or to move it about:
+
+| `event.type` | `event.value` | |
+|---|---|---|
+| `TT_EVENT_POINTER` | `TT_POINTER_MOVE` | it has moved, and the button is not down |
+| | `TT_POINTER_PRESS` | the left button, or a finger, went down |
+| | `TT_POINTER_DRAG` | it has moved with the button down |
+| | `TT_POINTER_RELEASE` | the button is up again, or something has come between, such as a menu |
+| `TT_EVENT_WHEEL` | `TT_WHEEL_NOTCH` for one notch down, less than 0 for up | two fingers send less than a notch |
+
+`event.x` and `event.y` are pixels of the place, not logical units, and start at its upper left
+corner. With the button down they can be outside of it. Moves that wait become one event, and turns
+of the wheel are added up, so a slow program does not fall behind:
+
+```c
+static int from_x, from_y;  /* where the pointer was */
+static int left, top;       /* where the picture begins in its place */
+
+if (event.type == TT_EVENT_POINTER && event.value == TT_POINTER_PRESS) {
+    from_x = event.x;
+    from_y = event.y;
+} else if (event.type == TT_EVENT_POINTER && event.value == TT_POINTER_DRAG) {
+    left += event.x - from_x;
+    top += event.y - from_y;
+    from_x = event.x;
+    from_y = event.y;
+}
+```
+
+Moves and the wheel are also told over an item that lies on the picture, presses are not. While a
+menu or a dialog is open, nothing is told. The right button opens the context menu of the picture,
+if it has one: see [chapter 9](#9-menus-keys-and-help).
 
 `TT_PICTURE_BITS` has one bit for each pixel, 1 is ink, and the highest bit of a byte is at the
 left. `TT_PICTURE_PHOTO` is the same for photographs, where 1 is always the darker colour.

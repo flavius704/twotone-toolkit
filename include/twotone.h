@@ -65,8 +65,11 @@ enum {
                               * then call tt_page_done() */
     TT_EVENT_PRINTED = 18,   /* item: a print that is over. value: 1, or 0 if the user has
                               * cancelled it, or an error. tt_answer() has the words for it */
-    TT_EVENT_FULLSCREEN = 19 /* window: it fills the whole screen now, value: 1, or no longer: 0.
+    TT_EVENT_FULLSCREEN = 19, /* window: it fills the whole screen now, value: 1, or no longer: 0.
                               * Also if the user has done it with the keys of the desktop */
+    TT_EVENT_POINTER = 20,   /* item: a picture, see tt_set_pointer(). value: TT_POINTER_...,
+                              * x, y: where, in pixels of the place, modifiers */
+    TT_EVENT_WHEEL = 21      /* the same, but value is how far the wheel was turned */
 };
 
 /* Keys are Unicode characters. Keys that are not characters have numbers above
@@ -98,7 +101,7 @@ typedef struct {
     int32_t item;
     int32_t key;         /* Unicode character or TT_KEY_... */
     int32_t modifiers;   /* TT_SHIFT, TT_CTRL, TT_ALT, added together */
-    int32_t x, y;        /* in logical units */
+    int32_t x, y;        /* in logical units; on a picture, in pixels */
     int32_t fd;
     int32_t age;         /* see below */
     int32_t value;       /* see the events */
@@ -108,7 +111,7 @@ typedef struct {
 /* The age says how many milliseconds ago the user did it, when tt_wait() returns
  * the event. It is -1 if that is not known: take that for old, not for new. Only
  * TT_EVENT_PRESS, TT_EVENT_CHANGE, TT_EVENT_ACTIVATE, TT_EVENT_SORT, TT_EVENT_KEY,
- * TT_EVENT_CLOSE and TT_EVENT_ANSWER can have one.
+ * TT_EVENT_CLOSE, TT_EVENT_ANSWER, TT_EVENT_POINTER and TT_EVENT_WHEEL can have one.
  *
  * After a program was stuck, all the keys and clicks of that time arrive at once.
  * A program that moves a machine must not carry them out late. Throw away old
@@ -398,6 +401,23 @@ enum {
 TT_PUBLIC int tt_set_picture(int item, int format, int width, int height, int stride,
                              const void *pixels);
 TT_PUBLIC int tt_picture_size(int item, int *width, int *height);
+
+/* The program hears of the pointer on this picture from now on, or no longer. x and y are pixels
+ * of the place, from its upper left corner, and can be outside of it while the button is down.
+ * Moves that wait become one, and turns of the wheel are added up, so a slow program does not
+ * fall behind.
+ *
+ * Moves and the wheel are also told over an item that lies on the picture. Nothing is told while
+ * a menu or a dialog is open. The right button opens the context menu as everywhere. */
+enum {
+    TT_POINTER_MOVE = 1,   /* it has moved, and the button is not down */
+    TT_POINTER_PRESS = 2,  /* the left button, or a finger, went down */
+    TT_POINTER_DRAG = 3,   /* it has moved since, and is still down */
+    TT_POINTER_RELEASE = 4 /* the end of every press, also if something has come between, such as
+                            * a menu. Not if the picture is removed or its window closed */
+};
+enum { TT_WHEEL_NOTCH = 60 }; /* one step of a wheel, down. Up is -60, and two fingers send less */
+TT_PUBLIC int tt_set_pointer(int picture, int on);
 
 /* Sliders and numbers: the least and the greatest value, and what one key press adds.
  * Progress bars: the least is 0, and the step has no meaning. Without this call, it is

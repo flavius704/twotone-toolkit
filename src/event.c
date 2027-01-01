@@ -119,17 +119,41 @@ static int is_repeated(const tt_event *event)
 {
     const tt_event *last;
 
-    if (queue_length == 0 || (event->type != TT_EVENT_CHANGE && event->type != TT_EVENT_SIZE &&
-                              event->type != TT_EVENT_CURSOR))
+    if (queue_length == 0)
         return 0;
     last = &queue[queue_length - 1];
-    return last->type == event->type && last->item == event->item;
+    if (last->type != event->type || last->item != event->item)
+        return 0;
+    switch (event->type) {
+    case TT_EVENT_CHANGE:
+    case TT_EVENT_SIZE:
+    case TT_EVENT_CURSOR: return 1;
+    case TT_EVENT_POINTER:
+        return last->value == event->value &&
+               (event->value == TT_POINTER_MOVE || event->value == TT_POINTER_DRAG);
+    case TT_EVENT_WHEEL: return last->modifiers == event->modifiers;
+    default: return 0;
+    }
+}
+
+/* Far more than anybody turns, and it cannot overflow. */
+static int added_up(int turned, int more)
+{
+    enum { MOST = 1000000 };
+    int64_t sum = (int64_t)turned + more;
+
+    return sum > MOST ? MOST : sum < -MOST ? -MOST : (int)sum;
 }
 
 void tti_event_add(const tt_event *event)
 {
-    if (is_repeated(event))
+    int turned = 0;
+
+    if (is_repeated(event)) {
         queue_length--;
+        if (event->type == TT_EVENT_WHEEL)
+            turned = queue[queue_length].value;
+    }
     if (queue_length == queue_room) {
         int room = queue_room == 0 ? 16 : queue_room * 2;
         tt_event *larger = NULL;
@@ -143,6 +167,8 @@ void tti_event_add(const tt_event *event)
         queue_room = room;
     }
     queue[queue_length] = *event;
+    if (event->type == TT_EVENT_WHEEL)
+        queue[queue_length].value = added_up(turned, event->value);
     /* Until tt_wait() returns it, this holds the time instead of the age. */
     queue[queue_length].age = happened_known ? (int32_t)(happened & INT32_MAX) : -1;
     queue_length++;

@@ -1299,6 +1299,180 @@ static void check_over_picture(void)
     CHECK(tt_close(colours) == 0);
 }
 
+/* A pointer at this place of the picture, in real pixels. */
+static void point_in(int picture, int what, int x, int y, uint32_t time)
+{
+    tti_rect place = tti_image_place(it(picture));
+
+    tti_pointer(it(picture)->window, what, place.x + x, place.y + y, time);
+}
+
+static void turn_wheel(int picture, int x, int y, int down)
+{
+    tti_rect place = tti_image_place(it(picture));
+
+    tti_wheel(it(picture)->window, place.x + x, place.y + y, down, 0);
+}
+
+/* The next event is this one. */
+static void hears(int type, int value, int x, int y)
+{
+    CHECK(tt_wait(&event, 0) == 1 && event.type == type && event.value == value &&
+          event.x == x && event.y == y);
+}
+
+static void hears_nothing(void) { CHECK(tt_wait(&event, 0) == 0); }
+
+static void check_pointer(void)
+{
+    int number = tt_number(window, 0);
+    int picture = tt_picture(window);
+    int bar = tt_grid(picture, 1);
+    int button = tt_button(bar, "On it");
+    int menu = tt_context_menu(picture);
+    int value = -1;
+    tti_rect place;
+    tti_rect on_it;
+
+    tt_menu_item(menu, "Entry");
+    tt_weight(picture, 1, 1);
+    settle();
+    CHECK(tt_set_pointer(number, 1) == TT_ERROR_HANDLE && tt_set_pointer(0, 1) == TT_ERROR_HANDLE);
+
+    point_in(picture, TTI_MOVE, 7, 9, 0);
+    point_in(picture, TTI_PRESS, 7, 9, 0);
+    point_in(picture, TTI_RELEASE, 7, 9, 0);
+    turn_wheel(picture, 7, 9, 60);
+    hears_nothing(); /* nobody has asked */
+
+    /* Moves that wait are one, but not across a press. */
+    CHECK(tt_set_pointer(picture, 1) == 0);
+    tti_modifiers(TT_CTRL);
+    point_in(picture, TTI_MOVE, 7, 9, 0);
+    point_in(picture, TTI_MOVE, 8, 11, 0);
+    point_in(picture, TTI_PRESS, 8, 11, 0);
+    point_in(picture, TTI_MOVE, 9, 12, 0);
+    point_in(picture, TTI_MOVE, -500, 13, 0);
+    point_in(picture, TTI_RELEASE, -501, 14, 0);
+    tti_modifiers(0);
+    point_in(picture, TTI_MOVE, 3, 4, 0);
+    hears(TT_EVENT_POINTER, TT_POINTER_MOVE, 8, 11);
+    CHECK(event.item == picture && event.window == window && event.modifiers == TT_CTRL);
+    hears(TT_EVENT_POINTER, TT_POINTER_PRESS, 8, 11);
+    hears(TT_EVENT_POINTER, TT_POINTER_DRAG, -500, 13);
+    hears(TT_EVENT_POINTER, TT_POINTER_RELEASE, -501, 14);
+    hears(TT_EVENT_POINTER, TT_POINTER_MOVE, 3, 4);
+    hears_nothing();
+
+    /* The wheel is added up, but not with other keys down. */
+    turn_wheel(picture, 20, 21, TT_WHEEL_NOTCH);
+    turn_wheel(picture, 22, 23, 2 * TT_WHEEL_NOTCH);
+    tti_modifiers(TT_CTRL);
+    turn_wheel(picture, 22, 23, -999999);
+    turn_wheel(picture, 22, 23, -999999);
+    tti_modifiers(0);
+    hears(TT_EVENT_WHEEL, 3 * TT_WHEEL_NOTCH, 22, 23);
+    hears(TT_EVENT_WHEEL, -1000000, 22, 23);
+    hears_nothing();
+
+    /* What lies on it: moves and the wheel are told, a press is its own. */
+    place = tti_image_place(it(picture));
+    on_it = tti_picture_pixels(&tti_windows[place_of(window)].picture, it(button)->rect);
+    on_it.x += 3 - place.x;
+    on_it.y += 3 - place.y;
+    point_in(picture, TTI_MOVE, on_it.x, on_it.y, 0);
+    turn_wheel(picture, on_it.x, on_it.y, 5);
+    point_in(picture, TTI_PRESS, on_it.x, on_it.y, 0);
+    point_in(picture, TTI_MOVE, on_it.x + 1, on_it.y, 0);
+    point_in(picture, TTI_RELEASE, on_it.x, on_it.y, 0);
+    hears(TT_EVENT_POINTER, TT_POINTER_MOVE, on_it.x, on_it.y);
+    hears(TT_EVENT_WHEEL, 5, on_it.x, on_it.y);
+    CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_PRESS && event.item == button);
+    hears_nothing();
+
+    /* A mere move leaves alone what is being typed, a press finishes it. */
+    tt_set_focus(number);
+    settle();
+    key(window, '7', 0);
+    point_in(picture, TTI_MOVE, 1, 1, 0);
+    hears(TT_EVENT_POINTER, TT_POINTER_MOVE, 1, 1);
+    CHECK(tt_value(number, &value) == 0 && value == 0);
+    point_in(picture, TTI_PRESS, 1, 1, 0);
+    point_in(picture, TTI_RELEASE, 1, 1, 0);
+    CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_CHANGE);
+    CHECK(tt_value(number, &value) == 0 && value == 7);
+    hears(TT_EVENT_POINTER, TT_POINTER_PRESS, 1, 1);
+    hears(TT_EVENT_POINTER, TT_POINTER_RELEASE, 1, 1);
+
+    /* Every press ends, whatever comes between: the right button, hiding, a dialog. */
+    point_in(picture, TTI_PRESS, 30, 30, 0);
+    tti_right(it(picture)->window, place.x + 30, place.y + 30, 0);
+    hears(TT_EVENT_POINTER, TT_POINTER_PRESS, 30, 30);
+    hears(TT_EVENT_POINTER, TT_POINTER_RELEASE, 30, 30);
+    settle();
+    CHECK(tti_menu_window() >= 0);
+    point_in(picture, TTI_MOVE, 2, 2, 0);
+    key(window, TT_KEY_ESCAPE, 0);
+    settle();
+    CHECK(tti_menu_window() < 0);
+    point_in(picture, TTI_PRESS, 30, 30, 0);
+    CHECK(tt_set_shown(picture, 0) == 0 && tt_set_shown(picture, 1) == 0);
+    hears(TT_EVENT_POINTER, TT_POINTER_PRESS, 30, 30);
+    hears(TT_EVENT_POINTER, TT_POINTER_RELEASE, 30, 30);
+    settle();
+
+    /* A finger that stays opens the menu, but not one that was away in the meantime. */
+    point_in(picture, TTI_PRESS, 30, 30, 1000);
+    point_in(picture, TTI_RELEASE, 31, 30, 1700);
+    hears(TT_EVENT_POINTER, TT_POINTER_PRESS, 30, 30);
+    hears(TT_EVENT_POINTER, TT_POINTER_RELEASE, 31, 30);
+    CHECK(tti_menu_window() >= 0);
+    tti_menu_close();
+    settle();
+    point_in(picture, TTI_PRESS, 30, 30, 3000);
+    point_in(picture, TTI_MOVE, 90, 30, 3300);
+    point_in(picture, TTI_MOVE, 30, 30, 3600);
+    point_in(picture, TTI_RELEASE, 30, 30, 3900);
+    CHECK(tti_menu_window() < 0);
+    settle();
+
+    /* Switched off, also in the middle of it. */
+    point_in(picture, TTI_PRESS, 30, 30, 0);
+    turn_wheel(picture, 30, 30, 60);
+    CHECK(tt_set_pointer(picture, 0) == 0);
+    point_in(picture, TTI_MOVE, 31, 30, 0);
+    point_in(picture, TTI_RELEASE, 31, 30, 0);
+    hears_nothing();
+
+    /* In front of a dialog there is silence. */
+    CHECK(tt_set_pointer(picture, 1) == 0);
+    point_in(picture, TTI_PRESS, 30, 30, 0);
+    CHECK(tt_ask(window, "Question", "Something has come between", "Good", NULL, NULL) > 0);
+    hears(TT_EVENT_POINTER, TT_POINTER_PRESS, 30, 30);
+    hears(TT_EVENT_POINTER, TT_POINTER_RELEASE, 30, 30);
+    point_in(picture, TTI_MOVE, 31, 30, 0);
+    turn_wheel(picture, 31, 30, 60);
+    while (tt_wait(&event, 0) > 0)
+        CHECK(event.type != TT_EVENT_POINTER && event.type != TT_EVENT_WHEEL);
+}
+
+/* With a page goes the picture on it, also while it is held, and all that it still had to say. */
+static void check_pointer_on_page(void)
+{
+    int pages = tt_pages(window);
+    int page = tt_page(pages, "One");
+    int picture = tt_picture(page);
+
+    tt_page(pages, "Two");
+    CHECK(tt_set_pointer(picture, 1) == 0);
+    settle();
+    point_in(picture, TTI_PRESS, 5, 5, 0);
+    CHECK(tt_remove_page(page) == 0);
+    while (tt_wait(&event, 0) > 0)
+        CHECK(event.type != TT_EVENT_POINTER);
+    CHECK(tt_set_pointer(picture, 1) == TT_ERROR_HANDLE);
+}
+
 static void with_window(void (*check)(void))
 {
     window = tt_window("Data", TT_COLOURS_2);
@@ -1334,10 +1508,17 @@ int main(void)
     with_window(check_log_place);
     with_window(check_picture);
     with_window(check_over_picture);
+    with_window(check_pointer);
+    with_window(check_pointer_on_page);
     with_window(check_colours);
     check_scrolled_colours();
     with_window(check_own_colours);
     check_photograph();
+    tt_quit();
+    /* The places are pixels, not logical units. */
+    setenv("TT_SCALE", "2", 1);
+    CHECK(tt_init(TT_API_1) == 0);
+    with_window(check_pointer);
     tt_quit();
     return check_failures != 0;
 }
