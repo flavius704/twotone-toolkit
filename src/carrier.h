@@ -57,7 +57,7 @@ typedef struct {
 
     /* A text field has got the keyboard in this window, or lost it. */
     void (*text_input)(int window, int on);
-    /* Tells the server that tti_clipboard_text() is there for everybody. */
+    /* Tells the server that tti_clipboard_content() is there for everybody. */
     int (*own)(int which);
     /* Asks for the clipboard. The answer comes through tti_clipboard_part(). */
     int (*ask)(int which, int window);

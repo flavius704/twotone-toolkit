@@ -36,7 +36,7 @@ enum {
     UTF8_STRING, NET_WM_WINDOW_TYPE, NET_WM_WINDOW_TYPE_NORMAL, NET_WM_WINDOW_TYPE_DIALOG,
     NET_WM_WINDOW_TYPE_DROPDOWN_MENU, NET_WM_STATE, NET_WM_STATE_MODAL,
     NET_WM_STATE_FULLSCREEN, NET_WM_ICON, CLIPBOARD, TARGETS, TIMESTAMP, INCR, ANSWER,
-    NET_SUPPORTED, NET_ACTIVE_WINDOW, ATOMS
+    NET_SUPPORTED, NET_ACTIVE_WINDOW, IMAGE_PNG, ATOMS
 };
 
 static char *atom_names[ATOMS] = {
@@ -45,6 +45,7 @@ static char *atom_names[ATOMS] = {
     "_NET_WM_WINDOW_TYPE_DIALOG", "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU", "_NET_WM_STATE",
     "_NET_WM_STATE_MODAL", "_NET_WM_STATE_FULLSCREEN", "_NET_WM_ICON", "CLIPBOARD", "TARGETS",
     "TIMESTAMP", "INCR", "TWOTONE_ANSWER", "_NET_SUPPORTED", "_NET_ACTIVE_WINDOW",
+    "image/png",
 };
 
 static Display *display;
@@ -199,7 +200,8 @@ enum { SENDS_MOST = 8, PART = 128 * 1024, AT_ONCE = 1024 * 1024 };
 static struct {
     Window to; /* None: not in use */
     Atom property;
-    tti_pieces text;
+    Atom type;
+    tti_pieces content;
     int64_t done;
     int64_t moved; /* when it last went on, milliseconds */
 } sends[SENDS_MOST];
@@ -213,7 +215,7 @@ static void x_disconnect(void)
     if (!lost)
         XSync(display, False);
     for (int i = 0; i < SENDS_MOST; i++) {
-        tti_pieces_free(&sends[i].text);
+        tti_pieces_free(&sends[i].content);
         memset(&sends[i], 0, sizeof sends[i]);
     }
     give_lock_back();
@@ -1146,7 +1148,7 @@ static void end_send(int send)
         others += i != send && sends[i].to == sends[send].to;
     if (others == 0 && !lost)
         XSelectInput(display, sends[send].to, NoEventMask);
-    tti_pieces_free(&sends[send].text);
+    tti_pieces_free(&sends[send].content);
     memset(&sends[send], 0, sizeof sends[send]);
 }
 
@@ -1170,10 +1172,10 @@ static int find_send(Window window, Atom property)
 
 /* 0 if it is on its way, or an error. Programs that never take their text away must not
  * stop others, so the one goes that has not moved for the longest time when there is no room. */
-static int start_send(Window window, Atom property, const tti_pieces *text)
+static int start_send(Window window, Atom property, Atom type, const tti_pieces *content)
 {
     int send = find_send(window, property);
-    long length = text->length > INT32_MAX ? INT32_MAX : (long)text->length;
+    long length = content->length > INT32_MAX ? INT32_MAX : (long)content->length;
 
     if (send < 0)
         send = find_send(None, None);
@@ -1184,10 +1186,11 @@ static int start_send(Window window, Atom property, const tti_pieces *text)
     }
     if (sends[send].to != None)
         end_send(send);
-    if (tti_pieces_part(text, 0, text->length, &sends[send].text) != 0)
+    if (tti_pieces_part(content, 0, content->length, &sends[send].content) != 0)
         return TT_ERROR_MEMORY;
     sends[send].to = window;
     sends[send].property = property;
+    sends[send].type = type;
     sends[send].moved = tti_clock_ms();
     XSelectInput(display, window, PropertyChangeMask | StructureNotifyMask);
     XChangeProperty(display, window, property, atoms[INCR], 32, PropModeReplace,
@@ -1204,8 +1207,8 @@ static void go_on_sending(const XPropertyEvent *event)
 
     if (send < 0)
         return;
-    length = tti_pieces_copy(&sends[send].text, sends[send].done, part, sizeof part);
-    XChangeProperty(display, event->window, event->atom, atoms[UTF8_STRING], 8, PropModeReplace,
+    length = tti_pieces_copy(&sends[send].content, sends[send].done, part, sizeof part);
+    XChangeProperty(display, event->window, event->atom, sends[send].type, 8, PropModeReplace,
                     (unsigned char *)part, (int)length);
     sends[send].done += length;
     sends[send].moved = tti_clock_ms();
@@ -1218,7 +1221,8 @@ static void answer_request(const XSelectionRequestEvent *request)
 {
     int which = request->selection == atoms[CLIPBOARD] ? TTI_CLIPBOARD : TTI_SELECTED;
     Atom property = request->property != None ? request->property : request->target;
-    const tti_pieces *text = tti_clipboard_text(which);
+    const tti_pieces *content = tti_clipboard_content(which);
+    Atom type = atoms[tti_clipboard_is_picture(which) ? IMAGE_PNG : UTF8_STRING];
     /* Room for the request itself. */
     long most = (XExtendedMaxRequestSize(display) > 0 ? XExtendedMaxRequestSize(display)
                                                       : XMaxRequestSize(display)) * 4 - 100;
@@ -1231,24 +1235,24 @@ static void answer_request(const XSelectionRequestEvent *request)
     answer.xselection.target = request->target;
     answer.xselection.time = request->time;
     answer.xselection.property = property;
-    if (text == NULL || request->selection != selection_name(which)) {
+    if (content == NULL || request->selection != selection_name(which)) {
         answer.xselection.property = None;
     } else if (request->target == atoms[TARGETS]) {
-        Atom targets[] = {atoms[TARGETS], atoms[TIMESTAMP], atoms[UTF8_STRING]};
+        Atom targets[] = {atoms[TARGETS], atoms[TIMESTAMP], type};
         XChangeProperty(display, request->requestor, property, XA_ATOM, 32, PropModeReplace,
                         (unsigned char *)targets, 3);
     } else if (request->target == atoms[TIMESTAMP]) {
         long since = (long)owned_since[which];
         XChangeProperty(display, request->requestor, property, XA_INTEGER, 32, PropModeReplace,
                         (unsigned char *)&since, 1);
-    } else if (request->target == atoms[UTF8_STRING] && text->length <= most &&
-               text->length <= AT_ONCE && (all = malloc((size_t)text->length)) != NULL) {
-        int length = (int)tti_pieces_copy(text, 0, all, text->length);
-        XChangeProperty(display, request->requestor, property, atoms[UTF8_STRING], 8,
-                        PropModeReplace, (unsigned char *)all, length);
+    } else if (request->target == type && content->length <= most &&
+               content->length <= AT_ONCE && (all = malloc((size_t)content->length)) != NULL) {
+        int length = (int)tti_pieces_copy(content, 0, all, content->length);
+        XChangeProperty(display, request->requestor, property, type, 8, PropModeReplace,
+                        (unsigned char *)all, length);
         free(all);
-    } else if (request->target == atoms[UTF8_STRING] &&
-               start_send(request->requestor, property, text) == 0) {
+    } else if (request->target == type &&
+               start_send(request->requestor, property, type, content) == 0) {
         /* The rest follows. */
     } else {
         answer.xselection.property = None;

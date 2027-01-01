@@ -21,6 +21,8 @@ typedef struct tti_image {
 
 tti_image *tti_image_new(void); /* NULL if there is no memory */
 void tti_image_free(tti_image *image); /* NULL is allowed */
+/* Is this a picture at all, in one of the formats TT_PICTURE_...? */
+int tti_image_acceptable(int format, int width, int height, int stride, const void *pixels);
 /* What the program gives is checked already. 0, or an error; then nothing has changed. */
 int tti_image_set(tti_image *image, int format, int width, int height, int stride,
                   const void *pixels);

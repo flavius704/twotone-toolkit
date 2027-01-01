@@ -7,7 +7,10 @@
 /* The usual clipboard, and what the middle button puts in. */
 enum { TTI_CLIPBOARD, TTI_SELECTED, TTI_CLIPBOARDS };
 
-/* We offer this part of the text to everybody. */
+/* We offer this to everybody: a text, or a picture as a PNG file. It belongs to the clipboard
+ * then, also after an error. 0 or an error. */
+int tti_clipboard_give(int which, tti_pieces *content, int is_picture);
+/* The same for this part of a text, which stays where it is. */
 void tti_clipboard_offer(int which, const tti_pieces *text, int64_t from, int64_t to);
 /* Asks whoever has the clipboard. The answer goes to this item, later or never. */
 void tti_clipboard_ask(int which, int item);
@@ -18,7 +21,8 @@ void tti_clipboard_stop(void);
 /* For the carriers. */
 
 /* What we offer, or NULL. */
-const tti_pieces *tti_clipboard_text(int which);
+const tti_pieces *tti_clipboard_content(int which);
+int tti_clipboard_is_picture(int which);
 /* Another program offers something now. */
 void tti_clipboard_lost(int which);
 /* The answer, in parts. Returns 0 if no more is wanted. */

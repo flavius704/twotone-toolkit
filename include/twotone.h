@@ -406,6 +406,11 @@ enum {
 TT_PUBLIC int tt_set_picture(int item, int format, int width, int height, int stride,
                              const void *pixels);
 TT_PUBLIC int tt_picture_size(int item, int *width, int *height);
+/* Puts a picture on the clipboard, for other programs: see tt_copy_text(). It need not be one
+ * that is shown, and the colours of the windows do not matter. Others get it as a PNG file, in
+ * which the 1 of TT_PICTURE_BITS and TT_PICTURE_PHOTO is black. In colours, it needs 3 bytes of
+ * memory for each pixel until something else is copied. */
+TT_PUBLIC int tt_copy_picture(int format, int width, int height, int stride, const void *pixels);
 
 /* The program hears of the pointer on this picture from now on, or no longer. x and y are pixels
  * of the place, from its upper left corner, and can be outside of it while the button is down.
@@ -518,6 +523,11 @@ TT_PUBLIC int tt_replace(int area, const tt_range *ranges, int count, const char
  * later, with TT_EVENT_CHANGE. A number that does not have the keyboard takes the change at
  * once; if it is no number then, the old one comes back. */
 TT_PUBLIC int tt_edit(int item, int command);
+/* Puts a text of the program on the clipboard, as if the user had copied it: UTF-8, of any
+ * length, but not empty. Do it only when the user asks for it, with a key or a click. Otherwise
+ * the desktop may refuse it. It is there for others as long as the program runs, or until
+ * somebody else copies something. */
+TT_PUBLIC int tt_copy_text(const char *text);
 /* The text that is there now is saved. After tt_set_text() and tt_read_text() it is, too.
  * If the user goes back to it with Undo, it counts as unchanged again. */
 TT_PUBLIC int tt_set_saved(int area);

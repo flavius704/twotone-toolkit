@@ -45,6 +45,7 @@ set(sources
     src/colours.c
     src/icon.c
     src/pieces.c
+    src/png.c
     src/editor.c
     src/breaks.c
     src/reading.c

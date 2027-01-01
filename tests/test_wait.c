@@ -36,6 +36,8 @@ static void check_not_started(void)
 
     CHECK(tt_window("x", 2) == TT_ERROR_NOT_STARTED);
     CHECK(tt_show(1) == TT_ERROR_NOT_STARTED);
+    CHECK(tt_copy_text("x") == TT_ERROR_NOT_STARTED);
+    CHECK(tt_copy_picture(TT_PICTURE_BITS, 8, 1, 1, "x") == TT_ERROR_NOT_STARTED);
     CHECK(tt_close(1) == TT_ERROR_NOT_STARTED);
     CHECK(tt_wait(&event, 0) == TT_ERROR_NOT_STARTED);
     CHECK(tt_wake() == TT_ERROR_NOT_STARTED);

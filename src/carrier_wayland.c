@@ -830,14 +830,15 @@ static struct zwp_primary_selection_source_v1 *selected_source;
 
 static const char *const text_types[] = {"text/plain;charset=utf-8", "UTF8_STRING", "text/plain"};
 enum { TEXT_TYPES = 3 };
+static const char picture_type[] = "image/png";
 
-/* Texts that are on their way through a pipe. The other end can be slow, or never do anything, so
- * the windows get their turn again after TURN. A pipe can hold 64 KB, or only 4: if the other end
- * is at work, it has room again very soon, and waiting for the next pulse each time would make a
- * large text take minutes. Milliseconds. */
+/* What is on its way through a pipe. The other end can be slow, or never do anything, so the
+ * windows get their turn again after TURN. A pipe can hold 64 KB, or only 4: if the other end is at
+ * work, it has room again very soon, and waiting for the next pulse each time would make a large
+ * text or picture take minutes. Milliseconds. */
 enum { SENDS_MOST = 8, PATIENCE = 10000, TURN = 10, MOMENT = 2 };
 typedef struct {
-    tti_pieces text; /* empty: not in use */
+    tti_pieces content; /* empty: not in use */
     int64_t done;
     int fd;
     int64_t until; /* then we give up */
@@ -1024,7 +1025,7 @@ static ssize_t write_quietly(int fd, const char *bytes, size_t length)
 static void end_send(wayland_send_job *job)
 {
     close(job->fd);
-    tti_pieces_free(&job->text);
+    tti_pieces_free(&job->content);
     memset(job, 0, sizeof *job);
 }
 
@@ -1038,13 +1039,13 @@ static int is_moving(int64_t until)
 static int send_part(wayland_send_job *job)
 {
     int64_t length;
-    const char *bytes = tti_pieces_at(&job->text, job->done, &length);
+    const char *bytes = tti_pieces_at(&job->content, job->done, &length);
     ssize_t written = write_quietly(job->fd, bytes, (size_t)length);
 
     if (written > 0) {
         job->done += written;
         job->until = tti_clock_ms() + PATIENCE;
-        if (job->done < job->text.length)
+        if (job->done < job->content.length)
             return 1;
     } else if (written < 0 && errno == EINTR) {
         return 1;
@@ -1066,14 +1067,14 @@ static int make_pipe_end_ours(int fd)
 
 static void start_send(int which, int fd)
 {
-    const tti_pieces *text = tti_clipboard_text(which);
+    const tti_pieces *content = tti_clipboard_content(which);
     wayland_send_job *job = NULL;
 
     for (int i = 0; i < SENDS_MOST; i++)
-        if (sends[i].text.length == 0)
+        if (sends[i].content.length == 0)
             job = &sends[i];
-    if (text == NULL || job == NULL || !make_pipe_end_ours(fd) ||
-        tti_pieces_part(text, 0, text->length, &job->text) != 0) {
+    if (content == NULL || job == NULL || !make_pipe_end_ours(fd) ||
+        tti_pieces_part(content, 0, content->length, &job->content) != 0) {
         close(fd);
         return;
     }
@@ -1120,7 +1121,7 @@ static int take_part(void)
 static int has_transfers(void)
 {
     for (int i = 0; i < SENDS_MOST; i++)
-        if (sends[i].text.length != 0)
+        if (sends[i].content.length != 0)
             return 1;
     return answer.is_open;
 }
@@ -1131,7 +1132,7 @@ static int moving_transfers(struct pollfd pipes[SENDS_MOST + 1])
     int count = 0;
 
     for (int i = 0; i < SENDS_MOST; i++)
-        if (sends[i].text.length != 0 && is_moving(sends[i].until))
+        if (sends[i].content.length != 0 && is_moving(sends[i].until))
             pipes[count++] = (struct pollfd){sends[i].fd, POLLOUT, 0};
     if (answer.is_open && is_moving(answer.until))
         pipes[count++] = (struct pollfd){answer.fd, POLLIN, 0};
@@ -1157,7 +1158,7 @@ static void continue_transfers(void)
     do {
         has_moved = 0;
         for (int i = 0; i < SENDS_MOST; i++)
-            if (sends[i].text.length != 0)
+            if (sends[i].content.length != 0)
                 has_moved |= send_part(&sends[i]);
         if (answer.is_open)
             has_moved |= take_part();
@@ -1171,12 +1172,22 @@ static void data_source_target(void *data, struct wl_data_source *source, const 
     (void)type;
 }
 
+/* The server passes on what the other program has asked for, even if it is none of ours. */
+static int is_offered(int which, const char *type)
+{
+    if (tti_clipboard_is_picture(which))
+        return strcmp(type, picture_type) == 0;
+    for (int i = 0; i < TEXT_TYPES; i++)
+        if (strcmp(type, text_types[i]) == 0)
+            return 1;
+    return 0;
+}
+
 static void data_source_send(void *data, struct wl_data_source *source, const char *type,
                              int32_t fd)
 {
     (void)data;
-    (void)type;
-    if (source == data_source)
+    if (source == data_source && is_offered(TTI_CLIPBOARD, type))
         start_send(TTI_CLIPBOARD, fd);
     else
         close(fd);
@@ -1214,8 +1225,7 @@ static void selected_source_send(void *data, struct zwp_primary_selection_source
                                  const char *type, int32_t fd)
 {
     (void)data;
-    (void)type;
-    if (source == selected_source)
+    if (source == selected_source && is_offered(TTI_SELECTED, type))
         start_send(TTI_SELECTED, fd);
     else
         close(fd);
@@ -1242,8 +1252,11 @@ static int own_clipboard(void)
         return 0; /* it still works within the program */
     data_source = wl_data_device_manager_create_data_source(data_manager);
     wl_data_source_add_listener(data_source, &data_source_listener, NULL);
-    for (int i = 0; i < TEXT_TYPES; i++)
-        wl_data_source_offer(data_source, text_types[i]);
+    if (tti_clipboard_is_picture(TTI_CLIPBOARD))
+        wl_data_source_offer(data_source, picture_type);
+    else
+        for (int i = 0; i < TEXT_TYPES; i++)
+            wl_data_source_offer(data_source, text_types[i]);
     wl_data_device_set_selection(data_device, data_source, press_serial);
     if (before != NULL)
         wl_data_source_destroy(before);
@@ -1320,7 +1333,7 @@ static void close_clipboard(void)
 {
     close_answer();
     for (int i = 0; i < SENDS_MOST; i++)
-        if (sends[i].text.length != 0)
+        if (sends[i].content.length != 0)
             end_send(&sends[i]);
     for (int i = 0; i < TTI_CLIPBOARDS; i++) {
         forget_offer(&described[i]);

@@ -67,7 +67,7 @@ static inline void offer(int which, const char *bytes)
 
 static inline int is_offered(int which, const char *bytes)
 {
-    const tti_pieces *text = tti_clipboard_text(which);
+    const tti_pieces *text = tti_clipboard_content(which);
 
     return text != NULL && tti_pieces_equal(text, bytes, (int64_t)strlen(bytes));
 }

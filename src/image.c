@@ -63,6 +63,14 @@ static void copy_pixels(tti_image *image, int stride, const unsigned char *from)
                from + (size_t)y * (size_t)stride, row);
 }
 
+int tti_image_acceptable(int format, int width, int height, int stride, const void *pixels)
+{
+    return pixels != NULL && format >= TT_PICTURE_BITS && format <= TT_PICTURE_PHOTO &&
+           width >= 1 && height >= 1 && width <= TTI_PICTURE_SIDE_MOST &&
+           height <= TTI_PICTURE_SIDE_MOST &&
+           stride >= (format == TT_PICTURE_RGB ? width * 4 : (width + 7) / 8);
+}
+
 int tti_image_set(tti_image *image, int format, int width, int height, int stride,
                   const void *pixels)
 {

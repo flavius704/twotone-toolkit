@@ -22,6 +22,7 @@ twotone_test(test_editor)
 twotone_test(test_rows)
 twotone_test(test_colours)
 twotone_test(test_picture)
+twotone_test(test_png)
 
 # Compares with the stored pictures. What it drew is left in the build
 # directory, so that a difference can be looked at: tools/show-pictures.py

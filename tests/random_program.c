@@ -124,6 +124,11 @@ static void set_any_picture(void)
                          below(9) ? pixels : NULL));
     if (below(5) == 0)
         check(tt_set_icon(width, height, is_small ? 400 : -1, below(9) ? pixels : NULL));
+    if (below(5) == 0)
+        check(tt_copy_picture(format, width, height, is_small ? 400 : -1,
+                              below(9) ? pixels : NULL));
+    if (below(5) == 0)
+        check(tt_copy_text(any_text()));
 }
 
 /* This stands before the one of the system, also for the library: what a random user calls

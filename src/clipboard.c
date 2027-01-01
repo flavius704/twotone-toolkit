@@ -9,7 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-static tti_pieces offered[TTI_CLIPBOARDS]; /* empty: we offer nothing */
+static struct {
+    tti_pieces content; /* empty: we offer nothing */
+    int is_picture;
+} offered[TTI_CLIPBOARDS];
 
 /* One question at a time. The newest one counts. If the user goes on to another field, it is
  * forgotten: a late answer would surprise. The field itself need not have the focus, because
@@ -23,6 +26,20 @@ static struct {
 /* What is small is copied, or it could keep a large text in the memory. */
 enum { SMALL = 65536 };
 
+int tti_clipboard_give(int which, tti_pieces *content, int is_picture)
+{
+    int error;
+
+    tti_clipboard_lost(which);
+    offered[which].content = *content;
+    offered[which].is_picture = is_picture;
+    memset(content, 0, sizeof *content);
+    error = tti_server->own(which);
+    if (error != 0)
+        tti_clipboard_lost(which);
+    return error;
+}
+
 void tti_clipboard_offer(int which, const tti_pieces *text, int64_t from, int64_t to)
 {
     tti_pieces part = {0};
@@ -33,22 +50,21 @@ void tti_clipboard_offer(int which, const tti_pieces *text, int64_t from, int64_
                                   to - from);
     else
         error = tti_pieces_part(text, from, to, &part);
-    if (error != 0)
-        return; /* the old one stays */
-    tti_pieces_free(&offered[which]);
-    offered[which] = part;
-    if (tti_server->own(which) != 0)
-        tti_clipboard_lost(which);
+    if (error == 0) /* or the old one stays */
+        tti_clipboard_give(which, &part, 0);
 }
 
-const tti_pieces *tti_clipboard_text(int which)
+const tti_pieces *tti_clipboard_content(int which)
 {
-    return offered[which].length == 0 ? NULL : &offered[which];
+    return offered[which].content.length == 0 ? NULL : &offered[which].content;
 }
+
+int tti_clipboard_is_picture(int which) { return offered[which].is_picture; }
 
 void tti_clipboard_lost(int which)
 {
-    tti_pieces_free(&offered[which]);
+    tti_pieces_free(&offered[which].content);
+    offered[which].is_picture = 0;
 }
 
 void tti_clipboard_forget_question(void)
@@ -82,10 +98,14 @@ static void answer(int item, tti_pieces *text, int is_ours)
 
 void tti_clipboard_ask(int which, int item)
 {
+    const tti_pieces *ours = tti_clipboard_content(which);
+
     tti_clipboard_forget_question();
-    if (offered[which].length > 0) {
+    if (ours != NULL && offered[which].is_picture)
+        return; /* like one of another program: no field takes it */
+    if (ours != NULL) {
         tti_pieces copy = {0};
-        int error = tti_pieces_part(&offered[which], 0, offered[which].length, &copy);
+        int error = tti_pieces_part(ours, 0, ours->length, &copy);
         if (error == 0)
             answer(item, &copy, 1);
         else

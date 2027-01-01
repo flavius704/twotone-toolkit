@@ -304,3 +304,4 @@ that when more features come.
 | With fullscreen, hidden items, and items on a picture | 559,992 | 547 |
 | With the pointer and the wheel on a picture | 559,992 | 547 |
 | With symbols on buttons | 564,088 | 551 |
+| With copying of texts and pictures | 568,184 | 555 |

@@ -902,6 +902,52 @@ static void check_too_long(void)
     CHECK(!said_something() && tt_text(area, NULL, 0) == 20 * TTI_TEXT_MOST);
 }
 
+/* What the program copies itself. */
+static void check_copying(void)
+{
+    static const unsigned char bits[] = {0x80, 0x01};
+    int field = tt_field(window, "");
+    char *large = malloc(1000001);
+    const tti_pieces *content;
+
+    CHECK(tt_set_focus(field) == 0 && large != NULL);
+    if (large == NULL)
+        return;
+    memset(large, 'a', 1000000);
+    large[1000000] = '\0';
+    settle();
+    offer(TTI_SELECTED, "selected");
+    CHECK(tt_copy_text("a name.png") == 0 && is_offered(TTI_CLIPBOARD, "a name.png"));
+    key(window, 'v', TT_CTRL);
+    CHECK(has(field, "a name.png"));
+    CHECK(tt_copy_text(large) == 0 && is_offered(TTI_CLIPBOARD, large));
+    free(large);
+    /* What is wrong leaves the last one there. */
+    CHECK(tt_copy_text("last") == 0);
+    CHECK(tt_copy_text("") == TT_ERROR_VALUE && tt_copy_text(NULL) == TT_ERROR_VALUE);
+    CHECK(tt_copy_picture(TT_PICTURE_BITS, 8, 2, 1, NULL) == TT_ERROR_VALUE);
+    CHECK(tt_copy_picture(0, 8, 2, 1, bits) == TT_ERROR_VALUE);
+    CHECK(tt_copy_picture(4, 8, 2, 1, bits) == TT_ERROR_VALUE);
+    CHECK(tt_copy_picture(TT_PICTURE_BITS, 0, 2, 1, bits) == TT_ERROR_VALUE);
+    CHECK(tt_copy_picture(TT_PICTURE_BITS, 8, 40000, 1, bits) == TT_ERROR_VALUE);
+    CHECK(tt_copy_picture(TT_PICTURE_BITS, 9, 1, 1, bits) == TT_ERROR_VALUE);
+    CHECK(tt_copy_picture(TT_PICTURE_RGB, 1, 1, 2, bits) == TT_ERROR_VALUE);
+    CHECK(is_offered(TTI_CLIPBOARD, "last") && !tti_clipboard_is_picture(TTI_CLIPBOARD));
+    /* A picture is nothing for a field, and replaces the text. */
+    CHECK(tt_copy_picture(TT_PICTURE_BITS, 8, 2, 1, bits) == 0);
+    content = tti_clipboard_content(TTI_CLIPBOARD);
+    CHECK(content != NULL && tti_clipboard_is_picture(TTI_CLIPBOARD) &&
+          tti_pieces_find(content, 0, content->length, 'P') == 1);
+    key(window, 'v', TT_CTRL);
+    settle();
+    CHECK(has(field, "a name.png") && !said_something());
+    CHECK(is_offered(TTI_SELECTED, "selected")); /* that is another one */
+    CHECK(tt_copy_text("after") == 0 && !tti_clipboard_is_picture(TTI_CLIPBOARD));
+    key(window, 'a', TT_CTRL);
+    key(window, 'v', TT_CTRL);
+    CHECK(has(field, "after"));
+}
+
 /* Scrolling selects nothing, so the middle button of other programs still puts in what
  * was selected last. */
 static void check_bar(void)
@@ -1039,7 +1085,7 @@ int main(int argc, char **argv)
                                            check_password, check_sentence, check_number_first,
                                            check_forgotten, check_resized,
                                            check_cursor_at_end, check_eye,
-                                           check_late_answer, check_bar,
+                                           check_late_answer, check_copying, check_bar,
                                            check_number, check_plain_number,
                                            check_area, check_many_keys, check_more_keys,
                                            check_repeats,

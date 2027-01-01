@@ -1,6 +1,8 @@
 /* What a program can do with a text area, beside filling it. */
 #include "area.h"
+#include "clipboard.h"
 #include "editor.h"
+#include "event.h"
 #include "input.h"
 #include "toolkit.h"
 #include "twotone.h"
@@ -161,6 +163,19 @@ int tt_edit(int handle, int command)
         return TT_ERROR_VALUE;
     tti_field_edit(item, command);
     return 0;
+}
+
+int tt_copy_text(const char *text)
+{
+    tti_pieces content = {0};
+    int error;
+
+    if (tti_server == NULL)
+        return TT_ERROR_NOT_STARTED;
+    if (text == NULL || text[0] == '\0')
+        return TT_ERROR_VALUE;
+    error = tti_pieces_append(&content, text, (int64_t)strlen(text));
+    return error != 0 ? error : tti_clipboard_give(TTI_CLIPBOARD, &content, 0);
 }
 
 int tt_set_saved(int handle)

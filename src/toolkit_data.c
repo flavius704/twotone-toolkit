@@ -1,10 +1,12 @@
 /* The public functions for everything with entries, for logs and for pictures. */
+#include "clipboard.h"
 #include "event.h"
 #include "field.h"
 #include "image.h"
 #include "input.h"
 #include "item.h"
 #include "menu.h"
+#include "png.h"
 #include "rows.h"
 #include "toolkit.h"
 #include "twotone.h"
@@ -381,9 +383,7 @@ int tt_set_picture(int handle, int format, int width, int height, int stride, co
         if (format != 0 || width != 0 || height != 0 || stride != 0)
             return TT_ERROR_VALUE;
     } else {
-        if (format < TT_PICTURE_BITS || format > TT_PICTURE_PHOTO || width < 1 || height < 1 ||
-            width > TTI_PICTURE_SIDE_MOST || height > TTI_PICTURE_SIDE_MOST ||
-            stride < (format == TT_PICTURE_RGB ? width * 4 : (width + 7) / 8))
+        if (!tti_image_acceptable(format, width, height, stride, pixels))
             return TT_ERROR_VALUE;
         if (format == TT_PICTURE_RGB &&
             tti_windows[tti_items[item].window].colours != TT_COLOURS_FULL)
@@ -393,6 +393,19 @@ int tt_set_picture(int handle, int format, int width, int height, int stride, co
     if (error == 0)
         tti_input_changed(item);
     return error;
+}
+
+int tt_copy_picture(int format, int width, int height, int stride, const void *pixels)
+{
+    tti_pieces file = {0};
+    int error;
+
+    if (tti_server == NULL)
+        return TT_ERROR_NOT_STARTED;
+    if (!tti_image_acceptable(format, width, height, stride, pixels))
+        return TT_ERROR_VALUE;
+    error = tti_png_write(&file, format, width, height, stride, pixels);
+    return error != 0 ? error : tti_clipboard_give(TTI_CLIPBOARD, &file, 1);
 }
 
 int tt_picture_size(int handle, int *width, int *height)

@@ -6,11 +6,13 @@ import os
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import zlib
 
 from desktop import at_rest, clock, MANAGER, start, User, wait_until, window
 
@@ -198,6 +200,59 @@ def copying(user):
     program.empty()
 
 
+def rows_of(png):
+    """What is in a PNG file: width, height, bits, kind of colours, and the rows."""
+    if png[:8] != b"\x89PNG\r\n\x1a\n":
+        sys.exit(f"this is no PNG file: {png[:20]!r}")
+    at = 8
+    packed = b""
+    while at < len(png):
+        length, name = struct.unpack(">I4s", png[at:at + 8])
+        data = png[at + 8:at + 8 + length]
+        if struct.unpack(">I", png[at + 8 + length:at + 12 + length])[0] != zlib.crc32(name + data):
+            sys.exit(f"the sum of {name} is wrong")
+        if name == b"IHDR":
+            header = struct.unpack(">IIBB", data[:10])
+        packed += data if name == b"IDAT" else b""
+        at += 12 + length
+    return *header, zlib.decompress(packed)
+
+
+def taken_picture():
+    how = ("wl-paste", "--type", "image/png") if MANAGER == "sway" else ("-o", "-t", "image/png")
+    return subprocess.run(other_program(False, *how), env=FOREIGN, capture_output=True,
+                          timeout=20).stdout
+
+
+def pictures(user):
+    """The program copies a name and pictures, when the user presses a key."""
+    program.ask("name")
+    user.do("key F2")
+    wait_until(lambda: copied() == "a name č.png", "a name in another program")
+    program.ask("picture 1 10 3")
+    user.do("key F2")
+    # Every third dot is black, and that is 0 there. After the tenth one nothing counts.
+    wanted = (10, 3, 1, 0, bytes((0, 0b01101101, 0b10000000, 0, 0b11011011, 0b01000000,
+                                  0, 0b10110110, 0b11000000)))
+    wait_until(lambda: taken_picture()[:4] == b"\x89PNG", "a picture in another program")
+    if rows_of(taken_picture()) != wanted:
+        sys.exit(f"the small picture: {rows_of(taken_picture())}")
+    # Sway loses the rest of what is large on its way from X, see much().
+    through_sway = MANAGER == "sway" and "WAYLAND_DISPLAY" not in os.environ
+    width, height = (100, 50) if through_sway else (1500, 1000)
+    program.ask(f"picture 2 {width} {height}")
+    user.do("key F2")
+    wanted = b"".join(b"\0" + b"".join(i.to_bytes(3, "big")
+                                       for i in range(y * width, (y + 1) * width))
+                      for y in range(height))
+    wait_until(lambda: rows_of(taken_picture()) == (width, height, 8, 2, wanted),
+               "a large picture in another program", 20)
+    # A field takes none.
+    user.do("key x", "key v ctrl", "key y")
+    program.expect("xy", "a picture is no text")
+    program.empty()
+
+
 def passwords(user):
     source = paste_into(False, b"before")
     user.do("key Tab shift", "key s", "key e", "key c", "key a ctrl", "key c ctrl", "key x ctrl")
@@ -354,6 +409,7 @@ american = typing()
 repeating(american)
 if all(map(shutil.which, ("wl-copy", "wl-paste") if MANAGER == "sway" else ("xclip",))):
     copying(american)
+    pictures(american)
     passwords(american)
     never(american)
     too_long(american)

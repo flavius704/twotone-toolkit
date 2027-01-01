@@ -5,6 +5,7 @@
 #include "ask.h"
 #include "drawing.h"
 #include "event.h"
+#include "image.h"
 #include "item.h"
 #include "pdf.h"
 #include "print_memory.h"
@@ -809,10 +810,8 @@ int tt_draw_picture(int job, int x, int y, int width, int height, int format, in
 
     if (error != 0)
         return error;
-    if (width < 0 || height < 0 || pixels == NULL || format < TT_PICTURE_BITS ||
-        format > TT_PICTURE_PHOTO || pixels_wide < 1 || pixels_high < 1 ||
-        pixels_wide > TTI_PICTURE_SIDE_MOST || pixels_high > TTI_PICTURE_SIDE_MOST ||
-        stride < (is_rgb ? 4 * (int64_t)pixels_wide : row))
+    if (width < 0 || height < 0 ||
+        !tti_image_acceptable(format, pixels_wide, pixels_high, stride, pixels))
         return TT_ERROR_VALUE;
     if (is_rgb && !print->is_colourful)
         return TT_ERROR_COLOURS;

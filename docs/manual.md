@@ -963,6 +963,8 @@ int tt_picture(int parent);
 int tt_picture_size(int item, int *width, int *height);
 int tt_set_picture(int item, int format, int width, int height, int stride, const void *pixels);
 int tt_set_pointer(int picture, int on);
+int tt_copy_picture(int format, int width, int height, int stride, const void *pixels);
+int tt_copy_text(const char *text);
 int tt_set_colours(int item, int background, int text);
 int tt_set_font(int item, const char *name, int size);
 int tt_set_icon(int width, int height, int stride, const void *bits);
@@ -1043,6 +1045,29 @@ left. `TT_PICTURE_PHOTO` is the same for photographs, where 1 is always the dark
 `TT_COLOURS_FULL`. `stride` is the number of bytes from one row to the next. In a window that is
 too small, the place can be 0 pixels high, whatever you have asked for. The bits of a PBM file
 (`P4`) are the same as those of `TT_PICTURE_BITS`.
+
+**Copying.** `tt_copy_picture()` puts a picture on the clipboard, and `tt_copy_text()` a text, for
+instance the name of a file. What the user selects in a field or in a text area needs neither of
+them: that is copied by itself.
+
+```c
+static const unsigned char arrow[] = {0x18, 0x3C, 0x7E, 0xFF, 0x18, 0x18, 0x18, 0x18};
+
+if (event.type == TT_EVENT_KEY && event.key == 'c' && event.modifiers == TT_CTRL)
+    tt_copy_picture(TT_PICTURE_BITS, 8, 8, 1, arrow);
+```
+
+- Call them only when the user has asked for it, with a key or a click. Otherwise the desktop may
+  refuse it, and under Wayland your program does not hear of that.
+- Other programs get the picture as a PNG file with exactly these pixels, so give the whole picture
+  and not only the part that the window shows. The 1 of `TT_PICTURE_BITS` and `TT_PICTURE_PHOTO` is
+  black in it, whatever colours the user has chosen. `TT_PICTURE_RGB` needs no window with
+  `TT_COLOURS_FULL` here.
+- The file is not compressed. In colours it takes 3 bytes of memory for each pixel, until something
+  else is copied.
+- What was copied is gone when your program ends, unless the desktop keeps it.
+- A text must be UTF-8 and not empty, and can be of any length. A picture cannot be pasted into a
+  field or a text area.
 
 **Colours.** Everything has two, ink and paper. They are black on white, unless **the user** has
 chosen others for all programs. Your program cannot change that. But in a window with

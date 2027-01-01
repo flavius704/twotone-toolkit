@@ -574,6 +574,7 @@ static void check_keys_for_dialog(void)
 
 /* How many bytes another program finds in this property. It is deleted then, which asks for the
  * next part. -1: nothing is there */
+static Atom part_type;
 static long take_part(Window taker, Atom property)
 {
     Atom type;
@@ -587,6 +588,7 @@ static long take_part(Window taker, Atom property)
     if (part != NULL)
         XFree(part);
     XSync(outside, False);
+    part_type = type;
     if (type == None)
         return -1;
     return type == XInternAtom(outside, "INCR", False) ? 0 : (long)count;
@@ -634,6 +636,92 @@ static void check_busy_while_sending(void)
     CHECK(count == 0 && all == LENGTH);
     XDestroyWindow(outside, taker);
     XSync(outside, False);
+    tt_quit();
+}
+
+/* What another program gets when it asks for the clipboard in this form: the bytes of a short
+ * answer, or None as its type. */
+static Atom ask_for(const char *form, unsigned char *bytes, unsigned long size, long *count)
+{
+    Window taker = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 0, 0, 1, 1, 0, 0, 0);
+    Atom property = XInternAtom(outside, "TAKEN", False);
+    unsigned long length = 0;
+    unsigned long left;
+    unsigned char *data = NULL;
+    Atom type = None;
+    int format = 0;
+
+    XConvertSelection(outside, XInternAtom(outside, "CLIPBOARD", False),
+                      XInternAtom(outside, form, False), property, taker, CurrentTime);
+    XSync(outside, False);
+    settle();
+    XGetWindowProperty(outside, taker, property, 0, 1000, False, AnyPropertyType, &type, &format,
+                       &length, &left, &data);
+    *count = (long)length;
+    length *= format == 32 ? sizeof(long) : 1;
+    memset(bytes, 0, size);
+    if (data != NULL)
+        memcpy(bytes, data, length < size ? length : size);
+    XFree(data);
+    XDestroyWindow(outside, taker);
+    XSync(outside, False);
+    return type;
+}
+
+/* More than goes at once. */
+static void check_large_picture(Atom png)
+{
+    enum { SIDE = 700 };
+    Window taker = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 0, 0, 1, 1, 0, 0, 0);
+    Atom property = XInternAtom(outside, "TAKEN", False);
+    uint32_t *pixels = calloc(SIDE * SIDE, sizeof *pixels);
+    long all = 0;
+    long count;
+
+    CHECK(pixels != NULL && tt_copy_picture(TT_PICTURE_RGB, SIDE, SIDE, SIDE * 4, pixels) == 0);
+    free(pixels);
+    XConvertSelection(outside, XInternAtom(outside, "CLIPBOARD", False), png, property, taker,
+                      CurrentTime);
+    XSync(outside, False);
+    settle();
+    CHECK(take_part(taker, property) == 0);
+    do {
+        settle();
+        count = take_part(taker, property);
+        CHECK(part_type == png);
+        all += count;
+    } while (count > 0);
+    CHECK(count == 0 && all > SIDE * SIDE * 3);
+    XDestroyWindow(outside, taker);
+    XSync(outside, False);
+}
+
+static void check_copied_picture(void)
+{
+    static const unsigned char bits[] = {0x80, 0x01};
+    Atom png = XInternAtom(outside, "image/png", False);
+    Atom text = XInternAtom(outside, "UTF8_STRING", False);
+    union {
+        unsigned char bytes[200];
+        Atom atoms[20];
+    } got;
+    long count;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    CHECK(tt_show(tt_window("Copier", 2)) == 0);
+    CHECK(tt_copy_picture(TT_PICTURE_BITS, 8, 2, 1, bits) == 0);
+    CHECK(ask_for("TARGETS", got.bytes, sizeof got.bytes, &count) == XA_ATOM && count == 3);
+    CHECK(got.atoms[2] == png);
+    CHECK(ask_for("UTF8_STRING", got.bytes, sizeof got.bytes, &count) == None && count == 0);
+    CHECK(ask_for("image/png", got.bytes, sizeof got.bytes, &count) == png);
+    CHECK(count > 57 && memcmp(got.bytes, "\x89PNG\r\n\x1A\n", 8) == 0);
+    CHECK(tt_copy_text("a name") == 0);
+    CHECK(ask_for("TARGETS", got.bytes, sizeof got.bytes, &count) == XA_ATOM && count == 3);
+    CHECK(got.atoms[2] == text);
+    CHECK(ask_for("image/png", got.bytes, sizeof got.bytes, &count) == None && count == 0);
+    CHECK(ask_for("UTF8_STRING", got.bytes, sizeof got.bytes, &count) == text && count == 6);
+    CHECK(memcmp(got.bytes, "a name", 6) == 0);
+    check_large_picture(png);
     tt_quit();
 }
 
@@ -818,6 +906,7 @@ int main(int count, char **arguments)
     check_click_brings_keyboard();
     check_letters_for_question();
     check_keys_for_dialog();
+    check_copied_picture();
     check_busy_while_sending();
     check_dpi("Xft.dpi:\t96\n", 1);
     check_dpi("a.b: c\nXft.dpi:\t143\nXft.x: 1\n", 1);
