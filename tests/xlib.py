@@ -4,6 +4,7 @@ import ctypes.util
 import sys
 
 INTEGER, LONG, NUMBER, POINTER = ctypes.c_int, ctypes.c_long, ctypes.c_ulong, ctypes.c_void_p
+ALL_PLANES, Z_PIXMAP = NUMBER(-1), 2
 
 
 def library(name):
@@ -24,6 +25,13 @@ class XAttributes(ctypes.Structure):
                  ("override_redirect", ctypes.c_int), ("screen", ctypes.c_void_p)]
 
 
+class XImage(ctypes.Structure):
+    _fields_ = [(name, INTEGER) for name in ("width", "height", "offset", "format")]
+    _fields_ += [("data", POINTER)]
+    _fields_ += [(name, INTEGER) for name in ("byte_order", "unit", "bit_order", "pad", "depth",
+                                              "bytes_per_line", "bits_per_pixel")]
+
+
 # A window may go while we ask for it. That is no reason to end. Xlib has one of these for the
 # whole process, so it has to stay when a connection is closed.
 ignore = ctypes.CFUNCTYPE(INTEGER, POINTER, POINTER)(lambda *_: 0)
@@ -36,6 +44,7 @@ class Display:
                          x.XCreateSimpleWindow):
             function.restype = NUMBER
         x.XOpenDisplay.restype = POINTER
+        x.XGetImage.restype = ctypes.POINTER(XImage)
         x.XCreateSimpleWindow.argtypes = [POINTER, NUMBER, *[INTEGER] * 5, NUMBER, NUMBER]
         x.XSetErrorHandler(ignore)
         self.display = POINTER(x.XOpenDisplay(None))
@@ -96,6 +105,28 @@ class Display:
         self.x.XQueryPointer(self.display, self.root, *map(ctypes.byref, (*windows, *places,
                                                                           state)))
         return bool(state.value & 1 << 8)
+
+    def picture(self, window, area=None):
+        """Of a window, or of a part of it: x, y, width, height. Three bytes for each pixel. None if
+        the window is gone."""
+        if area is None:
+            about = self.attributes(window)
+            if about is None:
+                return None
+            area = 0, 0, about.width, about.height
+        x, y, width, height = area
+        image = self.x.XGetImage(self.display, window, x, y, width, height, ALL_PLANES, Z_PIXMAP)
+        if not image:
+            return None
+        about = image.contents
+        assert about.bits_per_pixel == 32 and about.bytes_per_line == width * 4
+        four = ctypes.string_at(about.data, width * height * 4)
+        three = bytearray(width * height * 3)
+        for to, colour in enumerate((1, 2, 3) if about.byte_order else (2, 1, 0)):
+            three[to::3] = four[colour::4]
+        self.x.XFree(POINTER(about.data))
+        self.x.XFree(image)
+        return width, height, bytes(three)
 
     def open_window(self):
         self.x.XMapWindow(self.display, self.x.XCreateSimpleWindow(

@@ -21,7 +21,7 @@ import time
 
 from desktop import at_rest, clock, processor_time, Program, Screen, User, wait_until, window, \
     windows
-from sway import has_stuck_button, IS_XWAYLAND, menus_in_x, swaymsg
+from sway import has_stuck_button, is_drawn_in_x, IS_XWAYLAND, menus_in_x, swaymsg
 import traffic
 
 seconds, seed = int(sys.argv[1]), int(sys.argv[2])
@@ -162,15 +162,18 @@ def wait_for_program():
         time.sleep(0.02)
 
 
-def has_unseen_menu(before):
-    """Whether X has a menu, but its place on the screen looks as it did before."""
+def has_unseen_menu(known, before):
+    """Whether X has a new menu with a picture in it, but its place on the screen looks as it did
+    before."""
     after = Screen()
-    return any(before.part(*place) == after.part(*place) for place in menus_in_x())
+    return any(number not in known and is_drawn_in_x(number) and
+               before.part(*place) == after.part(*place)
+               for number, place in menus_in_x().items())
 
 
 def quit_with_mouse():
     """File, Quit. The window has to lie where the menu fits, and must not be so small that
-    File is cut off. Returns whether Sway lost something of it."""
+    File is cut off. Returns what Sway lost of it, or None."""
     for command in (("fullscreen", "disable"), ("floating", "enable"),
                     ("move", "position", "200", "40")):
         swaymsg(CALCULATOR, *command)
@@ -183,15 +186,16 @@ def quit_with_mouse():
     at_rest()
     place = window("TwoTone Calculator (Sampler)")
     if place is None:
-        return False
+        return None
     if (place.x, place.y) != (200, 40):
         sys.exit(f"Sway did not move the window, seed {seed}, {actions} actions: {place}")
     x, y = place.x + file_menu()[0], place.y + file_menu()[1]
-    has_lost = has_stuck_button()
-    before = Screen() if IS_XWAYLAND else None
+    has_lost = "X took the button for held" if has_stuck_button() else None
+    known, before = (menus_in_x(), Screen()) if IS_XWAYLAND else (None, None)
     user.do(f"move {x + 1} {y}", f"move {x} {y}", "down", "up")
     wait_for_program()
-    has_lost = has_lost or IS_XWAYLAND and has_unseen_menu(before)
+    if IS_XWAYLAND and not has_lost and has_unseen_menu(known, before):
+        has_lost = "Sway did not show the menu"
     y += 40 * scale
     user.do(f"move {x + 1} {y}", f"move {x} {y}", "down", "up")
     return has_lost
@@ -215,7 +219,7 @@ def still_listens():
     user.do("key Escape", "key Escape", "key Escape")
     way = "mouse" if (checked + jumped + silent + lost) % 2 else "keyboard"
     since = os.path.getsize(log) if wayland else 0
-    has_lost = False
+    has_lost = None
     if way == "mouse":
         has_lost = quit_with_mouse()
     else:
@@ -229,6 +233,7 @@ def still_listens():
         quit_with_mouse()
         if has_ended():
             lost += 1
+            print(f"A click was lost after {actions} actions: {has_lost}. Once more", flush=True)
             return
     # When one menu follows another at once, Sway can take the keyboard away and never give it
     # back, although it calls the window active. Then the mouse has to do it.
@@ -277,7 +282,7 @@ def test():
         sys.exit(f"The window jumped {jumped} times, seed {seed}")
     if silent > 1 and silent * 20 > checked:
         sys.exit(f"Sway kept the keyboard {silent} times, seed {seed}, see {work}")
-    if lost > 3 and lost * 20 > checked:
+    if lost > 1 and lost * 200 > checked:
         sys.exit(f"Sway lost {lost} clicks, seed {seed}")
 
 

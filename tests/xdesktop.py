@@ -13,26 +13,16 @@ from xlib import INTEGER, LONG, NUMBER, POINTER
 MANAGER = os.environ["TEST_MANAGER_NAME"]
 MODIFIERS = {"ctrl": "Control_L", "alt": "Alt_L", "shift": "Shift_L", "level3": "ISO_Level3_Shift"}
 BUTTONS = {"down": 1, "up": 1, "middle": 2, "right": 3}
-ALL_PLANES, Z_PIXMAP, POINTER_ROOT = NUMBER(-1), 2, 1
+POINTER_ROOT = 1
 
 d = xlib.Display()
 xtest = xlib.library("Xtst")
-
-
-class XImage(ctypes.Structure):
-    _fields_ = [(name, INTEGER) for name in ("width", "height", "offset", "format")]
-    _fields_ += [("data", POINTER)]
-    _fields_ += [(name, INTEGER) for name in ("byte_order", "unit", "bit_order", "pad", "depth",
-                                              "bytes_per_line", "bits_per_pixel")]
 
 
 class XClientMessage(ctypes.Structure):
     _fields_ = [("type", INTEGER), ("serial", NUMBER), ("sent", INTEGER), ("display", POINTER),
                 ("window", NUMBER), ("message", NUMBER), ("format", INTEGER), ("data", LONG * 5),
                 ("rest", LONG * 24)] # an XEvent has room for 24 of them
-
-
-d.x.XGetImage.restype = ctypes.POINTER(XImage)
 
 
 def programs_window(window, depth=3):
@@ -140,17 +130,7 @@ def close(window):
 
 def picture(area=None):
     """Of the screen, or of a part of it: x, y, width, height. Three bytes for each pixel."""
-    x, y, width, height = area or (0, 0, *(d.attributes(d.root).width, d.attributes(d.root).height))
-    image = d.x.XGetImage(d.display, d.root, x, y, width, height, ALL_PLANES, Z_PIXMAP)
-    about = image.contents
-    assert about.bits_per_pixel == 32 and about.bytes_per_line == width * 4
-    four = ctypes.string_at(about.data, width * height * 4)
-    three = bytearray(width * height * 3)
-    for to, colour in enumerate((1, 2, 3) if about.byte_order else (2, 1, 0)):
-        three[to::3] = four[colour::4]
-    d.x.XFree(POINTER(about.data))
-    d.x.XFree(image)
-    return width, height, bytes(three)
+    return d.picture(d.root, area)
 
 
 def has_forgotten_menu(_):

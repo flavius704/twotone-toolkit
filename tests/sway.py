@@ -91,24 +91,35 @@ class User:
 
 
 def menus_in_x():
+    """The place of each one, by the number of its window."""
     display = xlib.Display()
-    found = [display.attributes(each) for each in display.children(display.root)]
+    found = [(each.value, display.attributes(each)) for each in display.children(display.root)]
     display.close()
-    return [(each.x, each.y, each.width, each.height) for each in found
-            if each and each.override_redirect and each.width > 10]
+    return {number: (about.x, about.y, about.width, about.height) for number, about in found
+            if about and about.override_redirect and about.width > 10}
+
+
+def is_drawn_in_x(number):
+    """Whether the program has drawn this window. If not, it is the program's fault that nobody
+    sees it, and not Sway's."""
+    display = xlib.Display()
+    found = display.picture(xlib.NUMBER(number))
+    display.close()
+    return found is not None and found[2] != found[2][:3] * (found[0] * found[1])
 
 
 def has_forgotten_menu(place):
     """Whether X has a menu with its middle in this place of the screen."""
     return IS_XWAYLAND and any(place[0] <= x + width // 2 < place[0] + place[2] and
-                               place[1] <= y + height // 2 < place[1] + place[3]
-                               for x, y, width, height in menus_in_x())
+                               place[1] <= y + height // 2 < place[1] + place[3] and
+                               is_drawn_in_x(number)
+                               for number, (x, y, width, height) in menus_in_x().items())
 
 
 def has_stuck_button():
     """Whether X takes the left button for held. To ask when nobody holds it. Sway can lose the
-    release after a press that closed a menu, and then X drops the next press, whichever program
-    it is for: docs/known-limits.md."""
+    release after a press that closed a menu, and then X can drop the next press:
+    docs/known-limits.md."""
     if not IS_XWAYLAND:
         return False
     display = xlib.Display()
