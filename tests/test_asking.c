@@ -476,6 +476,11 @@ static void check_help(void)
     CHECK(strcmp(help(), "The first one") == 0);
     settle();
     CHECK(is_drawn_completely());
+    /* What is hidden is not explained any more, although the pointer has not moved. */
+    at = middle_of(second);
+    tti_pointer(tti_window_find(window), TTI_MOVE, at.x, at.y, 0);
+    CHECK(strcmp(help(), "This panel") == 0 && tt_set_shown(second, 0) == 0);
+    CHECK(strcmp(help(), "The first one") == 0);
     /* The line is there already, but nothing was ever said in it. */
     CHECK(tt_set_status(window, "", "") == 0 && strcmp(help(), "The first one") == 0);
     settle();
@@ -704,6 +709,15 @@ static void check_shown(void)
     CHECK(memcmp(&before[0], &it(middle)->rect, sizeof before[0]) == 0 && is_drawn_completely());
     key(window, 'k', TT_CTRL);
     CHECK(pressed() == inside);
+    /* Held with a key, too. */
+    CHECK(tt_set_focus(inside) == 0);
+    tti_key(place_of(window), 1, 50, ' ', 0, " ", 0);
+    CHECK((state(inside) & TTI_PRESSED) && tt_set_shown(side, 0) == 0);
+    CHECK(!(state(inside) & TTI_PRESSED));
+    tti_key(place_of(window), 0, 50, ' ', 0, "", 0);
+    CHECK(tt_set_shown(side, 1) == 0);
+    settle();
+    pressed();
     right(middle_of(inside).x, middle_of(inside).y);
     CHECK(tti_menu_window() >= 0 && tt_set_shown(side, 0) == 0 && tti_menu_window() < 0);
     CHECK(tt_set_shown(side, 1) == 0);
@@ -752,6 +766,58 @@ static void check_shown_even(void)
     CHECK(it(field)->view.width == 0 && tt_set_focus(field) == TT_ERROR_VALUE);
 }
 
+/* A hidden part changes nothing for the others: not their room, not their frames, not what the
+ * keys do. */
+static void check_shown_others(void)
+{
+    int top = tt_grid(window, 2);
+    int high = tt_button(top, "High");
+    int panel = tt_panel(window, "");
+    int log = tt_log(panel, 10);
+    int beside = tt_button(panel, "Beside");
+    int area = tt_scroll(window, "");
+
+    for (int i = 0; i < 40; i++)
+        tt_label(area, "A row");
+    CHECK(tt_weight(high, 1, 1) == 0);
+    settle();
+    resize_to(window, 700, 700); /* more than they need */
+    CHECK(it(top)->rect.height > it(high)->need_height && tti_layout_frame(it(log)) > 0);
+    CHECK(!tti_layout_on_ground(tti_item_find(window)));
+    CHECK(tt_set_shown(high, 0) == 0 && tt_set_shown(beside, 0) == 0);
+    settle();
+    CHECK(it(top)->rect.height == 0 && tti_layout_frame(it(log)) == 0 && is_drawn_completely());
+    CHECK(tti_layout_on_ground(tti_item_find(window))); /* only framed parts are left */
+
+    key(window, TT_KEY_PAGE_DOWN, 0);
+    CHECK(it(area)->has_bar && it(area)->offset > 0);
+    key(window, TT_KEY_PAGE_UP, 0);
+    CHECK(it(area)->offset == 0 && tt_set_shown(area, 0) == 0);
+    key(window, TT_KEY_PAGE_DOWN, 0); /* before there is a new layout */
+    CHECK(it(area)->offset == 0);
+    settle();
+}
+
+/* While a place for a picture is hidden it has no size, and the program hears of none. What is
+ * hidden on it needs no room. */
+static void check_shown_picture(void)
+{
+    int picture = tt_picture(window);
+    int wide = tt_button(picture, "A button that is wider than the picture has to be");
+    const tti_window *w = &tti_windows[tti_window_find(window)];
+
+    settle();
+    CHECK(it(picture)->need_width > it(wide)->need_width && it(wide)->need_width > 200);
+    CHECK(tt_set_shown(wide, 0) == 0);
+    settle();
+    CHECK(it(picture)->need_width < 200);
+    last(TT_EVENT_SIZE);
+    CHECK(tt_set_shown(picture, 0) == 0 && last(TT_EVENT_SIZE) == 0);
+    CHECK(is_drawn_completely());
+    CHECK(tt_set_shown(picture, 1) == 0 && last(TT_EVENT_SIZE) == 0);
+    CHECK(it(picture)->rect.width > w->width / 2);
+}
+
 /* A server alone has no fullscreen. Then we say what a desktop would. */
 static void fill_screen(int on)
 {
@@ -796,6 +862,50 @@ static void check_fullscreen(void)
     CHECK(it(picture)->rect.x == TTI_MARGIN && is_drawn_completely());
 }
 
+/* Menus and the line at the bottom stay, so there is more to be seen than the picture. */
+static void check_not_alone(void)
+{
+    int picture = tt_picture(window);
+
+    fill_screen(1);
+    CHECK(it(picture)->rect.x == TTI_MARGIN && tti_layout_frame(it(picture)) > 0);
+    fill_screen(0);
+}
+
+static void check_fullscreen_menus(void)
+{
+    tt_menu_item(tt_menu(window, "File"), "Quit");
+    check_not_alone();
+}
+
+static void check_fullscreen_status(void)
+{
+    CHECK(tt_set_status(window, "Ready", "") == 0);
+    check_not_alone();
+}
+
+/* The close box goes away while the user holds it: then letting go closes nothing. */
+static void check_close_box_gone(void)
+{
+    int place = tti_window_find(window);
+    const tti_window *w = &tti_windows[place];
+    int had_title = w->has_no_title;
+    tti_rect box;
+
+    tt_picture(window);
+    tti_window_own_title(place, 1);
+    settle();
+    box = tti_title_close_box(tti_input_title_bar(w));
+    tti_pointer(place, TTI_PRESS, box.x + 3, box.y + 3, 0);
+    CHECK(tti_input_close_state(w) != 0);
+    fill_screen(1);
+    tti_pointer(place, TTI_RELEASE, box.x + 3, box.y + 3, 0);
+    while (tt_wait(&event, 0) > 0)
+        CHECK(event.type != TT_EVENT_CLOSE);
+    fill_screen(0);
+    tti_window_own_title(place, had_title);
+}
+
 static void with_window(void (*check)(void))
 {
     window = tt_window("Asking", TT_COLOURS_2);
@@ -822,7 +932,12 @@ int main(void)
     with_window(check_optional_height);
     with_window(check_shown);
     with_window(check_shown_even);
+    with_window(check_shown_others);
+    with_window(check_shown_picture);
     with_window(check_fullscreen);
+    with_window(check_fullscreen_menus);
+    with_window(check_fullscreen_status);
+    with_window(check_close_box_gone);
     tt_quit();
     return check_failures != 0;
 }

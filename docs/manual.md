@@ -214,13 +214,16 @@ of the main window stops the tool window, too.
 while typing somewhere else.
 
 `tt_set_fullscreen(window, 1)` lets a window fill the whole screen, without a title bar, and 0 gives
-the screen back. You can call it before `tt_show()`, too. It is not for dialogs. The desktop does
-it, and the user can do it with the keys of the desktop: in both cases `TT_EVENT_FULLSCREEN` says so,
-and that is the moment to change what is in the window. `tt_fullscreen()` tells how it is now. Where
-the desktop cannot do it, such as twm, `tt_set_fullscreen()` returns `TT_ERROR_NOT_SUPPORTED`.
+the screen back. You can call it before `tt_show()`, too. It is only for windows made with
+`tt_window()`. The desktop does it, and the user can do it with the keys of the desktop: in both
+cases `TT_EVENT_FULLSCREEN` says so, and that is the moment to change what is in the window.
+`tt_fullscreen()` tells how it is now. Where the desktop cannot do it, such as twm,
+`tt_set_fullscreen()` returns `TT_ERROR_NOT_SUPPORTED`.
 
 For showing one picture, hide everything else with `tt_set_shown()`. If the place for the picture is
-all that is left, it has no frame and no margin, and is black where the picture ends:
+all that is left, it has no frame and no margin. Where the picture ends, it has the darker one of
+the user's two colours, which is usually black. In a window with menus or a line at the bottom that
+does not happen, because those cannot be hidden.
 
 ```c
 int tools = tt_grid(window, 3);
@@ -230,6 +233,9 @@ while (tt_wait(&event, -1) > 0)
     if (event.type == TT_EVENT_FULLSCREEN)
         tt_set_shown(tools, !event.value);
 ```
+
+The place for the picture gets its new size only after that. So make the picture when
+`TT_EVENT_SIZE` comes, as always.
 
 ### One copy of a program
 

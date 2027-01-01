@@ -124,6 +124,12 @@ void tti_input_let_go(void)
     closing.window = -1;
 }
 
+void tti_input_title_gone(int window)
+{
+    if (closing.window == window)
+        closing.window = -1;
+}
+
 static void let_key_go(void);
 
 /* The user looks elsewhere: others may look here. */
@@ -275,9 +281,7 @@ static int is_open(int item)
     return 1;
 }
 
-/* Is it in a part that the program hides, or that went away because the window is too
- * narrow? */
-static int is_left_out(int item)
+int tti_input_is_left_out(int item)
 {
     int narrow = tti_windows[tti_items[item].window].is_narrow;
 
@@ -292,11 +296,11 @@ static int is_left_out(int item)
 }
 
 /* Can the user see it, at least after scrolling? */
-static int is_present(int item) { return !is_left_out(item) && is_open(item); }
+static int is_present(int item) { return !tti_input_is_left_out(item) && is_open(item); }
 
 static int can_focus(int item)
 {
-    if (is_left_out(item))
+    if (tti_input_is_left_out(item))
         return 0;
     switch (tti_items[item].kind) {
     case TTI_FIELD:
@@ -535,7 +539,7 @@ void tti_input_hidden(int item)
     int focus = tti_windows[window].focus;
 
     let_go_of_unseen(window);
-    if (focus >= 0 && is_left_out(focus))
+    if (focus >= 0 && tti_input_is_left_out(focus))
         set_focus(window, -1, 0);
 }
 
@@ -578,11 +582,11 @@ static int around(int window, int item, int kind)
 {
     for (int i = item; i >= 0; i = tti_items[i].parent)
         if (tti_items[i].kind == kind && (kind != TTI_SCROLL || tti_items[i].has_bar) &&
-            !is_left_out(i))
+            !tti_input_is_left_out(i))
             return i;
     for (int i = tti_item_after_open(tti_windows[window].item); i >= 0; i = tti_item_after_open(i))
         if (tti_items[i].kind == kind && (kind != TTI_SCROLL || tti_items[i].has_bar) &&
-            !is_left_out(i))
+            !tti_input_is_left_out(i))
             return i;
     return -1;
 }
@@ -1173,7 +1177,7 @@ static int open_context(int window, int x, int y)
 static int open_context_with_key(int window)
 {
     const tti_window *w = &tti_windows[window];
-    int item = w->focus >= 0 && !is_left_out(w->focus) ? w->focus : w->item;
+    int item = w->focus >= 0 && !tti_input_is_left_out(w->focus) ? w->focus : w->item;
     int context = context_of(item);
     int row = -1;
     tti_rect place;

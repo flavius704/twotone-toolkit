@@ -163,11 +163,12 @@ TT_PUBLIC int tt_show(int window);
  * that nobody is disturbed while typing in another program. */
 TT_PUBLIC int tt_present(int window);
 /* Lets a window fill the whole screen, without a title bar, or gives the screen back. Also before
- * tt_show(). Not for dialogs. The desktop decides: TT_EVENT_FULLSCREEN says when it is done.
- * TT_ERROR_NOT_SUPPORTED: this desktop cannot do it, such as twm.
+ * tt_show(). Only for windows of tt_window(). The desktop decides: TT_EVENT_FULLSCREEN says when
+ * it is done. TT_ERROR_NOT_SUPPORTED: this desktop cannot do it, such as twm.
  *
- * If one place for a picture is all there is to be seen then, it has no frame and no margin, and
- * is black where the picture ends. Hide the rest with tt_set_shown(). */
+ * If one place for a picture is all there is to be seen then, it has no frame and no margin.
+ * Where the picture ends it has the darker one of the user's two colours, usually black. Hide the
+ * rest with tt_set_shown(). Menus and the line at the bottom cannot be hidden. */
 TT_PUBLIC int tt_set_fullscreen(int window, int on);
 /* 1: it does so now. 0: it does not, or not yet. */
 TT_PUBLIC int tt_fullscreen(int window);

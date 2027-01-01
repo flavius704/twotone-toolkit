@@ -1020,7 +1020,8 @@ static void x_present(int window, const char *token)
     XChangeProperty(display, owner, atoms[ANSWER], XA_INTEGER, 32, PropModeAppend, NULL, 0);
 }
 
-static int x_has_fullscreen(void) { return !lost && is_supported(NET_WM_STATE_FULLSCREEN); }
+/* If the server is lost, tt_wait() says so, and not this. */
+static int x_has_fullscreen(void) { return lost || is_supported(NET_WM_STATE_FULLSCREEN); }
 
 static void x_set_fullscreen(int window, int on)
 {

@@ -123,7 +123,7 @@ void tti_image_draw(tti_picture *picture, const tti_item *item, int state)
     (void)state;
     if (tti_layout_frame(item) > 0)
         tti_frame(picture, item->rect, tti_layout_frame(item), TTI_INK);
-    if (tti_layout_fills_screen(item)) /* nothing should shine beside it */
+    if (tti_layout_fills_screen(item)) /* little light beside it */
         tti_fill(picture, item->rect, tti_scheme_is_light() ? TTI_PAPER : TTI_INK);
     if (item->image->bits != NULL) {
         at = whole(item);
@@ -140,7 +140,7 @@ void tti_images_placed(int window)
     for (int i = tti_item_after(tti_windows[window].item); i >= 0; i = tti_item_after(i)) {
         tti_image *image = tti_items[i].image;
         tti_rect place;
-        if (image == NULL)
+        if (image == NULL || tti_input_is_left_out(i)) /* it has no place now */
             continue;
         place = tti_image_place(&tti_items[i]);
         if (place.width != image->told_width || place.height != image->told_height) {

@@ -277,6 +277,8 @@ static void choose_title(int window)
     if (w->own_title == own_title)
         return;
     w->own_title = own_title;
+    if (!own_title)
+        tti_input_title_gone(window);
     arrange(window); /* at once: the first size is being decided right now */
 }
 

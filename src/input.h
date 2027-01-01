@@ -61,6 +61,10 @@ void tti_input_show_keyboard(void);
 void tti_input_disabled(int item);
 /* The program hides this item. What is in it does not have the focus any more either. */
 void tti_input_hidden(int item);
+/* Is it in a part that the program hides, or that went away because the window is too narrow? */
+int tti_input_is_left_out(int item);
+/* The window has lost the title bar that we drew: nobody holds its close box any more. */
+void tti_input_title_gone(int window);
 
 /* TTI_PRESSED and so on, for painting an item. */
 int tti_input_state(int item);

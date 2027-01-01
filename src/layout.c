@@ -235,13 +235,16 @@ static track *tracks_of(int grid, int axis)
 /* ---- What everything needs ---- */
 
 /* What a frame, a title and so on take at both ends. */
+static int only_item(int index);
 static int is_bare(const tti_item *item);
 static int is_filled(const tti_item *window);
 static int screen_picture(const tti_item *window);
 
 static int holds_bare(const tti_item *item)
 {
-    return item->first >= 0 && is_bare(&tti_items[item->first]);
+    int only = only_item((int)(item - tti_items));
+
+    return only >= 0 && is_bare(&tti_items[only]);
 }
 
 /* Pages with tabs for documents that are all that a window holds. */
@@ -819,6 +822,21 @@ tti_rect tti_layout_bar_below(const tti_item *item)
     return rect;
 }
 
+/* The item that is all there is to be seen in another one, or -1. */
+static int only_item(int index)
+{
+    int only = -1;
+
+    for (int i = tti_items[index].first; i >= 0; i = tti_items[i].next) {
+        if (has_no_cell(&tti_items[i]) || tti_items[i].hidden)
+            continue;
+        if (only >= 0)
+            return -1;
+        only = i;
+    }
+    return only;
+}
+
 /* A table, a log or a picture that is all that a panel holds. It fills the panel, and has
  * no frame of its own. On a page of document tabs, a text area and a list, too. A scrolled
  * area without a title does the same on every page. */
@@ -829,7 +847,7 @@ static int is_bare(const tti_item *item)
 
     if (tti_layout_fills_screen(item))
         return 1;
-    if (around->first != around->last)
+    if (only_item(item->parent) != (int)(item - tti_items))
         return 0;
     if (item->kind == TTI_SCROLL)
         return around->kind == TTI_PAGE && item->text[0] == '\0';
@@ -844,21 +862,12 @@ static int screen_picture(const tti_item *window)
 {
     int only = (int)(window - tti_items);
 
-    if (!tti_windows[window->window].is_fullscreen)
+    if (!tti_windows[window->window].is_fullscreen || tti_layout_has_menus(only) ||
+        tti_windows[window->window].has_bottom_line)
         return -1;
-    while (tti_items[only].kind == TTI_WINDOW || tti_items[only].kind == TTI_GRID) {
-        int count = 0;
-        for (int i = tti_items[only].first, next; i >= 0; i = next) {
-            next = tti_items[i].next;
-            if (has_no_cell(&tti_items[i]) || tti_items[i].hidden)
-                continue;
-            count++;
-            only = i;
-        }
-        if (count != 1)
-            return -1;
-    }
-    return tti_items[only].kind == TTI_PICTURE ? only : -1;
+    while (only >= 0 && (tti_items[only].kind == TTI_WINDOW || tti_items[only].kind == TTI_GRID))
+        only = only_item(only);
+    return only >= 0 && tti_items[only].kind == TTI_PICTURE ? only : -1;
 }
 
 int tti_layout_fills_screen(const tti_item *item)
@@ -869,18 +878,9 @@ int tti_layout_fills_screen(const tti_item *item)
 
 static int is_filled(const tti_item *window)
 {
-    int count = 0;
-    int is_document = 0;
+    int only = window->kind == TTI_WINDOW ? only_item((int)(window - tti_items)) : -1;
 
-    if (window->kind != TTI_WINDOW)
-        return 0;
-    for (int i = window->first; i >= 0; i = tti_items[i].next) {
-        if (tti_item_is_menu(tti_items[i].kind))
-            continue;
-        count++;
-        is_document = tti_items[i].kind == TTI_PAGES && tti_items[i].tabs != 0;
-    }
-    return count == 1 && is_document;
+    return only >= 0 && tti_items[only].kind == TTI_PAGES && tti_items[only].tabs != 0;
 }
 
 int tti_layout_fills_window(const tti_item *pages) { return fills_window(pages); }
@@ -1018,7 +1018,7 @@ static int count_framed(int index)
     for (int i = tti_items[index].first; i >= 0; i = tti_items[i].next) {
         int kind = tti_items[i].kind;
         int inside = kind == TTI_GRID ? count_framed(i) : 1;
-        if (tti_item_is_menu(kind))
+        if (tti_item_is_menu(kind) || tti_items[i].hidden)
             continue;
         if (inside < 0 ||
             (kind != TTI_GRID && kind != TTI_PANEL && kind != TTI_SCROLL && kind != TTI_PAGES))
