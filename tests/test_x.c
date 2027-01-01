@@ -803,10 +803,12 @@ static void check_turns_while_receiving(int is_watching)
         CHECK(tt_wait(&got, 0) == 1 && got.type == TT_EVENT_DESCRIPTOR);
         CHECK(tt_unwatch(ends[0]) == 0);
     }
+    /* No waiting here: the server answered nobody until both were sent, and a later sign of it
+     * would hide that tt_wait() has forgotten something. */
     do
         while (tt_wait(&got, 0) > 0)
             last = got;
-    while (last.type != TT_EVENT_CLOSE && is_awake(IN_TIME));
+    while (last.type != TT_EVENT_CLOSE && is_awake(0));
     CHECK(last.type == TT_EVENT_CLOSE);
     close(ends[0]);
     close(ends[1]);
