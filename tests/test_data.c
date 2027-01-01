@@ -152,7 +152,7 @@ static void check_keys(const char *language, int are_names)
     static const char *const of_names[PARTS] = {"a", "B", "\xC4\x8C", "y", " ", "-", "\xFF", "0",
                                                 "0", "00", "1", "2", "7", "10", "99"};
     const char *const *parts = are_names ? of_names : any;
-    static char texts[TEXTS][80];
+    static char texts[TEXTS][400];
     const char *table[TEXTS];
     tti_keys keys;
     unsigned number = 7;
@@ -160,6 +160,10 @@ static void check_keys(const char *language, int are_names)
 
     for (int i = 0; i < TEXTS; i++) {
         char *end = texts[i];
+        if (are_names && i % 4 == 0) { /* longer than the name of a file can be */
+            memset(end, 'a', 300);
+            end += 300;
+        }
         for (int length = i % 13; length > 0; length--) {
             number = number * 1103515245u + 12345u;
             end = tti_append(end, parts[(number >> 16) % PARTS]);

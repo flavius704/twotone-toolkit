@@ -29,6 +29,10 @@ Faults and limits that we know of, as of December 2026.
   number comes back, and the program is not told.
 - **At most 8 programs at the same moment can take a large copied text or picture.** The others
   get nothing, and have to ask again. A text of some KB has no such limit.
+- **Some places have no trash.** A file is only moved to a trash on its own disk, and never copied
+  to another one. If the user may not write to the top folder of that disk, it stays where it is,
+  and the program hears why. A part of a btrfs disk, a subvolume, counts as a disk of its own: file
+  managers may not look into the trash there, but `tt_take_back()` finds what is in it.
 - **No emergency stop.** A stop button is an ordinary button that is found quickly.
 
 ## In what TT/AT stands on

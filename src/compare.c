@@ -79,7 +79,8 @@ static void write_sortable(char *to, const char *name)
 enum { NAME_ROOM = 512 };
 
 /* The name as it is sorted, in `room`, or if it is longer, in memory of its own. NULL: there
- * is none. */
+ * is none. Then this name is compared as a plain text, and beside others the order can be wrong
+ * until there is memory again. */
 static char *sortable(const char *name, char *room)
 {
     size_t size = 2 * strlen(name) + 1;

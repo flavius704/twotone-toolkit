@@ -782,7 +782,8 @@ in them, so they can move when the rows change.
 
 **Names of files** are best sorted with `tt_compare_names()`. It compares two of them, as `strcmp()`
 does, but in the order of the user's language and with the numbers by their value. The file window
-shows its names in the same order. The columns that a table sorts by itself do not do that.
+shows its names in the same order. The columns that a table sorts by itself do not do that: give
+such a column `TT_COLUMN_SORT_OWN`, and sort with this function.
 
 ```c
 if (tt_compare_names("photo2", "photo10") < 0)
@@ -887,6 +888,8 @@ int tt_ask_file(int window, int what, const char *title, const char *start, cons
 int tt_ask_font(int window, const char *title, const char *name, int size, int flags);
 int tt_answer(int question, char *buffer, int size);
 int tt_add_place(const char *folder);
+int tt_trash(const char *path, char *entry, int size);
+int tt_take_back(const char *entry);
 ```
 
 `tt_about()` shows a box with the name of your program, and you hear nothing more of it. The
@@ -965,6 +968,29 @@ while (tt_wait(&event, -1) > 0) {
 Save the name and the size, and give them back when your program runs again. If that font is gone by
 then, `tt_set_font()` takes the bundled one and returns 1. With `TT_FONT_SAME_WIDTH` the window shows
 at first only fonts whose letters all have the same width. The user can change that.
+
+**Better than a question is a way back.** `tt_trash()` moves a file or a folder to the trash of the
+desktop, and `tt_take_back()` brings it back to where it was. Then your program does not have to ask
+before it removes something:
+
+```c
+char entry[4096];
+
+if (tt_trash("/home/user/wood-elf.jpg", entry, sizeof entry) == 0)
+    puts("wood-elf.jpg is in the trash.");
+else
+    perror("It was not deleted");
+
+if (tt_take_back(entry) < 0) /* when the user presses "Undo" */
+    perror("It is still in the trash");
+```
+
+Keep `entry` for as long as the user can undo it, one for each file. Neither function ever replaces
+or deletes anything: if there is a new file with the old name by then, the other one stays in the
+trash. A file on another disk goes to the trash on that disk, so it is quick also for large files.
+Where there can be none, such as on many disks in a network, the file stays, and `errno` says why.
+It is the trash of [freedesktop.org](https://specifications.freedesktop.org/trash/latest/), which
+file managers show, too.
 
 ## 11. Pictures, colours, fonts and icons
 

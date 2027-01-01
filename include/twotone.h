@@ -683,6 +683,20 @@ TT_PUBLIC int tt_answer(int question, char *buffer, int size);
 /* Another folder in the list of places, after those of the user. Until tt_quit(). */
 TT_PUBLIC int tt_add_place(const char *folder);
 
+/* Moves a file, a folder or a link to the trash of the desktop: that of the user, or the one on
+ * the same disk. File managers show it there. Nothing is ever deleted or replaced. After an
+ * error, it is still where it was. TT_ERROR_SYSTEM: errno says why, for instance because the
+ * folder cannot be written to, or because this disk can have no trash. TT_ERROR_VALUE: it is in
+ * the trash already.
+ *
+ * entry gets what tt_take_back() needs, or it is NULL. With a size of 4096, every usual path
+ * fits. TT_ERROR_FULL: it does not fit, and the file was not moved. */
+TT_PUBLIC int tt_trash(const char *path, char *entry, int size);
+/* Brings it back to where it was. TT_ERROR_SYSTEM: errno says why, and it stays in the trash.
+ * EEXIST: something else has that name now. ENOENT: the folder is gone, or it is no longer in
+ * the trash. */
+TT_PUBLIC int tt_take_back(const char *entry);
+
 /* For a program of which one copy is enough, for each user and each display. Call this after
  * tt_init(), with a name for the program (letters, digits, '-', '_', '.'; at most 64) and the
  * files that it was started with; there may be none.

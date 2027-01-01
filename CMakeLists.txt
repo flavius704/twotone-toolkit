@@ -65,6 +65,7 @@ set(sources
     src/menu.c
     src/toolkit.c
     src/toolkit_data.c
+    src/trash.c
     src/window.c
     src/font.c
     src/font_table.c

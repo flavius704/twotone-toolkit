@@ -129,10 +129,10 @@ else:
     if result.returncode != 0:
         faults.append(f"twotone.py has other numbers:\n{result.stderr}")
 
-# A link leads to a heading or to a file.
+# A link leads to a heading or to a file. Nobody is asked about those to other places.
 headings = {re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-")
             for heading in re.findall(r"^#+ (.*)$", manual, re.MULTILINE)}
-for link in re.findall(r"\]\(([^)]+)\)", manual):
+for link in re.findall(r"\]\(([^):]+)\)", manual):
     if link.startswith("#") and link[1:] not in headings:
         faults.append(f"No heading for {link}")
     elif not link.startswith("#") and not os.path.exists(
