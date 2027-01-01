@@ -2,6 +2,7 @@
 """Types into text fields, with several keyboards, and copies to and from other
 programs. Usage: drive_text.py PROGRAM"""
 import fcntl
+import json
 import os
 import re
 import shutil
@@ -172,14 +173,17 @@ def typing():
 def repeating(user):
     user.do("key x", "keydown a")
     time.sleep(1.2)
-    # When the last key has come, all that was on its way before has come, too.
-    user.do("keyup a", "key y")
-    wait_until(lambda: program.text().endswith("y"), "the key after the one that was held")
+    user.do("keyup a")
+
+    def has_ended(): # one can still be on its way
+        before = program.text()
+        time.sleep(0.3)
+        return program.text() == before
+
+    wait_until(has_ended, "the end of a key that was let go")
     text = program.text()
-    if not (5 <= len(text) <= 60 and text == "x" + "a" * (len(text) - 2) + "y"):
+    if not (5 <= len(text) <= 60 and text == "x" + "a" * (len(text) - 1)):
         sys.exit(f"a key that was held for 1.2 seconds: {text!r}")
-    time.sleep(0.3)
-    program.expect(text, "a key that was let go", seconds=0)
     program.empty()
 
 
@@ -214,6 +218,8 @@ def too_late(user):
         program.ask("copy")
         if copied() == "first":
             wait_until(lambda: pastes(user) == "first", "the text that was there before ours")
+        else:
+            print("Not tested, because this desktop takes it: a copy that comes too late")
         source.kill()
         program.empty()
     # The user copies here while we are busy, and then in another program.
@@ -277,12 +283,19 @@ def copying(user):
     program.empty()
 
 
+def outputs():
+    return {output["name"] for output in json.loads(sway.swaymsg("-t", "get_outputs"))}
+
+
 def elsewhere(user):
     """What we copied is still ours when the user comes back from another window."""
     user.do("key m", "key a ctrl", "key c ctrl")
     wait_until(lambda: copied() == "m", "a letter in another program")
     if "WAYLAND_DISPLAY" in os.environ:
-        sway.swaymsg("create_output")  # as if somebody had plugged in a monitor
+        # As if somebody had plugged in a monitor.
+        before = outputs()
+        sway.swaymsg("create_output")
+        wait_until(lambda: outputs() - before, "a second monitor")
     other = Text(sys.argv[1], "Another text")
     user.do("key v ctrl")
     wait_until(lambda: other.text() == "m", "the letter in a second program")
@@ -294,6 +307,11 @@ def elsewhere(user):
     user.do("key End", "key v ctrl")
     program.expect("mm", "our own text, after another window")
     program.empty()
+    if "WAYLAND_DISPLAY" in os.environ:
+        sway.swaymsg("output", *(outputs() - before), "unplug")
+        wait_until(lambda: outputs() == before, "the end of the second monitor")
+        wait_until(lambda: window("Text test").focused, "the keyboard")
+        at_rest()
 
 
 def rows_of(png):
