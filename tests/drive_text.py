@@ -90,13 +90,22 @@ TAKE = ("wl-paste", "--no-newline") if MANAGER == "sway" else ("-o", "-t", "UTF8
 KINDS = ("wl-paste", "--list-types") if MANAGER == "sway" else ("-o", "-t", "TARGETS")
 
 
-def taken(selected, how=TAKE):
+def taken(selected, how=TAKE, seconds=10):
     return subprocess.run(other_program(selected, *how), env=FOREIGN, capture_output=True,
-                          timeout=10).stdout
+                          timeout=seconds).stdout
 
 
 def copied(selected=False):
     return taken(selected).decode()
+
+
+def taken_now(selected, how=TAKE):
+    """The same, or None: our program may be stopped and still have the clipboard. Who asks it
+    then gets no answer, also not when another program copies later, and has to ask again."""
+    try:
+        return taken(selected, how, 1)
+    except subprocess.TimeoutExpired:
+        return None
 
 
 def paste_into(selected, data, env=FOREIGN):
@@ -105,7 +114,7 @@ def paste_into(selected, data, env=FOREIGN):
     is_large = len(data) > 100000
     if is_large: # It is not read only to compare it. So nothing may be there before.
         paste_into(selected, b"short").kill()
-        wait_until(lambda: not taken(selected, KINDS), "an empty clipboard")
+        wait_until(lambda: taken_now(selected, KINDS) == b"", "an empty clipboard")
     how = ("wl-copy", "--foreground", "--type", "text/plain;charset=utf-8") \
         if MANAGER == "sway" else ("-quiet", "-t", "UTF8_STRING")
     process = start(other_program(selected, *how), stdin=subprocess.PIPE,
@@ -116,10 +125,10 @@ def paste_into(selected, data, env=FOREIGN):
     except BrokenPipeError:
         pass
     if is_large:
-        wait_until(lambda: re.search(b"text/plain|UTF8_STRING", taken(selected, KINDS)),
+        wait_until(lambda: re.search(b"text/plain|UTF8_STRING", taken_now(selected, KINDS) or b""),
                    "the other program")
     else:
-        wait_until(lambda: taken(selected) == data, "the text of the other program")
+        wait_until(lambda: taken_now(selected) == data, "the text of the other program")
     if MANAGER == "sway" and sway.IS_XWAYLAND:
         wait_until(lambda: sway.gives_to_x("PRIMARY" if selected else "CLIPBOARD"),
                    "Xwayland to hear of it")
@@ -265,7 +274,7 @@ def both_busy(user):
     os.kill(program.process.pid, signal.SIGSTOP)
     user.do("key c ctrl")
     os.kill(other.process.pid, signal.SIGCONT)
-    wait_until(lambda: copied() == "z", "the letter of the second program")
+    wait_until(lambda: taken_now(False) == b"z", "the letter of the second program")
     os.kill(program.process.pid, signal.SIGCONT)
     wait_until(lambda: copied() == "n", "our letter, which was copied last")
     user.do("key End", "key v ctrl")

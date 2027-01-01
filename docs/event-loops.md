@@ -71,7 +71,8 @@ until the next key or click. The reasons differ a little:
 When `tt_wait()` has returned 0, all this is done on both systems: everything is
 drawn, everything is sent, and nothing is left in memory. If something is left
 to do nevertheless, `tt_wait()` has seen to it that the descriptor of `tt_wake()`
-can be read: while a file is read, and when the server asks for another size
+can be read: while a file is read, under X while a large text or picture goes to another program
+or comes from one, and when the server asks for another size
 again and again, which Sway can do. So the program may always wait with `poll`,
 `epoll`, `kqueue` or anything else, for level or for edge.
 
@@ -97,7 +98,7 @@ even with a timeout of 0. The program never has to wait for "can be written".
   font chooser is open, when the fonts of the system are known; while a print window is
   open, when a printer has answered or a file has been saved; and while a text area reads a file
   or counts the lines of a large text, until that is finished. The same happens when there was
-  no time to draw everything, see above.
+  no time to draw everything, and under X while a large text is on its way, see above.
 - After `tt_hand_over()`, in the first copy of a program: the one where later starts knock.
 - Those given to `tt_watch()`. A program with its own loop does not need
   `tt_watch()`; it can wait on its descriptors directly. If it uses it, it must

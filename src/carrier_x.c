@@ -1673,8 +1673,10 @@ static int x_receive(void)
         while (!lost && XPending(display) > 0) {
             /* A fast program has always asked for the next part already. Without this, nobody
              * else would get a turn until all of a large text is over there. */
-            if (part_moved)
-                return 1;
+            if (part_moved) {
+                XFlush(display);
+                return lost ? TT_ERROR_SERVER_LOST : 1;
+            }
             XNextEvent(display, &event);
             if (!lost)
                 handle(&event);

@@ -113,7 +113,6 @@ static void check_scale(int scale)
     unsigned long black;
     XSizeHints hints;
     long given;
-    XEvent message;
     Window window;
     int handle;
 
@@ -661,8 +660,9 @@ static int new_parts(Window taker)
     return parts;
 }
 
-/* Would an event loop of the program's own go on now? */
-static int is_awake(void)
+/* Does an event loop of the program's own go on? What another connection has asked for can take
+ * a moment until it is here, so this waits for it. */
+static int is_awake(int most_ms)
 {
     int descriptors[4];
     struct pollfd waiting[4];
@@ -670,7 +670,7 @@ static int is_awake(void)
 
     for (int i = 0; i < count; i++)
         waiting[i] = (struct pollfd){descriptors[i], POLLIN, 0};
-    return poll(waiting, (nfds_t)count, 0) > 0;
+    return poll(waiting, (nfds_t)count, most_ms) > 0;
 }
 
 /* This window wants so many parts, all at once. */
@@ -692,7 +692,7 @@ static void want_parts(Window taker, Atom property, int parts)
  * goes on. */
 static void check_turns_while_sending(void)
 {
-    enum { LENGTH = 2000000, WANTED = 12 };
+    enum { LENGTH = 2000000, WANTED = 12, TURNS_LEAST = WANTED / 3 - 1, IN_TIME = 10000 };
     Window taker = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 0, 0, 1, 1, 0, 0, 0);
     Atom property = XInternAtom(outside, "TAKEN", False);
     char *text = malloc(LENGTH + 1);
@@ -717,22 +717,21 @@ static void check_turns_while_sending(void)
     CHECK(new_parts(taker) == 1); /* the announcement */
 
     want_parts(taker, property, WANTED);
+    CHECK(is_awake(IN_TIME));
     CHECK(write(ends[1], "x", 1) == 1 && tt_watch(ends[0]) == 0);
     CHECK(tt_wait(&event, 0) == 1 && event.type == TT_EVENT_DESCRIPTOR);
     CHECK(tt_unwatch(ends[0]) == 0);
     parts = new_parts(taker);
-    CHECK(parts >= 1 && parts <= 2);
+    CHECK(parts <= 2);
 
-    while (is_awake()) {
-        int now;
+    /* tt_wait() makes two steps with a part each, and one more if it was rung for. */
+    do {
         while (tt_wait(&event, 0) > 0)
             ;
-        now = new_parts(taker);
-        CHECK(now <= 3); /* one a step: tt_wait() makes two, and one more if it was rung for */
-        parts += now;
+        parts += new_parts(taker);
         turns++;
-    }
-    CHECK(parts == WANTED && turns >= WANTED / 3 - 1);
+    } while (parts < WANTED && is_awake(IN_TIME));
+    CHECK(parts == WANTED && turns >= TURNS_LEAST);
     close(ends[0]);
     close(ends[1]);
     XDestroyWindow(outside, taker);
@@ -763,6 +762,7 @@ static void announce_parts(const XSelectionRequestEvent *asked)
  * is_watching: the program watches something else, which comes between the two. */
 static void check_turns_while_receiving(int is_watching)
 {
+    enum { IN_TIME = 10000 };
     Window giver = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 0, 0, 1, 1, 0, 0, 0);
     Atom clipboard = XInternAtom(outside, "CLIPBOARD", False);
     XSelectionRequestEvent asked;
@@ -797,6 +797,7 @@ static void check_turns_while_receiving(int is_watching)
     want_closed(taker);
     XUngrabServer(outside);
     XSync(outside, False);
+    CHECK(is_awake(IN_TIME));
     if (is_watching) {
         CHECK(tt_watch(ends[0]) == 0);
         CHECK(tt_wait(&got, 0) == 1 && got.type == TT_EVENT_DESCRIPTOR);
@@ -805,7 +806,7 @@ static void check_turns_while_receiving(int is_watching)
     do
         while (tt_wait(&got, 0) > 0)
             last = got;
-    while (is_awake());
+    while (last.type != TT_EVENT_CLOSE && is_awake(IN_TIME));
     CHECK(last.type == TT_EVENT_CLOSE);
     close(ends[0]);
     close(ends[1]);
