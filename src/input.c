@@ -1393,8 +1393,7 @@ void tti_pointer_lost(int window)
 {
     if (!tti_pointer_holds(window))
         return;
-    tti_input_let_go(); /* where it was last */
-    tti_pointer(window, TTI_LEAVE, 0, 0, 0);
+    tti_pointer(window, TTI_LEAVE, pixel.x, pixel.y, 0); /* where it was last */
 }
 
 void tti_modifiers(int modifiers) { modifiers_down = modifiers; }
@@ -1509,10 +1508,9 @@ void tti_wheel(int window, int x, int y, int down, uint32_t time)
         }
         if (tti_items[item].kind == TTI_PAGES && tti_tabs_at(item, x, y, &page) != TTI_NO_TAB)
             tti_tabs_move(item, down);
-        if (tti_items[item].kind != TTI_SCROLL && tti_items[item].kind != TTI_AREA &&
-            tti_items[item].kind != TTI_LOG && !tti_rows_are(item))
-            continue;
-        tti_input_scroll_to(item, before + down);
+        else if (tti_items[item].kind == TTI_SCROLL || tti_items[item].kind == TTI_AREA ||
+                 tti_items[item].kind == TTI_LOG || tti_rows_are(item))
+            tti_input_scroll_to(item, before + down);
         if (tti_items[item].offset != before)
             break;
     }

@@ -1,4 +1,4 @@
-/* A picture with a context menu, and a line of help below it. Prints what it hears of the pointer.
+/* A picture with a context menu, a button to stop, and a line of help. Prints what it hears.
  * For tests/drive_pointer.py. */
 #include "twotone.h"
 
@@ -25,8 +25,10 @@ int main(void)
     if (result != 0)
         return 1;
     window = tt_window("Pointer", TT_COLOURS_2);
+    tt_menu_item(tt_menu(window, "File"), "Entry");
     picture = tt_picture(window);
     tt_set_size(picture, 300, 200);
+    tt_set_stop(tt_button(window, "Stop"), 1);
     tt_set_help(picture, "Drag me");
     tt_menu_item(tt_context_menu(picture), "Entry");
     result = tt_set_pointer(picture, 1);

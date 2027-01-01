@@ -1483,6 +1483,34 @@ static void check_wheel_over_list(void)
     hears(TT_EVENT_WHEEL, -60, over.x, over.y);
 }
 
+/* So it is with more tabs than there is room for. */
+static void check_wheel_over_tabs(void)
+{
+    int picture = tt_picture(window);
+    int pages = tt_pages(picture);
+    const tti_window *w = &tti_windows[place_of(window)];
+    tti_rect place;
+    tti_rect over;
+
+    for (int i = 0; i < 30; i++)
+        tt_page(pages, "A long name");
+    CHECK(tt_set_tabs(pages, TT_TABS_CLOSE) == 0);
+    tt_weight(picture, 1, 1);
+    CHECK(tt_set_pointer(picture, 1) == 0);
+    settle();
+    place = tti_image_place(it(picture));
+    over = tti_picture_pixels(&w->picture, it(pages)->rect);
+    over.x += over.width / 2 - place.x;
+    over.y += 20 - place.y;
+    turn_wheel(picture, over.x, over.y, 60);
+    CHECK(it(pages)->offset == 60);
+    hears_nothing();
+    turn_wheel(picture, over.x, over.y, -60);
+    turn_wheel(picture, over.x, over.y, -60);
+    CHECK(it(pages)->offset == 0);
+    hears(TT_EVENT_WHEEL, -60, over.x, over.y);
+}
+
 /* With a page goes the picture on it, also while it is held, and all that it still had to say. */
 static void check_pointer_on_page(void)
 {
@@ -1537,6 +1565,7 @@ int main(void)
     with_window(check_over_picture);
     with_window(check_pointer);
     with_window(check_wheel_over_list);
+    with_window(check_wheel_over_tabs);
     with_window(check_pointer_on_page);
     with_window(check_colours);
     check_scrolled_colours();

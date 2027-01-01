@@ -1478,14 +1478,18 @@ static void note_time(const XEvent *event)
         last_time = event->xbutton.time;
 }
 
+/* The server gives the pointer to the window in which the button goes down, until it is up again.
+ * Not while a menu has it: the press that closes the menu leaves it with nobody. */
+static int press_has_pointer;
+
 /* Our own menus grab the pointer, and that is not leaving. When others do, for instance to move
- * the window with Alt and the pointer, it is. Outside while something is held is not either: the
+ * the window with Alt and the pointer, it is. Outside while something is held is not either, if the
  * moves go on coming, and so does the release. */
 static int is_leaving(int window, const XCrossingEvent *event)
 {
     if (event->mode != NotifyNormal)
         return !menu_is_open();
-    return menu_is_open() || !(event->state & Button1Mask) || !tti_pointer_holds(window);
+    return menu_is_open() || !press_has_pointer || !tti_pointer_holds(window);
 }
 
 static void handle(XEvent *event)
@@ -1560,6 +1564,8 @@ static void handle(XEvent *event)
         tti_modifiers(modifiers_in(event->xbutton.state));
         if (event->type == ButtonPress && event->xbutton.button <= Button3)
             take_keyboard(window, event->xbutton.time);
+        if (event->type == ButtonPress && event->xbutton.button == Button1)
+            press_has_pointer = !menu_is_open();
         if (event->xbutton.button == Button1)
             tti_pointer(window, event->type == ButtonPress ? TTI_PRESS : TTI_RELEASE,
                         event->xbutton.x, event->xbutton.y, (uint32_t)event->xbutton.time);
@@ -1584,7 +1590,7 @@ static void handle(XEvent *event)
     case UnmapNotify: /* as an icon, for instance: the server takes the pointer from it */
         tti_pointer_lost(window);
         break;
-    case MotionNotify:
+    case MotionNotify: /* others, such as EnterNotify, do not know of a finger */
         if (!(event->xmotion.state & Button1Mask))
             tti_pointer_lost(window);
         tti_modifiers(modifiers_in(event->xmotion.state));
@@ -1592,8 +1598,6 @@ static void handle(XEvent *event)
                     (uint32_t)event->xmotion.time);
         break;
     case EnterNotify:
-        if (!(event->xcrossing.state & Button1Mask))
-            tti_pointer_lost(window);
         if (event->xcrossing.focus)
             tti_window_focused(window);
         break;

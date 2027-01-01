@@ -3,8 +3,8 @@
 the button down, it still belongs to the picture. Usage: drive_pointer.py PROGRAM"""
 import sys
 
-from desktop import (at_rest, close, MANAGER, move, Program, Screen, User, wait_focused, wait_until,
-                     window)
+from desktop import (at_rest, black_part, close, MANAGER, move, Program, Screen, User, wait_focused,
+                     wait_until, window, windows)
 
 OUTSIDE = 40  # so far to the left of the window
 
@@ -71,18 +71,23 @@ assert heard()[-1][4] == "ctrl", heard()
 if MANAGER == "icewm":
     import xdesktop
 
-    def line():
-        """The help, at the bottom."""
-        return Screen((left, top + height - 30, width, 28)).pixels
+    def has_help():
+        """Something is written at the bottom."""
+        rows = black_part(left + 8, top + height - 24, width - 16, 16)
+        return any(len(set(row)) > 1 for row in rows)
+
+    def look():
+        """All but the help."""
+        return Screen((left, top, width, height - 34)).pixels
 
     def count(name):
         return [each[0] for each in heard()].count(name)
 
     # The menu takes the pointer from the press. Leaving is leaving then, though the button is down.
     user.do(f"move {left - OUTSIDE} {top + y}")
-    empty = at_rest(line)
+    wait_until(lambda: not has_help(), "no help")
     user.do(f"move {left + x} {top + y}")
-    wait_until(lambda: line() != empty, "the help")
+    wait_until(has_help, "the help")
     user.do("down", "right")
     wait_until(lambda: count("release") == 2, "the end of the press at the menu")
     at_rest()
@@ -90,8 +95,18 @@ if MANAGER == "icewm":
     at_rest()
     user.do(f"move {left + x + 4} {top + y}")
     user.do(f"move {left - OUTSIDE} {top + y}")
-    wait_until(lambda: line() == empty, "no help any more")
+    wait_until(lambda: not has_help(), "no help any more")
     user.do("up")
+
+    # A button to stop takes the press that closes a menu, but nobody has the pointer then.
+    calm = at_rest(look)
+    user.click(left + 20, top + 12)
+    wait_until(lambda: look() != calm, "the menu")
+    at_rest(look)
+    user.do(f"move {left + x} {top + height - 64}", "down")
+    wait_until(lambda: len(windows()) == 1 and look() != calm, "the button is down")
+    user.do(f"move {left - OUTSIDE} {top + y}", "up")
+    wait_until(lambda: look() == calm, "the button is up again")
 
     # A window that becomes an icon loses the pointer. Back again, nothing is being dragged.
     user.do(f"move {left + x} {top + y}", "down")
@@ -99,6 +114,7 @@ if MANAGER == "icewm":
     itself = window("Pointer")
     xdesktop.tell(itself, xdesktop.d.root, "WM_CHANGE_STATE", 3)
     wait_until(lambda: count("release") == 3, "the end of the press when the window goes")
+    assert heard()[-1][1:3] == (x - edge[0], y - edge[1]), heard()  # where it was last
     user.do("up")
     xdesktop.tell(itself, xdesktop.d.root, "_NET_ACTIVE_WINDOW", 2, 0, 0)
     wait_focused("Pointer")
