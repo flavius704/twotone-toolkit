@@ -23,6 +23,10 @@ enum {
 
 void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
                       const char *text, int state);
+/* The same with a TT_SYMBOL_..., in front of the text or after it. "" is the symbol alone. */
+void tti_paint_symbol_button(tti_picture *picture, tti_rect rect, const tti_font *font,
+                             const char *text, int symbol, int is_after, int state);
+int tti_symbol_width(int symbol);
 /* As many lines as the width of rect demands. */
 void tti_paint_label(tti_picture *picture, tti_rect rect, const tti_font *font,
                      const char *text, int centred);

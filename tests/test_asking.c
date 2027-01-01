@@ -669,6 +669,81 @@ static void check_optional_height(void)
     CHECK(is_drawn_completely() && tt_close(own) == 0);
 }
 
+/* The window shows this button as it would be painted with these. */
+static int is_shown_with(int button, const char *text, int symbol, int is_after)
+{
+    const tti_picture *shown = &tti_windows[tti_window_find(window)].picture;
+    tti_rect rect = it(button)->rect;
+    tti_rect pixels = tti_picture_pixels(shown, rect);
+    tti_picture painted = {0};
+    int is_same = 1;
+
+    if (tti_picture_resize(&painted, shown->width, shown->height, shown->scale) != 0)
+        exit(2);
+    tti_paint_symbol_button(&painted, rect, it(button)->font, text, symbol, is_after, 0);
+    for (int y = pixels.y; y < pixels.y + pixels.height; y++)
+        for (int x = pixels.x; x < pixels.x + pixels.width; x++) {
+            int at = y * shown->stride + x / 8;
+            is_same &= ((shown->bits[at] ^ painted.bits[at]) >> x % 8 & 1) == 0;
+        }
+    tti_picture_free(&painted);
+    return is_same;
+}
+
+/* A button with a symbol loses its text before the window has to be wider. */
+static void check_symbols(void)
+{
+    int grid = tt_grid(window, 4);
+    int previous = tt_button(grid, "Previous");
+    int next = tt_button(grid, "Next");
+    int full = tt_button(grid, "Fullscreen");
+    int plain = tt_button(grid, "Delete");
+    int place = tti_window_find(window);
+    int least;
+
+    tt_weight(plain, 1, 0);
+    settle();
+    least = tti_windows[place].least_width;
+    CHECK(tt_set_symbol(previous, TT_SYMBOL_PREVIOUS, TT_SYMBOL_BEFORE) == 0);
+    CHECK(tt_set_symbol(next, TT_SYMBOL_NEXT, TT_SYMBOL_AFTER) == 0);
+    CHECK(tt_set_symbol(full, TT_SYMBOL_FULLSCREEN, TT_SYMBOL_ALONE) == 0);
+    CHECK(tt_set_symbol(grid, TT_SYMBOL_NEXT, TT_SYMBOL_AFTER) == TT_ERROR_HANDLE);
+    CHECK(tt_set_symbol(next, TT_SYMBOL_FULLSCREEN + 1, TT_SYMBOL_AFTER) == TT_ERROR_VALUE);
+    CHECK(tt_set_symbol(next, -1, TT_SYMBOL_AFTER) == TT_ERROR_VALUE);
+    CHECK(tt_set_symbol(next, TT_SYMBOL_NEXT, TT_SYMBOL_ALONE + 1) == TT_ERROR_VALUE);
+    CHECK(tt_set_symbol(next, TT_SYMBOL_NEXT, -1) == TT_ERROR_VALUE);
+    CHECK(tt_set_focus(plain) == 0); /* the others have no frame around them */
+    settle();
+    resize_to(window, 500, 200);
+    CHECK(!tti_windows[place].is_narrow && is_drawn_completely());
+    CHECK(it(previous)->rect.width == 8 * 8 + 8 + TTI_SYMBOL_GAP + 2 * TTI_BUTTON_PADDING);
+    CHECK(it(next)->rect.width == 4 * 8 + 8 + TTI_SYMBOL_GAP + 2 * TTI_BUTTON_PADDING);
+    CHECK(it(full)->rect.width == TTI_BUTTON_HEIGHT);
+    CHECK(is_shown_with(previous, "Previous", TT_SYMBOL_PREVIOUS, 0));
+    CHECK(is_shown_with(next, "Next", TT_SYMBOL_NEXT, 1));
+    CHECK(is_shown_with(full, "", TT_SYMBOL_FULLSCREEN, 0));
+
+    /* Only symbols, and they still can be pressed. */
+    CHECK(tti_windows[place].least_width < least);
+    resize_to(window, tti_windows[place].least_width, 200);
+    CHECK(tti_windows[place].is_narrow && is_drawn_completely());
+    CHECK(it(previous)->rect.width == TTI_BUTTON_HEIGHT);
+    CHECK(it(next)->rect.width == TTI_BUTTON_HEIGHT);
+    CHECK(is_shown_with(previous, "", TT_SYMBOL_PREVIOUS, 0));
+    CHECK(is_shown_with(next, "", TT_SYMBOL_NEXT, 0));
+    CHECK(it(plain)->rect.width >= 6 * 8 + 2 * TTI_BUTTON_PADDING);
+    point(TTI_PRESS, next);
+    point(TTI_RELEASE, next);
+    CHECK(pressed() == next);
+
+    /* Without a symbol, the text is there always. */
+    CHECK(tt_set_symbol(previous, TT_SYMBOL_NONE, 0) == 0);
+    settle();
+    CHECK(it(previous)->rect.width == 8 * 8 + 2 * TTI_BUTTON_PADDING && is_drawn_completely());
+    resize_to(window, 500, 200);
+    CHECK(!tti_windows[place].is_narrow && is_drawn_completely());
+}
+
 /* What the program hides takes no room, and nobody reaches it. */
 static void check_shown(void)
 {
@@ -947,6 +1022,7 @@ int main(void)
     with_window(check_careful);
     with_window(check_optional);
     with_window(check_optional_height);
+    with_window(check_symbols);
     with_window(check_shown);
     with_window(check_shown_even);
     with_window(check_shown_others);

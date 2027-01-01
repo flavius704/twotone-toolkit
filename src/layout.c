@@ -23,7 +23,7 @@ enum { ACROSS, DOWN };
 static int is_opening; /* the first size of a window, not its least */
 static int label_width;
 static int out_of_memory;
-static int is_narrow; /* optional items are left out */
+static int is_narrow; /* optional items are left out, and texts beside a symbol */
 
 static int greater(int a, int b) { return a > b ? a : b; }
 static int lesser(int a, int b) { return a < b ? a : b; }
@@ -437,6 +437,17 @@ tti_rect tti_layout_option(const tti_item *item, int number)
                                     limited(y), lesser(width, most), TTI_CHECK_HEIGHT});
 }
 
+static int button_width(const tti_item *item)
+{
+    int text = text_width(item->font, item->text);
+
+    if (item->symbol == TT_SYMBOL_NONE)
+        return greater(TTI_BUTTON_WIDTH_LEAST, limited(text + 2 * TTI_BUTTON_PADDING));
+    if (is_narrow || item->symbol_place == TT_SYMBOL_ALONE || item->text[0] == '\0')
+        return TTI_BUTTON_HEIGHT; /* a square */
+    return limited(tti_symbol_width(item->symbol) + TTI_SYMBOL_GAP + text + 2 * TTI_BUTTON_PADDING);
+}
+
 static int need_leaf(const tti_item *item, int axis)
 {
     switch (item->kind) {
@@ -444,8 +455,7 @@ static int need_leaf(const tti_item *item, int axis)
         if (axis == DOWN)
             return greater(TTI_BUTTON_HEIGHT,
                            item->font->height + 2 * TTI_BUTTON_PADDING_ABOVE);
-        return greater(TTI_BUTTON_WIDTH_LEAST,
-                       limited(text_width(item->font, item->text) + 2 * TTI_BUTTON_PADDING));
+        return button_width(item);
     case TTI_DISPLAY:
         return axis == DOWN ? TTI_DISPLAY_HEIGHT
                             : TTI_DISPLAY_LETTERS * tti_font_large.width +
@@ -949,12 +959,12 @@ static void need_window(int window_item, int *width, int *height)
     *height = *height > SIZE_MOST ? SIZE_MOST : *height;
 }
 
-/* Finds out if the optional items are there in so much room. The width has been measured
- * already, and is measured again if that changes something. */
+/* Finds out if the optional items, and the texts beside symbols, are there in so much room.
+ * The width has been measured already, and is measured again if that changes something. */
 static void make_room(int window_item, int width)
 {
     is_narrow = 0;
-    if (!tti_windows[tti_items[window_item].window].has_optional)
+    if (!tti_windows[tti_items[window_item].window].can_be_narrow)
         return;
     measure(window_item, ACROSS);
     if (tti_items[window_item].need_width > width) {

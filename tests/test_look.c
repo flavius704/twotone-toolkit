@@ -2,6 +2,7 @@
  * Usage: test_look STORED_DIRECTORY OUTPUT_DIRECTORY */
 #include "paint.h"
 #include "stored.h"
+#include "twotone.h"
 
 static void draw_buttons(int scale)
 {
@@ -36,6 +37,42 @@ static void draw_large_buttons(int scale)
         tti_paint_button(&picture, rect, &tti_font_large, texts[i], 0);
     }
     compare("large-buttons", &picture);
+    tti_picture_free(&picture);
+}
+
+static void draw_symbols(int scale)
+{
+    static const struct {
+        const char *text;
+        int symbol, is_after, state, width;
+    } buttons[] = {
+        {"Previous", TT_SYMBOL_PREVIOUS, 0, 0, 106},
+        {"Next", TT_SYMBOL_NEXT, 1, 0, 74},
+        {"Fullscreen", TT_SYMBOL_FULLSCREEN, 0, 0, 128},
+        {"Previous", TT_SYMBOL_PREVIOUS, 0, TTI_PRESSED, 106},
+        {"Next", TT_SYMBOL_NEXT, 1, TTI_DISABLED, 74},
+        {"Fullscreen", TT_SYMBOL_FULLSCREEN, 0, TTI_STOP | TTI_FOCUSED, 128},
+        {"", TT_SYMBOL_PREVIOUS, 0, 0, TTI_BUTTON_HEIGHT},
+        {"", TT_SYMBOL_NEXT, 0, TTI_PRESSED, TTI_BUTTON_HEIGHT},
+        {"", TT_SYMBOL_FULLSCREEN, 0, 0, TTI_BUTTON_HEIGHT},
+        /* Wider than it has to be, and two that have not enough room. */
+        {"Next", TT_SYMBOL_NEXT, 1, 0, 120},
+        {"Previous", TT_SYMBOL_PREVIOUS, 0, 0, 80},
+        {"Previous", TT_SYMBOL_PREVIOUS, 1, 0, 80},
+    };
+    tti_picture picture = {0};
+    int x = 14;
+    int y = 14;
+
+    start(&picture, 364, 238, scale);
+    for (int i = 0; i < 12; i++) {
+        tti_rect rect = {x, y, buttons[i].width, TTI_BUTTON_HEIGHT};
+        tti_paint_symbol_button(&picture, rect, &tti_font_bold, buttons[i].text,
+                                buttons[i].symbol, buttons[i].is_after, buttons[i].state);
+        x += i % 3 == 2 ? 14 - x : buttons[i].width + TTI_GAP;
+        y += i % 3 == 2 ? TTI_BUTTON_HEIGHT + TTI_GAP : 0;
+    }
+    compare("symbols", &picture);
     tti_picture_free(&picture);
 }
 
@@ -106,6 +143,7 @@ int main(int count, char **arguments)
     for (int scale = 1; scale <= 3; scale++) {
         draw_buttons(scale);
         draw_large_buttons(scale);
+        draw_symbols(scale);
         draw_displays(scale);
         draw_bars(scale);
         draw_letters(scale);

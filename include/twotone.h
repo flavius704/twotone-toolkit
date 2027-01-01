@@ -199,6 +199,11 @@ TT_PUBLIC int tt_tool_window(int window, const char *title);
  * scrolled area or a page. */
 TT_PUBLIC int tt_grid(int parent, int columns); /* 1 to 64 columns */
 TT_PUBLIC int tt_button(int parent, const char *text);
+/* A symbol on a button, beside its text or instead of it. While the window is too narrow for
+ * everything, all its buttons with a symbol show only that. */
+enum { TT_SYMBOL_NONE, TT_SYMBOL_PREVIOUS, TT_SYMBOL_NEXT, TT_SYMBOL_FULLSCREEN };
+enum { TT_SYMBOL_BEFORE, TT_SYMBOL_AFTER, TT_SYMBOL_ALONE }; /* where it is */
+TT_PUBLIC int tt_set_symbol(int button, int symbol, int place);
 /* Text to read. If there is not enough room for one line, it takes several. */
 TT_PUBLIC int tt_label(int parent, const char *text);
 /* A line that separates what is above from what is below. */

@@ -351,7 +351,8 @@ int tt_set_shown(int item, int shown);
 - A scrolled area without a title that is all a page of `tt_pages()` holds has no frame of its
   own, and its bar stands at the edge of the page. So a page with a lot in it scrolls in a small
   window.
-- `tt_set_optional()`: this item goes away while the window is too narrow for all.
+- `tt_set_optional()`: this item goes away while the window is too narrow for all. Buttons with a
+  symbol lose their text then, see `tt_set_symbol()` in [chapter 6](#6-parts-to-press-and-choose).
 - `tt_set_shown(item, 0)` hides an item with all that is in it, and 1 shows it again. While it is
   hidden, it takes no room, and neither the pointer nor a key reaches it. If it had the keyboard,
   nothing has it afterwards. The others keep their columns and rows, and in a grid whose cells are
@@ -445,6 +446,7 @@ table, a log or a picture that is alone on its page.
 
 ```c
 int tt_button(int parent, const char *text);
+int tt_set_symbol(int button, int symbol, int place);
 int tt_check(int parent, const char *text);
 int tt_options(int parent, int columns);
 int tt_dropdown(int parent);
@@ -459,6 +461,24 @@ int tt_set_range(int item, int least, int most, int step);
 
 **The frame** with a second line around it shows where the keyboard is. A chosen row is black
 while the keyboard is in its list, and has only an outline while it is elsewhere.
+
+**A symbol on a button:** `TT_SYMBOL_PREVIOUS`, `TT_SYMBOL_NEXT` or `TT_SYMBOL_FULLSCREEN`, and
+`TT_SYMBOL_NONE` takes it away. It stands in front of the text with `TT_SYMBOL_BEFORE`, behind it
+with `TT_SYMBOL_AFTER`, and instead of it with `TT_SYMBOL_ALONE`. While the window is too narrow for
+everything, all its buttons with a symbol show only that, and items with `tt_set_optional()` are
+away. In a grid, this makes room only where the columns have sizes of their own, see `tt_weight()`.
+Give each of these buttons a text in any case, and with `tt_set_help()` a line that explains it:
+
+```c
+int tools = tt_grid(window, 3);
+int previous = tt_button(tools, "Previous");
+int next = tt_button(tools, "Next");
+
+tt_set_symbol(previous, TT_SYMBOL_PREVIOUS, TT_SYMBOL_BEFORE);
+tt_set_symbol(next, TT_SYMBOL_NEXT, TT_SYMBOL_AFTER);
+tt_set_help(previous, "Shows the previous picture");
+tt_weight(tt_label(tools, ""), 1, 0);
+```
 
 A button sends `TT_EVENT_PRESS`. All others have a value, which is a whole number, and send
 `TT_EVENT_CHANGE` when the user has changed it:

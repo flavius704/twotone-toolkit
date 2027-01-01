@@ -1,5 +1,6 @@
 #include "paint.h"
 #include "look.h"
+#include "twotone.h"
 
 #include <string.h>
 
@@ -55,22 +56,15 @@ static void focus_frame(tti_picture *picture, tti_rect rect)
                    TTI_FOCUS_INNER_CORNER_ROWS, TTI_PAPER);
 }
 
-void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
-                      const char *text, int state)
+/* A button without its text. Returns the colour for what is on it. */
+static int empty_button(tti_picture *picture, tti_rect rect, int state)
 {
     int pressed = (state & TTI_PRESSED) != 0;
     int stop = (state & TTI_STOP) != 0;
     int disabled = (state & TTI_DISABLED) != 0;
     /* A pressed stop button turns white, so that you see that the press arrived. */
     int inside = !disabled && pressed != stop ? TTI_INK : TTI_PAPER;
-    tti_rect room;
 
-    rect = tti_rect_sane(rect);
-    room = tti_rect_sane(tti_rect_grown(rect, -TTI_BORDER));
-    if (stop) /* keep off the white line */
-        room = tti_rect_sane(tti_rect_grown(room, -2 * TTI_STOP_LINE));
-    if (tti_text_width(font, text) > room.width || font->height > room.height)
-        font = &tti_font_bold;
     if (state & TTI_FOCUSED)
         focus_frame(picture, rect);
     if (disabled) {
@@ -91,8 +85,29 @@ void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
                            TTI_CORE_CORNER_ROWS, TTI_INK);
         }
     }
-    tti_paint_text(picture, room, font, text, TTI_IN_MIDDLE,
-                   inside == TTI_INK ? TTI_PAPER : TTI_INK);
+    return inside == TTI_INK ? TTI_PAPER : TTI_INK;
+}
+
+static tti_rect inside_of_button(tti_rect rect, int state)
+{
+    rect = tti_rect_sane(tti_rect_grown(rect, -TTI_BORDER));
+    if (state & TTI_STOP) /* keep off the white line */
+        rect = tti_rect_sane(tti_rect_grown(rect, -2 * TTI_STOP_LINE));
+    return rect;
+}
+
+void tti_paint_button(tti_picture *picture, tti_rect rect, const tti_font *font,
+                      const char *text, int state)
+{
+    tti_rect room;
+    int colour;
+
+    rect = tti_rect_sane(rect);
+    room = inside_of_button(rect, state);
+    if (tti_text_width(font, text) > room.width || font->height > room.height)
+        font = &tti_font_bold;
+    colour = empty_button(picture, rect, state);
+    tti_paint_text(picture, room, font, text, TTI_IN_MIDDLE, colour);
 }
 
 static int label_step(const tti_font *font, int centred)
@@ -580,6 +595,49 @@ void tti_paint_tabs_arrow(tti_picture *picture, tti_rect rect, int is_left, int 
     if (is_seen)
         arrow_lines(picture, (tti_rect){rect.y, rect.x, rect.height, rect.width}, !is_left,
                     colour, 1);
+}
+
+int tti_symbol_width(int symbol) { return symbol == TT_SYMBOL_FULLSCREEN ? 14 : 8; }
+
+static void paint_symbol(tti_picture *picture, tti_rect box, int symbol, int colour)
+{
+    static const char *const corners[TTI_SYMBOL_HEIGHT] = {
+        "#####    #####", "#####    #####", "##          ##", "##          ##",
+        "##          ##", "",               "",               "##          ##",
+        "##          ##", "##          ##", "#####    #####", "#####    #####"};
+
+    if (symbol == TT_SYMBOL_FULLSCREEN)
+        tti_paint_drawing(picture, box.x, box.y, corners, TTI_SYMBOL_HEIGHT, colour);
+    else
+        arrow_lines(picture, turned(box, 1), symbol == TT_SYMBOL_NEXT, colour, 1);
+}
+
+void tti_paint_symbol_button(tti_picture *picture, tti_rect rect, const tti_font *font,
+                             const char *text, int symbol, int is_after, int state)
+{
+    tti_rect room;
+    tti_rect box = {0, 0, tti_symbol_width(symbol), TTI_SYMBOL_HEIGHT};
+    int gap = text[0] != '\0' ? TTI_SYMBOL_GAP : 0;
+    int colour;
+    int64_t rest;
+
+    rect = tti_rect_sane(rect);
+    room = inside_of_button(rect, state);
+    colour = empty_button(picture, rect, state);
+    if (font->height > room.height)
+        font = &tti_font_bold;
+    rest = room.width - box.width - gap - tti_text_width(font, text);
+    if (rest > 0) {
+        room.x += (int)rest / 2;
+        room.width -= (int)rest;
+    }
+    box.x = is_after ? room.x + room.width - box.width : room.x;
+    box.y = room.y + (room.height - box.height) / 2;
+    if (box.width <= room.width && box.height <= room.height)
+        paint_symbol(picture, box, symbol, colour);
+    room.x += is_after ? 0 : box.width + gap;
+    room.width -= box.width + gap;
+    tti_paint_text(picture, tti_rect_sane(room), font, text, TTI_AT_LEFT, colour);
 }
 
 void tti_paint_submenu(tti_picture *picture, tti_rect rect, const char *text, int indent,

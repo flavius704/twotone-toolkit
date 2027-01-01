@@ -303,3 +303,4 @@ that when more features come.
 | At the end of M9 | 551,768 | 539 |
 | With fullscreen, hidden items, and items on a picture | 559,992 | 547 |
 | With the pointer and the wheel on a picture | 559,992 | 547 |
+| With symbols on buttons | 564,088 | 551 |

@@ -379,6 +379,7 @@ static void call_something(void)
     case 15: check(tt_set_enabled(any_handle(), below(4))); break;
     case 16:
         check(tt_set_stop(any_handle(), below(3) - 1));
+        check(tt_set_symbol(any_handle(), below(5), below(4)));
         check(tt_set_colours(any_handle(), below(9) ? below(1 << 24) : any_number(),
                              below(9) ? below(1 << 24) : any_number()));
         break;

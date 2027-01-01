@@ -39,8 +39,8 @@ typedef struct {
     char *notice;         /* and at its right, on black */
     const char *explained; /* the text that was drawn there last */
     int hovered;          /* what the pointer is over, if there is that line; or -1 */
-    int has_optional;     /* tt_set_optional() was used */
-    int is_narrow;        /* and those items are not there now */
+    int can_be_narrow;    /* tt_set_optional() or tt_set_symbol() was used */
+    int is_narrow;        /* those items are not there now, and those texts neither */
     int placed_x, placed_y; /* of a menu: where it is in its owner, logical units */
 } tti_window;
 

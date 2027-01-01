@@ -370,14 +370,24 @@ static void draw_dropdown(tti_picture *picture, const tti_item *item, int state)
     tti_paint_dropdown(picture, item->rect, text, state);
 }
 
+static void draw_button(tti_picture *picture, const tti_item *item, int state)
+{
+    int place = tti_windows[item->window].is_narrow ? TT_SYMBOL_ALONE : item->symbol_place;
+
+    if (item->symbol == TT_SYMBOL_NONE)
+        tti_paint_button(picture, item->rect, item->font, item->text, state);
+    else
+        tti_paint_symbol_button(picture, item->rect, item->font,
+                                place == TT_SYMBOL_ALONE ? "" : item->text, item->symbol,
+                                place == TT_SYMBOL_AFTER, state);
+}
+
 static void draw_item(tti_picture *picture, const tti_item *item, int state)
 {
     char shortcut[TTI_SHORTCUT_SIZE];
 
     switch (item->kind) {
-    case TTI_BUTTON:
-        tti_paint_button(picture, item->rect, item->font, item->text, state);
-        break;
+    case TTI_BUTTON: draw_button(picture, item, state); break;
     case TTI_DISPLAY: tti_paint_display(picture, item->rect, item->text); break;
     case TTI_LABEL:
         tti_paint_label(picture, item->rect, item->font, item->text, item->centred);

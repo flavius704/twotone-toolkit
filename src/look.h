@@ -32,6 +32,8 @@ enum {
     TTI_BUTTON_PADDING = 12,
     TTI_BUTTON_PADDING_ABOVE = 6, /* ours, for letters higher than the usual 32 */
     TTI_BUTTON_WIDTH_LEAST = 60, /* like the arrow buttons in the reference */
+    TTI_SYMBOL_GAP = 10, /* between the symbol and the text of a button */
+    TTI_SYMBOL_HEIGHT = 12,
 
     /* The reference has no such item: our own numbers. */
     TTI_DISPLAY_HEIGHT = 54,

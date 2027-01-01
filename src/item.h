@@ -75,6 +75,7 @@ typedef struct {
 
     const tti_font *font;
     int disabled, stop, centred;
+    int symbol, symbol_place; /* of a button: tt_set_symbol() */
     int is_plain;   /* a number without the two buttons */
     int beside, beside_entry; /* of options: a handle, what stands behind one of them */
     int stands_behind;        /* and of that item: the options, a handle; or 0 */

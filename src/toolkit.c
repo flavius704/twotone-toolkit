@@ -443,7 +443,7 @@ int tt_set_optional(int handle, int optional)
     if (tti_items[item].parent < 0 || tti_items[tti_items[item].parent].kind != TTI_GRID)
         return TT_ERROR_HANDLE;
     tti_items[item].optional = optional != 0;
-    tti_windows[tti_items[item].window].has_optional = 1;
+    tti_windows[tti_items[item].window].can_be_narrow = 1;
     tti_window_arrange(tti_items[item].window);
     return 0;
 }
@@ -871,6 +871,22 @@ int tt_set_stop(int handle, int stop)
         return item;
     tti_items[item].stop = stop != 0;
     tti_input_changed(item);
+    return 0;
+}
+
+int tt_set_symbol(int button, int symbol, int place)
+{
+    int item = tti_find_kind(button, TTI_BUTTON);
+
+    if (item < 0)
+        return item;
+    if (symbol < TT_SYMBOL_NONE || symbol > TT_SYMBOL_FULLSCREEN || place < TT_SYMBOL_BEFORE ||
+        place > TT_SYMBOL_ALONE)
+        return TT_ERROR_VALUE;
+    tti_items[item].symbol = symbol;
+    tti_items[item].symbol_place = place;
+    tti_windows[tti_items[item].window].can_be_narrow = 1;
+    tti_window_arrange(tti_items[item].window);
     return 0;
 }
 
