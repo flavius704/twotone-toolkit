@@ -1372,6 +1372,8 @@ void tti_pointer(int window, int what, int x, int y, uint32_t time)
     tti_event_time(time);
     if (what != TTI_MOVE)
         alt_alone = 0;
+    if (what == TTI_PRESS)
+        pressed.time = 0; /* an open menu may take this one */
     if (tti_windows[window].kind != TTI_MENU)
         hover(window, what, x, y);
     if (what == TTI_PRESS && tti_menu_window() >= 0 && is_on_stop(window, x, y))
@@ -1385,8 +1387,10 @@ void tti_pointer(int window, int what, int x, int y, uint32_t time)
 
 int tti_pointer_holds(int window)
 {
+    /* While a menu is open, only the scroll bar of a list can be held. */
     return closing.window == window ||
-           (held.item >= 0 && tti_items[held.item].window == window);
+           (held.item >= 0 &&
+            (tti_items[held.item].window == window || tti_windows[window].kind == TTI_MENU));
 }
 
 void tti_pointer_lost(int window)

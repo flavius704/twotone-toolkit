@@ -4,7 +4,7 @@ the button down, it still belongs to the picture. Usage: drive_pointer.py PROGRA
 import sys
 
 from desktop import (at_rest, black_part, close, MANAGER, move, Program, Screen, User, wait_focused,
-                     wait_until, window, windows)
+                     wait_shown, wait_until, window)
 
 OUTSIDE = 40  # so far to the left of the window
 
@@ -76,9 +76,13 @@ if MANAGER == "icewm":
         rows = black_part(left + 8, top + height - 24, width - 16, 16)
         return any(len(set(row)) > 1 for row in rows)
 
-    def look():
-        """All but the help."""
-        return Screen((left, top, width, height - 34)).pixels
+    def button():
+        """What the button to stop looks like."""
+        return Screen((left + 20, top + height - 90, width - 40, 50)).pixels
+
+    def entries():
+        """Of an open menu or list, in front of the picture."""
+        return Screen((left + 20, top + 36, width - 50, 120)).pixels
 
     def count(name):
         return [each[0] for each in heard()].count(name)
@@ -99,14 +103,55 @@ if MANAGER == "icewm":
     user.do("up")
 
     # A button to stop takes the press that closes a menu, but nobody has the pointer then.
-    calm = at_rest(look)
-    user.click(left + 20, top + 12)
-    wait_until(lambda: look() != calm, "the menu")
-    at_rest(look)
-    user.do(f"move {left + x} {top + height - 64}", "down")
-    wait_until(lambda: len(windows()) == 1 and look() != calm, "the button is down")
-    user.do(f"move {left - OUTSIDE} {top + y}", "up")
-    wait_until(lambda: look() == calm, "the button is up again")
+    calm = at_rest(button)
+    closed = at_rest(entries)
+    to_button = f"move {left + x} {top + height - 64}"
+    to_menu = f"move {left + 20} {top + 12}"
+    away = f"move {left - OUTSIDE} {top + y}"
+    user.do(to_menu, "down", "up")
+    wait_until(lambda: entries() != closed, "the menu")
+    user.do(to_button, "down")
+    wait_until(lambda: button() != calm, "the button is down")
+    user.do(away, "up")
+    wait_until(lambda: button() == calm, "the button is up again")
+
+    # So it is, too, if the program only hears of the press when the menu is closed already.
+    at_rest()
+    user.do(to_menu, "down", "up")
+    wait_until(lambda: entries() != closed, "the menu again")
+    program.pause(0, lambda: user.do(f"move {left + x} {top + 24}", "down", "up",
+                                     to_button, "down", away))
+    wait_until(lambda: entries() == closed, "no menu any more")
+    wait_until(lambda: button() == calm, "the button is up although we were busy")
+    user.do("up")
+
+    # Both presses while the program is busy: the menu has just opened when the second one comes.
+    program.pause(0, lambda: user.do(to_menu, "down", "up", to_button, "down"))
+    wait_until(lambda: button() != calm, "the button is down after we were busy")
+    user.do("up")
+    wait_until(lambda: count("stop") == 1, "to stop")
+    wait_shown("Tool")
+    move(window("Tool"), left + width + 40, top)
+    at_rest()
+
+    # The scroll bar of an open list stays held outside, too.
+    closed = at_rest(entries)
+    user.click(left + width - 30, top + height - 124)
+    wait_until(lambda: entries() != closed, "the list")
+    first = at_rest(entries)
+    user.do(f"move {left + width - 29} {top - 40}", "down", f"move {left + width + 20} {top - 40}",
+            f"move {left + width + 20} {top + 20}")
+    wait_until(lambda: entries() != first, "the list moves")
+    second = at_rest(entries)
+    user.do(f"move {left + width + 60} {top + 60}")  # over the other window
+    user.do(f"move {left + width + 20} {top + 60}")
+    wait_until(lambda: entries() != second, "the list moves on")
+    user.do(f"move {left + width + 60} {top + 60}", "up")
+    third = at_rest(entries)
+    user.do(f"move {left + width - 29} {top + 100}")
+    assert at_rest(entries) == third, "the list moves with the button up"
+    user.do("key Escape")
+    wait_until(lambda: entries() == closed, "no list any more")
 
     # A window that becomes an icon loses the pointer. Back again, nothing is being dragged.
     user.do(f"move {left + x} {top + y}", "down")
@@ -124,20 +169,36 @@ if MANAGER == "icewm":
     hears("move", x + 20, y)
     assert count("drag") == drags, heard()
 
-    # Only its frame goes, and nobody tells the window. It finds out when the pointer is back.
+    # Only its frame goes, and nobody tells the window. It finds out at the next press, or when the
+    # pointer moves.
     frame = next(each for each in xdesktop.d.children(xdesktop.d.root)
                  if xdesktop.NUMBER(itself.id).value ==
                  getattr(xdesktop.programs_window(each), "value", None))
     user.do("down")
     wait_until(lambda: count("press") == 4, "the fourth press")
-    xdesktop.d.x.XUnmapWindow(xdesktop.d.display, frame)
-    xdesktop.d.sync()
-    user.do("up", f"move {left - OUTSIDE} {top + y}")
-    xdesktop.d.x.XMapWindow(xdesktop.d.display, frame)
-    xdesktop.d.sync()
+
+    def show_frame(shown):
+        (xdesktop.d.x.XMapWindow if shown else xdesktop.d.x.XUnmapWindow)(xdesktop.d.display, frame)
+        xdesktop.d.sync()
+
+    show_frame(False)
+    user.do("up", f"move {left + x + 25} {top + y}")
+    show_frame(True)
+    user.do("down")
+    wait_until(lambda: count("press") == 5, "the fifth press")
+    assert [each[:2] for each in heard()[-3:]] == [
+        ("press", x + 20 - edge[0]), ("release", x + 20 - edge[0]), ("press", x + 25 - edge[0])
+    ], heard()
+    show_frame(False)
+    other = window("Tool")
+    user.do("up", f"move {other.x + 20} {other.y + 20}")
+    wait_until(lambda: count("release") == 5, "the end of the press in another window")
+    # Where it was last in its own window.
+    assert heard()[-1][1:3] == (x + 25 - edge[0], y - edge[1]), heard()
+    show_frame(True)
     user.do(f"move {left + x + 30} {top + y}")
     hears("move", x + 30, y)
-    assert count("release") == 4 and count("drag") == drags, heard()
+    assert count("release") == 5 and count("drag") == drags, heard()
 
 # All servers on this computer take our clock.
 assert all(line.endswith(" aged") for line in program.read().split("\n")

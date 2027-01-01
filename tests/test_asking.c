@@ -161,6 +161,14 @@ static void check_context(void)
     tti_pointer(tti_window_find(window), TTI_RELEASE, row.x + 32, row.y + 5, 9900);
     CHECK(tti_menu_window() >= 0);
     tti_menu_close();
+    /* Pressed twice, but only for a short time. The second one closes a menu. */
+    tti_pointer(tti_window_find(window), TTI_PRESS, row.x + 30, row.y + 5, 11000);
+    tti_pointer(tti_window_find(window), TTI_RELEASE, row.x + 30, row.y + 5, 11100);
+    key(window, TT_KEY_MENU, 0);
+    CHECK(tti_menu_window() >= 0);
+    tti_pointer(tti_window_find(window), TTI_PRESS, row.x + 30, row.y + 5, 13000);
+    tti_pointer(tti_window_find(window), TTI_RELEASE, row.x + 30, row.y + 5, 13100);
+    CHECK(tti_menu_window() < 0);
     last(0);
     tti_pointer(tti_window_find(window), TTI_PRESS, at.x, at.y, 15000);
     tti_pointer(tti_window_find(window), TTI_RELEASE, at.x, at.y, 19000);
