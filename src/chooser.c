@@ -371,7 +371,7 @@ static void sort_table(tti_chooser *chooser)
         order[i] = i;
     sorting = chooser;
     sorting_by = tt_sorted(chooser->table, &sorting_down);
-    tti_keys_make(&sorting_keys, chooser->row_count, name_in_row, chooser);
+    tti_keys_make(&sorting_keys, chooser->row_count, name_in_row, chooser, 1);
     qsort(order, (size_t)chooser->row_count, sizeof *order, compare_rows);
     tti_keys_free(&sorting_keys);
     tt_set_order(chooser->table, order, chooser->row_count);

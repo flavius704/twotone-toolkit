@@ -17,12 +17,14 @@ int tti_compare_texts(const char *a, const char *b);
 typedef struct {
     char *bytes; /* NULL: no keys */
     size_t *starts;
+    int are_names;
 } tti_keys;
-/* text_of() says what the text with this number is, from 0 to count - 1. */
+/* text_of() says what the text with this number is, from 0 to count - 1. are_names: they are
+ * sorted as tt_compare_names() does it. */
 void tti_keys_make(tti_keys *keys, int count, const char *(*text_of)(const void *all, int number),
-                   const void *all);
+                   const void *all, int are_names);
 void tti_keys_free(tti_keys *keys);
-/* Like tti_compare_texts() of both texts. */
+/* Like tti_compare_texts() of both texts, or tt_compare_names(). */
 int tti_keys_compare(const tti_keys *keys, int a, const char *text_a, int b, const char *text_b);
 
 /* The numbers at the beginning, with comma or point. What is no number comes last. */

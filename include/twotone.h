@@ -372,6 +372,11 @@ TT_PUBLIC int tt_sorted(int table, int *descending);
 /* Lists, and tables that are not sorted by text or number: shows the entries in the order
  * of these numbers. There have to be as many as there are entries, each one once. */
 TT_PUBLIC int tt_set_order(int item, const int *entries, int count);
+/* Which of two names of files comes first, for your own sorting: less than 0 if it is a, more
+ * than 0 if it is b, and 0 only if both are the same. As the user's language has it, but with
+ * the numbers in them by their value: photo2 comes before photo10. The file window has the same
+ * order. UTF-8; NULL is an empty name. */
+TT_PUBLIC int tt_compare_names(const char *a, const char *b);
 
 /* Lists and tables: with the arrow keys the user only looks around. A row is chosen with
  * Enter, Space or a click. For lists where choosing already does something. If several

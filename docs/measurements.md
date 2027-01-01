@@ -152,6 +152,11 @@ One column of a table with short names, in Lithuanian or English (American):
 
 Without enough memory for the keys it takes as long as before, with the same result.
 
+Since 2027-01-02 the file window sorts the numbers in names by their value. On the owner's PC,
+10,000 names with two numbers each take 15 ms of processor time instead of 10, and 100,000 take
+170 ms instead of 115. Where the system does not know the language there are no keys: 66 ms instead
+of 28, and 0.5 s instead of 0.3 to 0.4.
+
 ## Text areas with large texts, 2026-12-30
 
 `tools/measure-large.sh BUILD x|wayland` on the owner's PC. The window has 900 x 700 pixels.

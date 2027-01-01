@@ -423,6 +423,44 @@ static void check_strange_names(void)
     CHECK(rmdir(in_root("strange")) == 0);
 }
 
+/* Numbers by their value, for files and folders, in both directions. */
+static void check_numbers(void)
+{
+    static const char *const files[] = {"photo10.jpg", "photo2.jpg", "photo1.jpg", "Photo3.jpg"};
+    static const char *const folders[] = {"2025-10", "2025-9"};
+    char path[60];
+    tti_rect heading;
+    int question;
+
+    CHECK(mkdir(in_root("numbers"), 0700) == 0);
+    for (int i = 0; i < 4; i++) {
+        snprintf(path, sizeof path, "numbers/%s", files[i]);
+        make_file(path, 0);
+    }
+    for (int i = 0; i < 2; i++) {
+        snprintf(path, sizeof path, "numbers/%s", folders[i]);
+        CHECK(mkdir(in_root(path), 0700) == 0);
+    }
+    question = tt_ask_file(window, TT_FILE_OPEN, "Open", in_root("numbers/"), NULL);
+    CHECK(shows(question, "[ 2025-9 ]|[ 2025-10 ]|photo1.jpg|photo2.jpg|Photo3.jpg|photo10.jpg"));
+    heading = tti_rows_heading(it(table_of(question)), 0);
+    tti_pointer(place_of(question), TTI_PRESS, heading.x + 20, heading.y + 5, 0);
+    tti_pointer(place_of(question), TTI_RELEASE, heading.x + 20, heading.y + 5, 0);
+    CHECK(shows(question, "[ 2025-10 ]|[ 2025-9 ]|photo10.jpg|Photo3.jpg|photo2.jpg|photo1.jpg"));
+    key(question, TT_KEY_ESCAPE, 0);
+    CHECK(is_answered() && answer.value == 0);
+    settle();
+    for (int i = 0; i < 4; i++) {
+        snprintf(path, sizeof path, "numbers/%s", files[i]);
+        unlink(in_root(path));
+    }
+    for (int i = 0; i < 2; i++) {
+        snprintf(path, sizeof path, "numbers/%s", folders[i]);
+        rmdir(in_root(path));
+    }
+    CHECK(rmdir(in_root("numbers")) == 0);
+}
+
 /* Links: what is looked at is what will be opened. */
 static void check_links(void)
 {
@@ -1038,6 +1076,7 @@ int main(void)
     CHECK(mkdir(in_root("locked"), 0) == 0);
     check_names();
     check_strange_names();
+    check_numbers();
     check_links();
     check_saving();
     check_new_folder();

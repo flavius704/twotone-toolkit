@@ -144,11 +144,14 @@ static const char *in_table(const void *texts, int number)
 }
 
 /* The prepared keys say the same as the comparison, for each pair, also of broken texts. */
-static void check_keys(const char *language)
+static void check_keys(const char *language, int are_names)
 {
-    static const char *const parts[] = {"a", "B", "\xC4\x8C", "\xC5\xA1", "y", "i", " ", "-", "7",
-                                        "10", "\xFF", "\xE4\xBA\x9C", "\xD0\x96", "_", ""};
-    enum { TEXTS = 300, PARTS = sizeof parts / sizeof *parts };
+    enum { TEXTS = 300, PARTS = 15 };
+    static const char *const any[PARTS] = {"a", "B", "\xC4\x8C", "\xC5\xA1", "y", "i", " ", "-",
+                                           "7", "10", "\xFF", "\xE4\xBA\x9C", "\xD0\x96", "_", ""};
+    static const char *const of_names[PARTS] = {"a", "B", "\xC4\x8C", "y", " ", "-", "\xFF", "0",
+                                                "0", "00", "1", "2", "7", "10", "99"};
+    const char *const *parts = are_names ? of_names : any;
     static char texts[TEXTS][80];
     const char *table[TEXTS];
     tti_keys keys;
@@ -165,17 +168,53 @@ static void check_keys(const char *language)
     }
     setenv("LC_ALL", language, 1);
     tti_compare_stop();
-    tti_keys_make(&keys, TEXTS, in_table, table);
+    tti_keys_make(&keys, TEXTS, in_table, table, are_names);
     CHECK(strcmp(language, "C") != 0 || keys.bytes == NULL);
     for (int a = 0; a < TEXTS; a++)
         for (int b = 0; b < TEXTS; b++) {
             int with = tti_keys_compare(&keys, a, table[a], b, table[b]);
-            int without = tti_compare_texts(table[a], table[b]);
+            int without = are_names ? tt_compare_names(table[a], table[b])
+                                    : tti_compare_texts(table[a], table[b]);
             wrong += (with < 0) != (without < 0) || (with > 0) != (without > 0);
         }
     CHECK(wrong == 0);
-    printf("%s: %s keys, %d wrong\n", language, keys.bytes == NULL ? "no" : "with", wrong);
+    printf("%s, %s: %s keys, %d wrong\n", language, are_names ? "names" : "texts",
+           keys.bytes == NULL ? "no" : "with", wrong);
     tti_keys_free(&keys);
+}
+
+/* Names of files: the numbers in them by their value, in each language. */
+static void check_names(const char *language)
+{
+    static const char *const names[] = {
+        "", "0", "1", "01b", "2", "10", "99999999999999999999", "100000000000000000000",
+        "photo", "photo1", "photo1a", "photo002", "photo02", "photo2", "photo02b", "photo2c",
+        "photo9.jpg", "photo10_2.jpg", "photo10_10.jpg", "photo100.jpg",
+        "Resume 9", "r\xC3\xA9sum\xC3\xA9 10", "resume 11", "zebra"};
+    enum { NAMES = sizeof names / sizeof *names };
+    static char longer[3][1000];
+
+    setenv("LC_ALL", language, 1);
+    tti_compare_stop();
+    for (int a = 0; a < NAMES; a++)
+        for (int b = 0; b < NAMES; b++) {
+            int result = tt_compare_names(names[a], names[b]);
+            if ((result < 0) != (a < b) || (result == 0) != (a == b))
+                fprintf(stderr, "%s: \"%s\" and \"%s\"\n", language, names[a], names[b]);
+            CHECK((result < 0) == (a < b) && (result == 0) == (a == b));
+        }
+    CHECK(tt_compare_names(NULL, NULL) == 0 && tt_compare_names(NULL, "") == 0);
+    CHECK(tt_compare_names(NULL, "a") < 0 && tt_compare_names("a", NULL) > 0);
+    CHECK(tt_compare_names("a\xFF" "10", "a\xFF" "2") > 0);
+
+    /* Longer than any file's name: 999 nines, 998 nines, and 1 with 997 zeros. */
+    memset(longer[0], '9', 999);
+    memset(longer[1], '9', 998);
+    memset(longer[2], '0', 998);
+    longer[2][0] = '1';
+    CHECK(tt_compare_names(longer[0], longer[1]) > 0);
+    CHECK(tt_compare_names(longer[2], longer[1]) < 0);
+    CHECK(tt_compare_names("2", longer[2]) < 0);
 }
 
 static void check_languages(void)
@@ -204,9 +243,12 @@ static void check_languages(void)
     } else {
         printf("Lithuanian is not installed: not tested.\n");
     }
-    check_keys("C");
-    check_keys("en_US.UTF-8");
-    check_keys("lt_LT.UTF-8");
+    for (int i = 0; i < 3; i++) {
+        static const char *const names[] = {"C", "en_US.UTF-8", "lt_LT.UTF-8"};
+        check_keys(names[i], 0);
+        check_keys(names[i], 1);
+        check_names(names[i]);
+    }
 #ifdef TWOTONE_HAS_STRCOLL_L
     /* All capitals come first there, and still it is an order of its own. Not everybody has
      * these; then ours is as good. */

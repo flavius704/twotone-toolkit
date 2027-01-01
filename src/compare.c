@@ -1,5 +1,6 @@
 #include "compare.h"
 #include "font.h"
+#include "twotone.h"
 
 #include <langinfo.h>
 #include <locale.h>
@@ -43,6 +44,69 @@ static int compare_letters(const char *a, const char *b)
     if (*first != '\0' || *second != '\0')
         return *first == '\0' ? -1 : 1;
     return strcmp(a, b);
+}
+
+/* ---- Names with numbers in them ---- */
+
+static int is_digit(char sign) { return sign >= '0' && sign <= '9'; }
+
+/* A language sorts digit by digit, so a shorter number has to begin with a smaller digit. A
+ * number with n digits gets n - 1 nines and a zero before it, and loses the zeros it began
+ * with: 2 is 02, 10 is 9010, 200 is 990200. Everything else stays, and the language still sees
+ * the whole name. */
+static void write_sortable(char *to, const char *name)
+{
+    while (*name != '\0') {
+        size_t length = 0;
+        if (!is_digit(*name)) {
+            *to++ = *name++;
+            continue;
+        }
+        while (*name == '0' && is_digit(name[1]))
+            name++;
+        while (is_digit(name[length]))
+            length++;
+        memset(to, '9', length - 1);
+        to[length - 1] = '0';
+        memcpy(to + length, name, length);
+        to += 2 * length;
+        name += length;
+    }
+    *to = '\0';
+}
+
+/* Enough for the name of a file, which has up to 255 bytes. */
+enum { NAME_ROOM = 512 };
+
+/* The name as it is sorted, in `room`, or if it is longer, in memory of its own. NULL: there
+ * is none. */
+static char *sortable(const char *name, char *room)
+{
+    size_t size = 2 * strlen(name) + 1;
+    char *result = size <= NAME_ROOM ? room : malloc(size);
+
+    if (result != NULL)
+        write_sortable(result, name);
+    return result;
+}
+
+int tt_compare_names(const char *a, const char *b)
+{
+    char room_a[NAME_ROOM];
+    char room_b[NAME_ROOM];
+    const char *name_a = a == NULL ? "" : a;
+    const char *name_b = b == NULL ? "" : b;
+    char *first = sortable(name_a, room_a);
+    char *second = sortable(name_b, room_b);
+    int result = 0;
+
+    if (first != NULL && second != NULL)
+        result = tti_compare_texts(first, second);
+    if (first != room_a)
+        free(first);
+    if (second != room_b)
+        free(second);
+    return result != 0 ? result : tti_compare_texts(name_a, name_b); /* 7 and 007 */
 }
 
 /* ---- The order of the user's language ---- */
@@ -134,7 +198,7 @@ int tti_compare_texts(const char *a, const char *b)
 static const char VALID = 1, BROKEN = 2;
 
 /* Adds a key at *used, and makes more room when there is not enough. 0, or -1. */
-static int add_key(tti_keys *keys, size_t *used, size_t *size, const char *text)
+static int add_text(tti_keys *keys, size_t *used, size_t *size, const char *text)
 {
     int is_right = is_valid(text);
 
@@ -161,13 +225,29 @@ static int add_key(tti_keys *keys, size_t *used, size_t *size, const char *text)
     }
 }
 
+static int add_key(tti_keys *keys, size_t *used, size_t *size, const char *text)
+{
+    char room[NAME_ROOM];
+    char *name;
+    int result = -1;
+
+    if (!keys->are_names)
+        return add_text(keys, used, size, text);
+    name = sortable(text, room);
+    if (name != NULL)
+        result = add_text(keys, used, size, name);
+    if (name != room)
+        free(name);
+    return result;
+}
+
 void tti_keys_make(tti_keys *keys, int count, const char *(*text_of)(const void *all, int number),
-                   const void *all)
+                   const void *all, int are_names)
 {
     size_t used = 0;
     size_t size = (size_t)count * 32;
 
-    *keys = (tti_keys){NULL, NULL};
+    *keys = (tti_keys){NULL, NULL, are_names};
     if (!is_language_read)
         read_language();
     if (language == (locale_t)0 || count < 2)
@@ -189,10 +269,10 @@ void tti_keys_make(tti_keys *keys, int count, const char *(*text_of)(const void 
 
 void tti_compare_stop(void) {}
 void tti_keys_make(tti_keys *keys, int count, const char *(*text_of)(const void *all, int number),
-                   const void *all)
+                   const void *all, int are_names)
 {
     (void)count, (void)text_of, (void)all;
-    *keys = (tti_keys){NULL, NULL};
+    *keys = (tti_keys){NULL, NULL, are_names};
 }
 int tti_compare_texts(const char *a, const char *b) { return compare_letters(a, b); }
 
@@ -202,7 +282,7 @@ void tti_keys_free(tti_keys *keys)
 {
     free(keys->bytes);
     free(keys->starts);
-    *keys = (tti_keys){NULL, NULL};
+    *keys = (tti_keys){NULL, NULL, keys->are_names};
 }
 
 int tti_keys_compare(const tti_keys *keys, int a, const char *text_a, int b, const char *text_b)
@@ -211,7 +291,9 @@ int tti_keys_compare(const tti_keys *keys, int a, const char *text_a, int b, con
 
     if (keys->bytes != NULL)
         result = strcmp(keys->bytes + keys->starts[a], keys->bytes + keys->starts[b]);
-    return result != 0 ? result : tti_compare_texts(text_a, text_b);
+    if (result != 0)
+        return result;
+    return keys->are_names ? tt_compare_names(text_a, text_b) : tti_compare_texts(text_a, text_b);
 }
 
 /* ---- Numbers ---- */
@@ -223,8 +305,6 @@ typedef struct {
     int length;
     const char *fraction; /* after the comma, may be without digits */
 } number;
-
-static int is_digit(char sign) { return sign >= '0' && sign <= '9'; }
 
 static number read_number(const char *text)
 {

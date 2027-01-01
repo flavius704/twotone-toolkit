@@ -312,7 +312,7 @@ static void merge(const tti_entries *entries, const tti_keys *keys, const int *f
 void tti_entries_settle(tti_entries *entries)
 {
     int count = entries->count;
-    tti_keys keys = {NULL, NULL};
+    tti_keys keys = {NULL, NULL, 0};
     int *from;
     int *to;
 
@@ -326,7 +326,7 @@ void tti_entries_settle(tti_entries *entries)
     for (int i = 0; i < count; i++)
         from[i] = i;
     if (!sorts_by_number(entries))
-        tti_keys_make(&keys, count, text_to_sort, entries);
+        tti_keys_make(&keys, count, text_to_sort, entries, 0);
     for (int part = 1; part < count; part *= 2) {
         int *other = from;
         for (int start = 0; start < count; start += 2 * part) {

@@ -763,6 +763,7 @@ int tt_set_column(int table, int column, const char *heading, int flags);
 int tt_sort(int table, int column, int descending);
 int tt_sorted(int table, int *descending);
 int tt_set_order(int item, const int *entries, int count);
+int tt_compare_names(const char *a, const char *b);
 int tt_set_multiple(int item, int multiple);
 int tt_set_selected(int item, int entry, int selected);
 int tt_selected(int item, int entry);
@@ -778,6 +779,15 @@ gets `TT_EVENT_SORT`, asks `tt_sorted()` for the column, and gives the new order
 of the user does it. The order stays after `tt_clear()`, for the rows that you add then. All
 headings are underlined, also those that cannot be pressed. The columns are as wide as the texts
 in them, so they can move when the rows change.
+
+**Names of files** are best sorted with `tt_compare_names()`. It compares two of them, as `strcmp()`
+does, but in the order of the user's language and with the numbers by their value. The file window
+shows its names in the same order. The columns that a table sorts by itself do not do that.
+
+```c
+if (tt_compare_names("photo2", "photo10") < 0)
+    puts("photo2 comes first");
+```
 
 **Several rows** can be chosen after `tt_set_multiple(list, 1)`. The user does it with Ctrl or
 Shift and a click, with Shift and the arrows, with Ctrl and the arrows and then Ctrl and Space, or
