@@ -90,6 +90,13 @@ class Display:
         name = self.property(window, "_NET_WM_NAME") or self.property(window, "WM_NAME") or b""
         return name.decode("utf-8", "replace")
 
+    def holds_button(self):
+        """Whether the left button is down, as far as the server knows."""
+        windows, places, state = (NUMBER(), NUMBER()), [INTEGER() for _ in range(4)], INTEGER()
+        self.x.XQueryPointer(self.display, self.root, *map(ctypes.byref, (*windows, *places,
+                                                                          state)))
+        return bool(state.value & 1 << 8)
+
     def open_window(self):
         self.x.XMapWindow(self.display, self.x.XCreateSimpleWindow(
             self.display, self.root, 0, 0, 9, 9, 0, 0, 0))

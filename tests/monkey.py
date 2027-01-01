@@ -2,9 +2,11 @@
 """Clicks, types and resizes at random, for a while. The program may end by
 itself with 0 and is started again; anything else is a fault.
 
-Input without effect is a fault, with one exception for the mouse: while Sway
+Input without effect is a fault, with two exceptions for the mouse. While Sway
 asks for two sizes by turns, the window jumps and no click can hit. That is counted, and the
-traffic is kept. Whether we showed the right pictures is checked all the time.
+traffic is kept. And for programs that use X, Sway can lose a press, or not show a menu. That
+counts only if the X server says so, and then the second try has to work.
+Whether we showed the right pictures is checked all the time.
 
 Ends with 76 if Sway itself crashed. Then check-random.sh starts both again.
 Usage: monkey.py SECONDS SEED PROGRAM [ARGUMENT...]"""
@@ -17,8 +19,9 @@ import sys
 import tempfile
 import time
 
-from desktop import at_rest, clock, processor_time, Program, User, wait_until, window, windows
-from sway import swaymsg
+from desktop import at_rest, clock, processor_time, Program, Screen, User, wait_until, window, \
+    windows
+from sway import has_stuck_button, IS_XWAYLAND, menus_in_x, swaymsg
 import traffic
 
 seconds, seed = int(sys.argv[1]), int(sys.argv[2])
@@ -37,6 +40,7 @@ is_down = False
 program = None
 jumped = 0
 silent = 0 # Sway kept the keyboard
+lost = 0 # Sway lost a click, or did not show a menu
 wayland = "WAYLAND_DISPLAY" in os.environ
 work = tempfile.mkdtemp(dir=os.environ.get("KEEP_LOGS"))
 log = os.path.join(work, "log")
@@ -158,9 +162,15 @@ def wait_for_program():
         time.sleep(0.02)
 
 
+def has_unseen_menu(before):
+    """Whether X has a menu, but its place on the screen looks as it did before."""
+    after = Screen()
+    return any(before.part(*place) == after.part(*place) for place in menus_in_x())
+
+
 def quit_with_mouse():
     """File, Quit. The window has to lie where the menu fits, and must not be so small that
-    File is cut off."""
+    File is cut off. Returns whether Sway lost something of it."""
     for command in (("fullscreen", "disable"), ("floating", "enable"),
                     ("move", "position", "200", "40")):
         swaymsg(CALCULATOR, *command)
@@ -173,14 +183,18 @@ def quit_with_mouse():
     at_rest()
     place = window("TwoTone Calculator (Sampler)")
     if place is None:
-        return
+        return False
     if (place.x, place.y) != (200, 40):
         sys.exit(f"Sway did not move the window, seed {seed}, {actions} actions: {place}")
     x, y = place.x + file_menu()[0], place.y + file_menu()[1]
+    has_lost = has_stuck_button()
+    before = Screen() if IS_XWAYLAND else None
     user.do(f"move {x + 1} {y}", f"move {x} {y}", "down", "up")
     wait_for_program()
+    has_lost = has_lost or IS_XWAYLAND and has_unseen_menu(before)
     y += 40 * scale
     user.do(f"move {x + 1} {y}", f"move {x} {y}", "down", "up")
+    return has_lost
 
 
 def has_ended():
@@ -193,22 +207,29 @@ def has_ended():
 def still_listens():
     """The real proof: the program ends when it is told to, by turns with the
     keyboard and with the mouse. Escape closes what may be open."""
-    global checked, jumped, silent, program
+    global checked, jumped, silent, lost, program
     swaymsg(CALCULATOR, "focus")
     button(False)
     # What the last keys have started may open a window later than Escape comes.
     wait_for_program()
     user.do("key Escape", "key Escape", "key Escape")
-    way = "mouse" if (checked + jumped + silent) % 2 else "keyboard"
+    way = "mouse" if (checked + jumped + silent + lost) % 2 else "keyboard"
     since = os.path.getsize(log) if wayland else 0
+    has_lost = False
     if way == "mouse":
-        quit_with_mouse()
+        has_lost = quit_with_mouse()
     else:
         swaymsg(CALCULATOR, "focus")
         user.do("key q ctrl")
     if has_ended():
         checked += 1
         return
+    if has_lost:
+        user.do("key Escape")
+        quit_with_mouse()
+        if has_ended():
+            lost += 1
+            return
     # When one menu follows another at once, Sway can take the keyboard away and never give it
     # back, although it calls the window active. Then the mouse has to do it.
     if way == "keyboard" and wayland and not traffic.has_keyboard(log):
@@ -256,6 +277,8 @@ def test():
         sys.exit(f"The window jumped {jumped} times, seed {seed}")
     if silent > 1 and silent * 20 > checked:
         sys.exit(f"Sway kept the keyboard {silent} times, seed {seed}, see {work}")
+    if lost > 3 and lost * 20 > checked:
+        sys.exit(f"Sway lost {lost} clicks, seed {seed}")
 
 
 try:
@@ -268,7 +291,8 @@ except (SystemExit, ValueError, OSError, AttributeError):
         time.sleep(0.1)
     raise
 print(f"{actions} actions, {starts} starts, still listened {checked} times, "
-      f"the window jumped {jumped} times, Sway kept the keyboard {silent} times, seed {seed}")
+      f"the window jumped {jumped} times, Sway kept the keyboard {silent} times "
+      f"and lost {lost} clicks, seed {seed}")
 if jumped or silent:
     print(f"See {work}")
 else:

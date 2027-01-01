@@ -105,6 +105,18 @@ def has_forgotten_menu(place):
                                for x, y, width, height in menus_in_x())
 
 
+def has_stuck_button():
+    """Whether X takes the left button for held. To ask when nobody holds it. Sway can lose the
+    release after a press that closed a menu, and then X drops the next press, whichever program
+    it is for: docs/known-limits.md."""
+    if not IS_XWAYLAND:
+        return False
+    display = xlib.Display()
+    is_held = display.holds_button()
+    display.close()
+    return is_held
+
+
 def show_what_sway_forgot():
     """If Sway is slow, it sometimes never shows a window of X that is there, whichever program
     it belongs to: docs/known-limits.md."""

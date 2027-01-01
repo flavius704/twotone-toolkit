@@ -122,5 +122,9 @@ These are not our faults, but a program that uses TT/AT can meet them.
   which we met on OpenBSD; and while Sway is starting,
   [merge request 5520](https://gitlab.freedesktop.org/wlroots/wlroots/-/merge_requests/5520),
   which is not in 0.20.3. Under Wayland itself it does not happen.
+- **Sway 1.11, programs that use X: a click without effect.** If a menu closes when the button goes
+  down, the X server sometimes does not hear that the button came up again. It takes the button for
+  held, and the next click can get lost. The one after that works. Seen about once in some thousand
+  quick clicks; a program that uses only Xlib leaves the server in the same state.
 
 [glibc-f63444c8]: https://sourceware.org/git/?p=glibc.git;a=commit;h=f63444c892a5442717fe623601ca5eee5125dec0
