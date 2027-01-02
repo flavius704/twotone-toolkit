@@ -1,5 +1,6 @@
 /* The trash, in a folder of its own: HOME and XDG_DATA_HOME lead there, never to the user's. */
 #define _XOPEN_SOURCE 700 /* for S_ISVTX */
+#define _FILE_OFFSET_BITS 64 /* as in the library, or our lstat() has another name than its own */
 #include "check.h"
 #include "trash.h"
 #include "twotone.h"
@@ -78,6 +79,9 @@ static const char *appears;  /* another program makes this file at the worst mom
 static int is_answer_lost;   /* it is done, but the network says that it is not */
 static const char *unseen;   /* and it is there, but this system cannot see it yet: it is here */
 static const char *also_back; /* another program brings this back in the middle of it */
+static char remembered[2][ROOM]; /* the network still shows the first, which is now the second */
+static int remembers;        /* rename() fills in the two names above */
+static int keeps_old_name;   /* rename() fails in the middle, as on the Hurd */
 static int has_second_names; /* FAT does not know them */
 
 static void let_appear(void)
@@ -87,15 +91,31 @@ static void let_appear(void)
     appears = NULL;
 }
 
-/* These two take the place of those of the system, also for the library. */
+/* These take the place of those of the system, also for the library. */
+int lstat(const char *path, struct stat *about)
+{
+    if (remembered[0][0] != '\0' && strcmp(path, remembered[0]) == 0)
+        path = remembered[1];
+    return fstatat(AT_FDCWD, path, about, AT_SYMLINK_NOFOLLOW);
+}
+
 int rename(const char *from, const char *to)
 {
     int result;
 
     let_appear();
+    if (keeps_old_name) {
+        CHECK(link(from, to) == 0);
+        errno = EACCES;
+        return -1;
+    }
     result = renameat(AT_FDCWD, from, AT_FDCWD, unseen != NULL ? unseen : to);
     if (!is_answer_lost)
         return result;
+    if (remembers) {
+        snprintf(remembered[0], ROOM, "%s", from);
+        snprintf(remembered[1], ROOM, "%s", to);
+    }
     errno = ENOENT;
     return -1;
 }
@@ -332,6 +352,13 @@ static void check_refused(void)
     }
     CHECK(!is_there(in_base("data/Trash/info/stay.trashinfo")));
     CHECK(!is_there(in_base("data/Trash/files/stay")));
+    keeps_old_name = 1;
+    CHECK(tt_trash(in_base("files/locked/stay"), entry, sizeof entry) == TT_ERROR_SYSTEM &&
+          errno == EACCES);
+    keeps_old_name = 0;
+    CHECK(has_text(in_base("files/locked/stay"), "stay"));
+    CHECK(!is_there(in_base("data/Trash/info/stay.trashinfo")));
+    CHECK(!is_there(in_base("data/Trash/files/stay")));
 
     /* The folder that has the trash in it, and what is there already. */
     CHECK(tt_trash(in_base("data"), entry, sizeof entry) == TT_ERROR_SYSTEM);
@@ -436,6 +463,14 @@ static void check_answer_is_lost(void)
     CHECK(has_text(in_base("data/Trash/files/far"), "far") && is_there(entry));
     CHECK(tt_take_back(entry) == 0 && has_text(in_base("files/far"), "far"));
     CHECK(!is_there(entry));
+
+    /* It still seems to be in the old place. Who took the new one away would delete it. */
+    remembers = 1;
+    CHECK(tt_trash(in_base("files/far"), entry, sizeof entry) == 0);
+    remembers = 0;
+    remembered[0][0] = '\0';
+    CHECK(has_text(in_base("data/Trash/files/far"), "far") && is_there(entry));
+    CHECK(tt_take_back(entry) == 0 && has_text(in_base("files/far"), "far"));
 
     /* Without its description, nobody would know where it was. */
     unseen = in_base("files/unseen");

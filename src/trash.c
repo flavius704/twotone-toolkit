@@ -286,10 +286,17 @@ static int move(const char *from, const char *to)
         return -1;
     if (rename(from, to) == 0)
         return 0;
-    /* On a network it can have been done, and only the answer was lost. */
     error = errno;
-    if (is_at(to, &file))
-        return 0;
+    if (is_at(to, &file) && lstat(to, &other) == 0) {
+        /* On a network it can have been done, and only the answer was lost. The old name can
+         * still show for a while, but the file has no more names than before. */
+        if (other.st_nlink <= file.st_nlink || !is_at(from, &file))
+            return 0;
+        /* The Hurd gives the new name first. If it may not take away the old one, both stay. */
+        unlink(to);
+        errno = error;
+        return -1;
+    }
     is_gone = lstat(from, &other) != 0;
     errno = error;
     return is_gone ? 1 : -1;
