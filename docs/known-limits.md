@@ -32,7 +32,12 @@ Faults and limits that we know of, as of December 2026.
 - **Some places have no trash.** A file is only moved to a trash on its own disk, and never copied
   to another one. If the user may not write to the top folder of that disk, it stays where it is,
   and the program hears why. A part of a btrfs disk, a subvolume, counts as a disk of its own: file
-  managers may not look into the trash there, but `tt_take_back()` finds what is in it.
+  managers may not look into the trash there, but `tt_take_back()` finds what is in it. And where
+  one disk is mounted in two places (a bind mount), a file in the second one cannot go to the trash
+  of the first.
+- **Bringing back on FAT disks.** `tt_take_back()` never replaces a file. But FAT knows no second
+  names for a file, so there, and for files of other users, it has to look first and move then. If
+  another program makes a file with the same name in the moment between, that one is lost.
 - **No emergency stop.** A stop button is an ordinary button that is found quickly.
 
 ## In what TT/AT stands on

@@ -975,13 +975,15 @@ before it removes something:
 
 ```c
 char entry[4096];
+int result = tt_trash("/home/user/wood-elf.jpg", entry, sizeof entry);
 
-if (tt_trash("/home/user/wood-elf.jpg", entry, sizeof entry) == 0)
-    puts("wood-elf.jpg is in the trash.");
-else
+if (result == TT_ERROR_SYSTEM)
     perror("It was not deleted");
+else if (result < 0)
+    printf("It was not deleted: %s\n", tt_error_text(result));
 
-if (tt_take_back(entry) < 0) /* when the user presses "Undo" */
+/* later, when the user presses "Undo" */
+if (entry[0] != '\0' && tt_take_back(entry) == TT_ERROR_SYSTEM)
     perror("It is still in the trash");
 ```
 

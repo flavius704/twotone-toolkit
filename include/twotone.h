@@ -690,11 +690,11 @@ TT_PUBLIC int tt_add_place(const char *folder);
  * the trash already.
  *
  * entry gets what tt_take_back() needs, or it is NULL. With a size of 4096, every usual path
- * fits. TT_ERROR_FULL: it does not fit, and the file was not moved. */
+ * fits. TT_ERROR_FULL: it does not fit, and the file was not moved. After an error it is "". */
 TT_PUBLIC int tt_trash(const char *path, char *entry, int size);
 /* Brings it back to where it was. TT_ERROR_SYSTEM: errno says why, and it stays in the trash.
  * EEXIST: something else has that name now. ENOENT: the folder is gone, or it is no longer in
- * the trash. */
+ * the trash. EACCES, ENOTDIR: others could have changed what is in this trash. */
 TT_PUBLIC int tt_take_back(const char *entry);
 
 /* For a program of which one copy is enough, for each user and each display. Call this after

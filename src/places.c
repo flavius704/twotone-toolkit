@@ -87,27 +87,32 @@ char *tti_read_file(const char *path)
     size_t size = 4096;
     size_t used = 0;
     char *text = is_file ? malloc(size) : NULL;
+    ssize_t count = 1;
+    int error = file >= 0 && !is_file ? EINVAL : errno;
 
-    while (text != NULL) {
-        ssize_t count = read(file, text + used, size - used - 1);
-        char *larger;
+    while (text != NULL && count != 0) {
+        char *larger = text;
+        count = read(file, text + used, size - used - 1);
         if (count < 0 && errno == EINTR)
             continue;
-        if (count <= 0)
-            break;
-        used += (size_t)count;
-        if (used + 1 < size)
-            continue;
-        larger = size < MOST ? realloc(text, 2 * size) : NULL;
-        if (larger == NULL)
-            break;
+        used += count > 0 ? (size_t)count : 0;
+        if (count > 0 && used + 1 == size) {
+            errno = EFBIG;
+            larger = size < MOST ? realloc(text, 2 * size) : NULL;
+            size *= 2;
+        }
+        if (count < 0 || larger == NULL) { /* a part of it could say something else */
+            error = errno;
+            free(text);
+            larger = NULL;
+        }
         text = larger;
-        size *= 2;
     }
     if (text != NULL)
         text[used] = '\0';
     if (file >= 0)
         close(file);
+    errno = error;
     return text;
 }
 

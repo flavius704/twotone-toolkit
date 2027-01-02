@@ -7,7 +7,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
+#include <signal.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -68,6 +70,48 @@ static int remove_one(const char *path, const struct stat *about, int type, stru
     (void)type;
     (void)where;
     return remove(path);
+}
+
+/* ---- What a disk can do to us ---- */
+
+static const char *appears;  /* another program makes this file at the worst moment */
+static int is_answer_lost;   /* it is done, but the network says that it is not */
+static const char *unseen;   /* and it is there, but this system cannot see it yet: it is here */
+static int has_second_names; /* FAT does not know them */
+
+static void let_appear(void)
+{
+    if (appears != NULL)
+        write_file(appears, "new");
+    appears = NULL;
+}
+
+/* These two take the place of those of the system, also for the library. */
+int rename(const char *from, const char *to)
+{
+    int result;
+
+    let_appear();
+    result = renameat(AT_FDCWD, from, AT_FDCWD, unseen != NULL ? unseen : to);
+    if (!is_answer_lost)
+        return result;
+    errno = ENOENT;
+    return -1;
+}
+
+int linkat(int from_folder, const char *from, int to_folder, const char *to, int flags)
+{
+    struct stat about;
+
+    let_appear();
+    (void)from_folder;
+    (void)to_folder;
+    (void)flags;
+    if (!has_second_names || lstat(from, &about) != 0 || S_ISLNK(about.st_mode)) {
+        errno = EPERM; /* link() follows links on some systems */
+        return -1;
+    }
+    return link(from, to);
 }
 
 /* ---- The trash of the user ---- */
@@ -312,7 +356,8 @@ static void check_descriptions(void)
         {"", NULL},
         /* In the user's trash, it can count from XDG_DATA_HOME on. */
         {"[Trash Info]\nColour=red\nPath=o%6ee\nPath=two\n", "data/one"},
-        {"[Trash Info]\nDeletionDate=never\nPath=..one", "data/..one"},
+        {"[Trash Info]\nDeletionDate=never\nPath=..one\n", "data/..one"},
+        {"[Trash Info]\nPath=on", NULL}, /* the rest is missing */
     };
     char entry[ROOM];
 
@@ -335,6 +380,92 @@ static void check_descriptions(void)
     CHECK(tt_take_back("/x/info/.trashinfo") == TT_ERROR_VALUE);
     CHECK(tt_take_back("/x/files/a.trashinfo") == TT_ERROR_VALUE);
     CHECK(tt_take_back("/x/info/a") == TT_ERROR_VALUE);
+}
+
+/* Another program saves a file there while ours is on its way back. */
+static void check_somebody_comes_first(void)
+{
+    char entry[ROOM];
+    char path[2 * ROOM];
+
+    snprintf(path, sizeof path, "%s/files/busy", base);
+    write_file(path, "old");
+    CHECK(tt_trash(path, entry, sizeof entry) == 0);
+    appears = path;
+    CHECK(tt_take_back(entry) == TT_ERROR_SYSTEM && errno == EEXIST);
+    CHECK(has_text(path, "new") && has_text(in_base("data/Trash/files/busy"), "old"));
+    CHECK(unlink(path) == 0 && tt_take_back(entry) == 0 && has_text(path, "old"));
+    CHECK(unlink(path) == 0);
+}
+
+/* rename() says no, but it is done. Then the file must not be lost, in both directions. */
+static void check_answer_is_lost(void)
+{
+    char entry[ROOM];
+
+    has_second_names = 0;
+    write_file(in_base("files/far"), "far");
+    is_answer_lost = 1;
+    CHECK(tt_trash(in_base("files/far"), entry, sizeof entry) == 0);
+    CHECK(has_text(in_base("data/Trash/files/far"), "far") && is_there(entry));
+    CHECK(tt_take_back(entry) == 0 && has_text(in_base("files/far"), "far"));
+    CHECK(!is_there(entry));
+
+    /* Without its description, nobody would know where it was. */
+    unseen = in_base("files/unseen");
+    CHECK(tt_trash(in_base("files/far"), entry, sizeof entry) == TT_ERROR_SYSTEM);
+    CHECK(is_there(in_base("data/Trash/info/far.trashinfo")));
+    CHECK(unlink(in_base("data/Trash/info/far.trashinfo")) == 0);
+    unseen = NULL;
+    is_answer_lost = 0;
+    has_second_names = 1;
+    CHECK(unlink(in_base("files/unseen")) == 0);
+}
+
+/* There is no room for the description. The Hurd does not know this limit. */
+static void check_full_disk(void)
+{
+    char entry[ROOM];
+    struct rlimit before;
+    struct rlimit small;
+    int result;
+    int error;
+
+    write_file(in_base("files/full"), "full");
+    CHECK(getrlimit(RLIMIT_FSIZE, &before) == 0);
+    small = before;
+    small.rlim_cur = 10;
+    signal(SIGXFSZ, SIG_IGN);
+    CHECK(setrlimit(RLIMIT_FSIZE, &small) == 0);
+    result = tt_trash(in_base("files/full"), entry, sizeof entry);
+    error = errno;
+    CHECK(setrlimit(RLIMIT_FSIZE, &before) == 0);
+    if (result == 0) {
+        CHECK(tt_take_back(entry) == 0);
+    } else {
+        CHECK(result == TT_ERROR_SYSTEM && error == EFBIG && entry[0] == '\0');
+        CHECK(!is_there(in_base("data/Trash/info/full.trashinfo")));
+    }
+    CHECK(has_text(in_base("files/full"), "full") && unlink(in_base("files/full")) == 0);
+}
+
+/* Half of a description could name another file, so more than can be read is refused. */
+static void check_long_description(void)
+{
+    FILE *file;
+
+    write_file(in_base("data/Trash/files/one"), "one");
+    write_file(in_base("data/Trash/info/one.trashinfo"), "[Trash Info]\nPath=one\n");
+    file = fopen(in_base("data/Trash/info/one.trashinfo"), "a");
+    CHECK(file != NULL);
+    for (int i = 0; file != NULL && i < 100000; i++)
+        fputs("Nobody has so much to say about one file, and we do not read it.\n", file);
+    CHECK(file != NULL && fclose(file) == 0);
+    CHECK(tt_take_back(in_base("data/Trash/info/one.trashinfo")) == TT_ERROR_SYSTEM &&
+          errno == EFBIG);
+    CHECK(has_text(in_base("data/Trash/files/one"), "one"));
+    CHECK(unlink(in_base("data/Trash/files/one")) == 0);
+    CHECK(unlink(in_base("data/Trash/info/one.trashinfo")) == 0);
 }
 
 /* Without XDG_DATA_HOME it is in the home folder, and all of the way there is made. */
@@ -401,6 +532,7 @@ static void check_back_on_other(void)
     static const char *const folders[] = {"disk/.Trash-7", "disk/.Trash/7"};
 
     CHECK(mkdir(in_base("disk"), 0755) == 0 && mkdir(in_base("disk/.Trash"), 0755) == 0);
+    CHECK(chmod(in_base("disk/.Trash"), 01777) == 0);
     for (int i = 0; i < 2; i++) {
         char path[2 * ROOM];
         char text[3 * ROOM];
@@ -423,41 +555,68 @@ static void check_back_on_other(void)
     }
 }
 
-/* With a real one, if this system has one where everybody may write. */
-static void check_other_disk(void)
+static int is_refused(const char *entry, int error)
 {
-    char folder[] = "/dev/shm/twotone-trash-XXXXXX";
-    char trash[100];
-    char path[200];
+    return tt_take_back(entry) == TT_ERROR_SYSTEM && errno == error && is_there(entry) &&
+           !is_there(in_base("disk/c"));
+}
+
+/* Nothing comes back from where others could have put it. After check_back_on_other(). */
+static void check_bad_trash(void)
+{
+    char entry[2 * ROOM];
+
+    snprintf(entry, sizeof entry, "%s/disk/.Trash/7/info/c.trashinfo", base);
+    write_file(in_base("disk/.Trash/7/files/c"), "c");
+    write_file(entry, "[Trash Info]\nPath=c\n");
+    CHECK(chmod(in_base("disk/.Trash"), 0777) == 0);
+    CHECK(is_refused(entry, EACCES));
+    CHECK(chmod(in_base("disk/.Trash"), 01777) == 0);
+
+    CHECK(rename(in_base("disk/.Trash"), in_base("disk/real")) == 0);
+    CHECK(symlink("real", in_base("disk/.Trash")) == 0);
+    CHECK(is_refused(entry, ENOTDIR));
+    CHECK(unlink(in_base("disk/.Trash")) == 0);
+    CHECK(rename(in_base("disk/real"), in_base("disk/.Trash")) == 0);
+
+    CHECK(rename(in_base("disk/.Trash/7"), in_base("disk/.Trash/8")) == 0);
+    CHECK(symlink("8", in_base("disk/.Trash/7")) == 0);
+    CHECK(is_refused(entry, ENOTDIR));
+    CHECK(unlink(in_base("disk/.Trash/7")) == 0);
+    CHECK(rename(in_base("disk/.Trash/8"), in_base("disk/.Trash/7")) == 0);
+
+    CHECK(rename(in_base("disk/.Trash/7/files"), in_base("disk/.Trash/7/real")) == 0);
+    CHECK(symlink("real", in_base("disk/.Trash/7/files")) == 0);
+    CHECK(is_refused(entry, ENOTDIR));
+    CHECK(unlink(in_base("disk/.Trash/7/files")) == 0);
+    CHECK(rename(in_base("disk/.Trash/7/real"), in_base("disk/.Trash/7/files")) == 0);
+    CHECK(tt_take_back(entry) == 0 && has_text(in_base("disk/c"), "c"));
+}
+
+/* With a real one, that nobody else uses: the trash there would be the user's. */
+static void check_other_disk(const char *disk)
+{
+    char folder[200];
+    char trash[200];
+    char path[300];
     char entry[ROOM];
     struct stat here;
     struct stat there;
-    int had_trash;
 
-    snprintf(trash, sizeof trash, "/dev/shm/.Trash-%lu", (unsigned long)geteuid());
-    if (stat(base, &here) != 0 || stat("/dev/shm", &there) != 0 || here.st_dev == there.st_dev ||
-        is_there("/dev/shm/.Trash") || mkdtemp(folder) == NULL) {
-        printf("No other disk here: not tested\n");
-        return;
-    }
-    had_trash = is_there(trash);
+    snprintf(folder, sizeof folder, "%s/folder", disk);
+    snprintf(trash, sizeof trash, "%s/.Trash-%lu/", disk, (unsigned long)geteuid());
+    CHECK(stat(base, &here) == 0 && stat(disk, &there) == 0 && here.st_dev != there.st_dev);
+    CHECK(mkdir(folder, 0755) == 0);
     snprintf(path, sizeof path, "%s/a b", folder);
     write_file(path, "ab");
     CHECK(tt_trash(path, entry, sizeof entry) == 0 && !is_there(path));
     CHECK(strncmp(entry, trash, strlen(trash)) == 0);
-    CHECK(strstr(read_file(entry), "\nPath=twotone-trash-") != NULL);
-    CHECK(strstr(read_file(entry), "/a%20b\n") != NULL);
+    CHECK(strstr(read_file(entry), "\nPath=folder/a%20b\n") != NULL);
     CHECK(tt_take_back(entry) == 0 && has_text(path, "ab"));
-    CHECK(nftw(folder, remove_one, 20, FTW_DEPTH | FTW_PHYS) == 0);
-    if (!had_trash) { /* only empty ones go */
-        snprintf(path, sizeof path, "%s/files", trash);
-        CHECK(rmdir(path) == 0);
-        snprintf(path, sizeof path, "%s/info", trash);
-        CHECK(rmdir(path) == 0 && rmdir(trash) == 0);
-    }
 }
 
-int main(void)
+/* With the folder of an empty other disk, only that is tested. */
+int main(int count, char **words)
 {
     char made[] = "/tmp/twotone-trash-XXXXXX";
     char *real = mkdtemp(made) == NULL ? NULL : realpath(made, NULL);
@@ -471,6 +630,12 @@ int main(void)
     setenv("HOME", in_base("home"), 1); /* it does not exist yet */
     setenv("XDG_DATA_HOME", in_base("data"), 1);
     CHECK(mkdir(in_base("files"), 0755) == 0);
+    has_second_names = 1;
+    if (count > 1) {
+        check_other_disk(words[1]);
+        CHECK(nftw(base, remove_one, 20, FTW_DEPTH | FTW_PHYS) == 0);
+        return CHECK_RESULT();
+    }
     check_there_and_back();
     check_same_name();
     check_leftovers();
@@ -479,10 +644,14 @@ int main(void)
     check_place_is_taken();
     check_refused();
     check_descriptions();
+    check_somebody_comes_first();
+    check_answer_is_lost();
+    check_full_disk();
+    check_long_description();
     check_home();
     check_choice();
     check_back_on_other();
-    check_other_disk();
+    check_bad_trash();
     CHECK(nftw(base, remove_one, 20, FTW_DEPTH | FTW_PHYS) == 0);
     return CHECK_RESULT();
 }

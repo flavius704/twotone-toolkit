@@ -24,6 +24,15 @@ twotone_test(test_colours)
 twotone_test(test_picture)
 twotone_test(test_png)
 twotone_test(test_trash)
+# The same with a real other disk, which is only there for this test.
+find_program(BWRAP bwrap)
+if(BWRAP)
+    add_test(NAME trash_other_disk COMMAND sh -c
+             "\"$1\" --dev-bind / / --tmpfs /dev/shm true || exit 77
+              exec \"$1\" --dev-bind / / --tmpfs /dev/shm \"$2\" /dev/shm"
+             sh ${BWRAP} $<TARGET_FILE:test_trash>)
+    set_tests_properties(trash_other_disk PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+endif()
 
 # Compares with the stored pictures. What it drew is left in the build
 # directory, so that a difference can be looked at: tools/show-pictures.py

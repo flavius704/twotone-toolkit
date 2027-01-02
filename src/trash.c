@@ -88,13 +88,16 @@ static char *whole_path(const char *path)
 
 /* ---- Which trash ---- */
 
-/* A folder only for the user, made if it is missing. 1, or 0. */
-static int has_own_folder(const char *path)
+/* Is this a folder only for the user? It can be made if it is missing. 1, or 0. */
+static int has_own_folder(const char *path, int may_make)
 {
+    int error = may_make && mkdir(path, 0700) != 0 ? errno : 0;
     struct stat about;
 
-    if ((mkdir(path, 0700) != 0 && errno != EEXIST) || lstat(path, &about) != 0)
+    if (lstat(path, &about) != 0) {
+        errno = error != 0 ? error : errno; /* that it is missing does not say why */
         return 0;
+    }
     if (!S_ISDIR(about.st_mode)) {
         errno = ENOTDIR;
         return 0;
@@ -108,24 +111,33 @@ static int has_own_folder(const char *path)
     return 1;
 }
 
+/* A trash for all users of a disk, if the administrator has made one. The specification wants
+ * this to be checked in both directions: others could put a link there, or take away what is not
+ * theirs. */
+static int is_for_all(const char *shared)
+{
+    struct stat about;
+
+    if (lstat(shared, &about) != 0)
+        return 0;
+    errno = S_ISDIR(about.st_mode) ? EACCES : ENOTDIR;
+    return S_ISDIR(about.st_mode) && (about.st_mode & S_ISVTX) != 0;
+}
+
 char *tti_trash_at(const char *top)
 {
     unsigned long user = (unsigned long)geteuid();
     char *shared = join(top, ".Trash");
     char *own = shared == NULL ? NULL : text_of("%s/%lu", shared, user);
-    struct stat about;
 
-    /* One for all users, if the administrator has made it. The specification wants this to be
-     * checked: others could put a link there, or take away what is not theirs. */
-    if (own != NULL && lstat(shared, &about) == 0 && S_ISDIR(about.st_mode) &&
-        (about.st_mode & S_ISVTX) != 0 && has_own_folder(own)) {
+    if (own != NULL && is_for_all(shared) && has_own_folder(own, 1)) {
         free(shared);
         return own;
     }
     free(shared);
     free(own);
     own = text_of("%s/.Trash-%lu", strcmp(top, "/") == 0 ? "" : top, user);
-    if (own != NULL && has_own_folder(own))
+    if (own != NULL && has_own_folder(own, 1))
         return own;
     free(own);
     return NULL;
@@ -146,14 +158,16 @@ static char *home_trash(void)
     return trash;
 }
 
-/* Is it on this disk? If it is not there yet: will it be? */
+/* Is it on this disk? If it is not there yet: will it be? -1 without memory. */
 static int is_on_disk(const char *path, dev_t disk)
 {
     char *at = strdup(path);
     struct stat about;
-    int result = -1;
+    int result;
 
-    while (at != NULL && (result = stat(at, &about)) != 0 && errno == ENOENT &&
+    if (at == NULL)
+        return -1;
+    while ((result = stat(at, &about)) != 0 && errno == ENOENT &&
            strcmp(at, "/") != 0)
         cut_last(at);
     free(at);
@@ -213,6 +227,7 @@ static char *trash_for(const char *file, const char **named)
     char *trash = NULL;
     char *top = NULL;
     struct stat about;
+    int is_here = -1;
 
     *named = file;
     if (folder == NULL)
@@ -220,12 +235,17 @@ static char *trash_for(const char *file, const char **named)
     cut_last(folder);
     if (stat(folder, &about) == 0)
         trash = home_trash();
-    if (trash != NULL && is_on_disk(trash, about.st_dev)) {
+    if (trash != NULL)
+        is_here = is_on_disk(trash, about.st_dev);
+    if (is_here == 1) {
         char *real = make_home_trash(trash) == 0 ? realpath(trash, NULL) : NULL;
         free(trash);
         trash = real;
-    } else if (trash != NULL) {
+    } else {
         free(trash);
+        trash = NULL;
+    }
+    if (is_here == 0) {
         top = top_of(folder, about.st_dev);
         trash = top == NULL ? NULL : tti_trash_at(top);
         if (trash != NULL)
@@ -238,35 +258,52 @@ static char *trash_for(const char *file, const char **named)
 
 /* ---- Moving ---- */
 
-/* Never over anything. rename() would do that, so an empty file or folder of our own takes the
- * new name first, which fails if it is taken. Then only that one is replaced. */
-static int move(const char *from, const char *to)
+static int is_at(const char *path, const struct stat *file)
 {
     struct stat about;
-    int is_folder;
+
+    return lstat(path, &about) == 0 && about.st_dev == file->st_dev &&
+           about.st_ino == file->st_ino;
+}
+
+/* Nothing may be there yet. Nobody else can come in between when this moves into the trash: the
+ * name belongs to whoever has made the description. */
+static int move(const char *from, const char *to)
+{
+    struct stat file;
+    struct stat other;
     int error;
 
-    if (lstat(from, &about) != 0)
+    if (lstat(from, &file) != 0)
         return -1;
-    is_folder = S_ISDIR(about.st_mode);
-    if (is_folder) {
-        if (mkdir(to, 0700) != 0)
-            return -1;
-    } else {
-        int file = open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-        if (file < 0)
-            return -1;
-        close(file);
+    if (lstat(to, &other) == 0) {
+        errno = EEXIST;
+        return -1;
     }
     if (rename(from, to) == 0)
         return 0;
+    /* On a network it can have been done, and only the answer was lost. */
     error = errno;
-    if (is_folder)
-        rmdir(to);
-    else
-        unlink(to);
+    if (is_at(to, &file))
+        return 0;
     errno = error;
     return -1;
+}
+
+/* To a place where other programs can write at the same moment. A second name for the file never
+ * replaces anything, as rename() would. Folders cannot have one, but rename() does not replace
+ * a folder with something in it. That leaves disks that know no second names, such as FAT. */
+static int move_back(const char *from, const char *to)
+{
+    struct stat file;
+
+    if (lstat(from, &file) != 0)
+        return -1;
+    if (S_ISDIR(file.st_mode) ||
+        (linkat(AT_FDCWD, from, AT_FDCWD, to, 0) != 0 && !is_at(to, &file)))
+        return move(from, to);
+    unlink(from); /* if that fails, it is back all the same, and the trash has it too */
+    return 0;
 }
 
 /* ---- Into the trash ---- */
@@ -356,6 +393,7 @@ static int write_new(const char *path, const char *text)
  * back. */
 static int put_as(const char *file, const char *to, const char *info, const char *text)
 {
+    struct stat about;
     int error;
 
     if (write_new(info, text) != 0)
@@ -363,7 +401,8 @@ static int put_as(const char *file, const char *to, const char *info, const char
     if (move(file, to) == 0)
         return 0;
     error = errno;
-    unlink(info);
+    if (lstat(file, &about) == 0) /* otherwise it may be in the trash after all, see move() */
+        unlink(info);
     errno = error;
     return -1;
 }
@@ -414,11 +453,12 @@ static int put_in(const char *file, const char *trash, const char *text, char *e
     return result == 1 ? TT_ERROR_FULL : result == 0 ? 0 : error_of_system();
 }
 
-static int has_parts(const char *trash)
+static int has_parts(const char *trash, int may_make)
 {
     char *files = join(trash, "files");
     char *info = join(trash, "info");
-    int result = files != NULL && info != NULL && has_own_folder(files) && has_own_folder(info);
+    int result = files != NULL && info != NULL && has_own_folder(files, may_make) &&
+                 has_own_folder(info, may_make);
 
     free(files);
     free(info);
@@ -434,6 +474,8 @@ int tt_trash(const char *path, char *entry, int size)
     char *text = NULL;
     int result;
 
+    if (entry != NULL && size > 0)
+        entry[0] = '\0';
     if (path == NULL || path[0] == '\0' || (entry != NULL && size < 1))
         return TT_ERROR_VALUE;
     file = whole_path(path);
@@ -441,7 +483,7 @@ int tt_trash(const char *path, char *entry, int size)
         trash = trash_for(file, &named);
     if (trash != NULL && tti_path_is_in(file, trash))
         result = TT_ERROR_VALUE;
-    else if (trash == NULL || !has_parts(trash) || (text = description(named)) == NULL)
+    else if (trash == NULL || !has_parts(trash, 1) || (text = description(named)) == NULL)
         result = error_of_system();
     else
         result = put_in(file, trash, text, entry, size);
@@ -495,22 +537,20 @@ static char *path_in(const char *info)
     static const char first[] = "[Trash Info]\n";
     char *text;
     char *line;
+    char *end;
     char *path = NULL;
 
-    errno = 0;
     text = tti_read_file(info);
-    if (text == NULL) {
-        errno = errno == 0 ? EINVAL : errno;
+    if (text == NULL)
         return NULL;
-    }
     line = strncmp(text, first, strlen(first)) == 0 ? strstr(text, "\nPath=") : NULL;
-    if (line != NULL) {
-        line += strlen("\nPath=");
-        line[strcspn(line, "\n")] = '\0';
-        errno = EINVAL;
+    line = line == NULL ? NULL : line + strlen("\nPath=");
+    end = line == NULL ? NULL : strchr(line, '\n');
+    errno = EINVAL;
+    if (end != NULL) { /* without an end, somebody has written only a part of it */
+        *end = '\0';
         path = unescape(line) ? strdup(line) : NULL;
-    } else
-        errno = EINVAL;
+    }
     free(text);
     return path;
 }
@@ -524,26 +564,41 @@ static int is_same_folder(const char *a, const char *b)
            about_a.st_ino == about_b.st_ino;
 }
 
-/* Where the file was. */
+/* "/disk/.Trash/1000", and not "/disk/.Trash-1000". */
+static int is_in_shared(const char *trash)
+{
+    static const char shared[] = "/.Trash";
+    size_t length = strlen(shared);
+    const char *name = strrchr(trash, '/');
+
+    return name[1] != '.' && (size_t)(name - trash) >= length &&
+           strncmp(name - length, shared, length) == 0;
+}
+
+/* Where the file was. NULL also if somebody else could have put it into this trash. */
 static char *old_place(const char *trash, const char *named)
 {
     char *home = home_trash();
-    int is_home = home != NULL && is_same_folder(home, trash);
     char *folder = home == NULL ? NULL : strdup(trash);
-    char *place;
+    int is_home = folder != NULL && is_same_folder(home, trash);
+    int is_good = folder != NULL && has_parts(trash, 0);
+    char *place = NULL;
 
-    free(home);
-    if (folder == NULL)
-        return NULL;
-    if (named[0] == '/') {
-        free(folder);
-        errno = EINVAL; /* another disk has nothing to say about this one */
-        return is_home ? strdup(named) : NULL;
-    }
-    cut_last(folder);
-    if (!is_home && strcmp(strrchr(folder, '/'), "/.Trash") == 0)
+    if (is_good)
         cut_last(folder);
-    place = join(folder, named);
+    if (is_good && !is_home)
+        is_good = has_own_folder(trash, 0);
+    if (is_good && !is_home && is_in_shared(trash)) {
+        is_good = is_for_all(folder);
+        cut_last(folder);
+    }
+    if (is_good && named[0] != '/')
+        place = join(folder, named);
+    else if (is_good && is_home)
+        place = strdup(named);
+    else if (is_good)
+        errno = EINVAL; /* another disk has nothing to say about this one */
+    free(home);
     free(folder);
     return place;
 }
@@ -588,7 +643,7 @@ int tt_take_back(const char *entry)
         named = path_in(entry);
     if (named != NULL)
         place = old_place(trash, named);
-    if (place == NULL || move(file, place) != 0)
+    if (place == NULL || move_back(file, place) != 0)
         result = error_of_system();
     else
         unlink(entry); /* if that fails, only a description without a file is left */

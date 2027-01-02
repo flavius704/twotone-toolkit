@@ -19,7 +19,7 @@ int tti_path_is_in(const char *path, const char *folder);
 char *tti_home(void);
 /* A file with settings of the user. The name begins with a '/'. */
 char *tti_config_file(const char *home, const char *name);
-/* The whole file, or NULL if it is none, or cannot be read. */
+/* The whole file, or NULL if it is none, or cannot be read, and then errno says why. */
 char *tti_read_file(const char *path);
 /* Home first, then the folders in that file that exist. mounts is the text that
  * tti_mounts_text() returned. It reads files, so it has to run in a thread: Home itself can
