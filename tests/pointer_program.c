@@ -1,5 +1,6 @@
-/* A picture with a context menu, a long list, a button to stop, and a line of help. Prints what it
- * hears. To stop opens another window. The entry of the menu leaves the server and begins anew.
+/* A picture with a context menu, another one for the rest of the window, a long list, a button to
+ * stop, and a line of help. Prints what it hears. To stop opens another window. The entry of the
+ * menu leaves the server and begins anew.
  * For tests/drive_pointer.py. */
 #include "twotone.h"
 
@@ -8,6 +9,7 @@
 static int window;
 static int again;
 static int stop;
+static int chosen;
 
 static const char *name_of(const tt_event *event)
 {
@@ -47,6 +49,7 @@ static int begin(void)
     tt_set_stop(stop, 1);
     tt_set_help(picture, "Drag me");
     tt_menu_item(tt_context_menu(picture), "Entry");
+    chosen = tt_menu_item(tt_context_menu(window), "Chosen");
     result = tt_set_pointer(picture, 1);
     return result < 0 ? result : tt_show(window);
 }
@@ -69,6 +72,8 @@ int main(void)
             printf("stop 0 0 0 - aged\n");
             result = show_tool();
         }
+        if (event.type == TT_EVENT_PRESS && event.item == chosen)
+            printf("chosen 0 0 0 - aged\n");
         if (event.type == TT_EVENT_PRESS && event.item == again) {
             printf("again 0 0 0 - aged\n");
             tt_quit();

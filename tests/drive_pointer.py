@@ -67,6 +67,36 @@ hears("move", x + 9, y)
 user.do("keyup Control_L")
 assert heard()[-1][4] == "ctrl", heard()
 
+# A menu that a key opens right below the pointer stays open. In twm the keyboard goes where the
+# pointer goes, and the menu must not count as another place.
+
+
+def upper():
+    """The part where the menu opens. The help below goes when the menu comes."""
+    return Screen((left, top, width, y)).pixels
+
+
+user.do(f"move {left + x} {top + y}")
+without = at_rest(upper)
+user.do("key F10 shift")
+wait_until(lambda: upper() != without, "the menu of the window")
+with_menu = at_rest(upper)
+row = len(without) // y
+changed = [i for i in range(len(without)) if without[i] != with_menu[i]]
+places = [i % row * width // row for i in changed]
+over_menu = (min(places) + max(places)) // 2, (changed[0] // row + changed[-1] // row) // 2
+user.do("key Escape")
+wait_until(lambda: upper() == without, "no menu of the window")
+user.do(f"move {left + over_menu[0]} {top + over_menu[1]}")
+without = at_rest(upper)
+user.do("key F10 shift")
+wait_until(lambda: upper() != without, "the menu below the pointer")
+at_rest(upper)
+assert upper() != without, "the menu has closed by itself"
+user.do("key Down", "key Return")
+wait_until(lambda: any(each[0] == "chosen" for each in heard()), "the entry by key")
+wait_until(lambda: upper() == without, "no menu after the entry")
+
 # Only the server itself knows what these do, and under Wayland it is another one.
 if MANAGER == "icewm":
     import xdesktop

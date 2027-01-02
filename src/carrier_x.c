@@ -589,9 +589,15 @@ static int x_open(int window, const tti_opening *opening)
                           &attributes);
     if (opening->kind == TTI_MENU) {
         set_atom(w->id, NET_WM_WINDOW_TYPE, NET_WM_WINDOW_TYPE_DROPDOWN_MENU);
+        /* The pointer may be where the menu comes. If it is not held before, the window manager
+         * hears that it has left our window, and twm takes the keyboard away then. Only a window
+         * that is seen can hold it, so the menu itself cannot yet. */
+        if (!opening->is_beside)
+            grab_pointer(windows[opening->owner].id);
         XMapRaised(display, w->id);
         /* The first menu holds the pointer for its submenus, too. */
         if (!opening->is_beside && !grab_pointer(w->id)) {
+            XUngrabPointer(display, CurrentTime);
             x_close(window);
             return lost ? TT_ERROR_SERVER_LOST : TT_ERROR_SYSTEM;
         }
