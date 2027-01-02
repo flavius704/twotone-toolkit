@@ -21,7 +21,7 @@ static char base[ROOM]; /* all is in here */
 /* The path of something in the base folder. Good until the fourth call after it. */
 static const char *in_base(const char *name)
 {
-    static char paths[4][2 * ROOM];
+    static char paths[4][3 * ROOM];
     static int next;
     char *path = paths[next++ % 4];
 
