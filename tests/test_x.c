@@ -14,6 +14,7 @@
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
@@ -934,6 +935,129 @@ static void check_copied_picture(void)
     tt_quit();
 }
 
+static int open_descriptors(void)
+{
+    int count = 0;
+
+    for (int i = 0; i < 1000; i++)
+        count += fcntl(i, F_GETFD) != -1;
+    return count;
+}
+
+static void want_picture(Window taker, const char *property)
+{
+    XConvertSelection(outside, XInternAtom(outside, "CLIPBOARD", False),
+                      XInternAtom(outside, "image/png", False),
+                      XInternAtom(outside, property, False), taker, CurrentTime);
+    XSync(outside, False);
+}
+
+/* settle() would close what comes with it. */
+static int is_next(int type)
+{
+    while (tt_wait(&last, 5000) == 1)
+        if (last.type == type)
+            return 1;
+    return 0;
+}
+
+/* The picture comes in parts from our program, when it has them, and the windows never wait. */
+static void check_promised_parts(Window taker, Atom property)
+{
+    Atom png = XInternAtom(outside, "image/png", False);
+    int fd;
+
+    want_picture(taker, "TAKEN");
+    CHECK(is_next(TT_EVENT_WANTED));
+    fd = dup(last.fd);
+    settle();
+    CHECK(take_part(taker, property) == 0 && part_type == XInternAtom(outside, "INCR", False));
+    settle();
+    /* A loop of the program's own hears of the next part, too. */
+    CHECK(take_part(taker, property) == -1 && tt_descriptors(NULL, 0) == 3);
+    for (int i = 0; i < 2; i++) {
+        CHECK(!is_awake(0) && write(fd, "part", 4) == 4 && is_awake(5000));
+        settle();
+        CHECK(take_part(taker, property) == 4 && part_type == png);
+        settle();
+    }
+    CHECK(close(fd) == 0);
+    settle();
+    CHECK(take_part(taker, property) == 0 && part_type == png);
+    CHECK(tt_descriptors(NULL, 0) == 2);
+}
+
+/* A program that does not care, and others that ask for ever. */
+static void check_promise_not_kept(Window taker, Atom property, int open_before)
+{
+    enum { ASKED = 40, AT_ONCE = 8 };
+    char name[20];
+    int fd;
+
+    want_picture(taker, "TAKEN");
+    CHECK(is_next(TT_EVENT_WANTED));
+    fd = last.fd;
+    tt_wait(&last, 0);
+    CHECK(fcntl(fd, F_GETFD) == -1);
+    settle();
+    CHECK(take_part(taker, property) == 0);
+    settle();
+    CHECK(take_part(taker, property) == 0 && part_type == XInternAtom(outside, "image/png", False));
+    settle();
+    CHECK(open_descriptors() == open_before);
+    for (int i = 0; i < ASKED; i++) {
+        snprintf(name, sizeof name, "TAKEN%d", i);
+        want_picture(taker, name);
+    }
+    settle();
+    CHECK(open_descriptors() <= open_before + AT_ONCE);
+    XDestroyWindow(outside, taker);
+    XSync(outside, False);
+    settle();
+    CHECK(open_descriptors() == open_before);
+}
+
+static void check_offered_picture(void)
+{
+    Window taker = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 0, 0, 1, 1, 0, 0, 0);
+    Atom property = XInternAtom(outside, "TAKEN", False);
+    int open_before = open_descriptors();
+    union {
+        unsigned char bytes[200];
+        Atom atoms[20];
+    } got;
+    long count;
+
+    CHECK(tt_init(TT_API_1) == 0);
+    CHECK(tt_show(tt_window("Promises", 2)) == 0);
+    CHECK(tt_offer_picture() == 0);
+    settle();
+    CHECK(ask_for("TARGETS", got.bytes, sizeof got.bytes, &count) == XA_ATOM && count == 3);
+    CHECK(got.atoms[2] == XInternAtom(outside, "image/png", False));
+    CHECK(ask_for("UTF8_STRING", got.bytes, sizeof got.bytes, &count) == None && count == 0);
+    check_promised_parts(taker, property);
+    check_promise_not_kept(taker, property, open_descriptors());
+
+    /* Another copy is the end of it, but not another offer, also if the end was not read yet. */
+    CHECK(tt_copy_text("a name") == 0 && is_next(TT_EVENT_OFFER_OVER));
+    CHECK(tt_offer_picture() == 0 && tt_copy_text("a name") == 0 && tt_offer_picture() == 0);
+    CHECK(tt_offer_picture() == 0);
+    memset(&last, 0, sizeof last);
+    settle();
+    CHECK(last.type != TT_EVENT_OFFER_OVER);
+
+    /* Questions that nobody reads any more. */
+    taker = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 0, 0, 1, 1, 0, 0, 0);
+    want_picture(taker, "TAKEN");
+    want_picture(taker, "TAKEN2");
+    want_picture(taker, "TAKEN3");
+    CHECK(is_next(TT_EVENT_WANTED));
+    tt_quit();
+    CHECK(open_descriptors() == open_before);
+    XDestroyWindow(outside, taker);
+    XSync(outside, False);
+}
+
 /* The scale from the resource that desktops set. */
 static void check_dpi(const char *resource, int scale)
 {
@@ -1116,6 +1240,7 @@ int main(int count, char **arguments)
     check_letters_for_question();
     check_keys_for_dialog();
     check_copied_picture();
+    check_offered_picture();
     check_refused_copy();
     check_busy_while_sending();
     check_turns_while_sending();

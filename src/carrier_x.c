@@ -204,9 +204,23 @@ static struct {
     tti_pieces content;
     int64_t done;
     int64_t moved; /* when it last went on, milliseconds */
+    /* What is only promised comes through a pipe from our program, or from a helper of it. */
+    int has_pipe, pipe;
+    int is_waiting; /* the other program has taken the last part, and the next one is not there */
 } sends[SENDS_MOST];
+static char part[PART];
 /* A part of a large text went or came. */
 static int part_moved;
+
+static void forget_send(int send)
+{
+    if (sends[send].has_pipe) {
+        tti_unwatch(sends[send].pipe);
+        close(sends[send].pipe);
+    }
+    tti_pieces_free(&sends[send].content);
+    memset(&sends[send], 0, sizeof sends[send]);
+}
 
 static void x_disconnect(void)
 {
@@ -216,10 +230,8 @@ static void x_disconnect(void)
     /* A loss that nobody has noticed yet is noticed here, and not when the lock is back. */
     if (!lost)
         XSync(display, False);
-    for (int i = 0; i < SENDS_MOST; i++) {
-        tti_pieces_free(&sends[i].content);
-        memset(&sends[i], 0, sizeof sends[i]);
-    }
+    for (int i = 0; i < SENDS_MOST; i++)
+        forget_send(i);
     give_lock_back();
     XFreeGC(display, pen);
     XCloseDisplay(display);
@@ -1157,17 +1169,18 @@ static void end_send(int send)
         others += i != send && sends[i].to == sends[send].to;
     if (others == 0 && !lost)
         XSelectInput(display, sends[send].to, NoEventMask);
-    tti_pieces_free(&sends[send].content);
-    memset(&sends[send], 0, sizeof sends[send]);
+    forget_send(send);
 }
 
-/* Who takes nothing away for so long does not come back. */
+/* Who takes nothing away for so long does not come back. If our own program is slow, the other one
+ * only waits for it. */
 static void end_old_sends(void)
 {
     enum { PATIENCE = 10000 };
 
     for (int i = 0; i < SENDS_MOST; i++)
-        if (sends[i].to != None && tti_clock_ms() - sends[i].moved > PATIENCE)
+        if (sends[i].to != None && !sends[i].is_waiting &&
+            tti_clock_ms() - sends[i].moved > PATIENCE)
             end_send(i);
 }
 
@@ -1179,12 +1192,34 @@ static int find_send(Window window, Atom property)
     return -1;
 }
 
-/* 0 if it is on its way, or an error. Programs that never take their text away must not
- * stop others, so the one goes that has not moved for the longest time when there is no room. */
+/* The program hears that it has to write the picture, and we read it from the other end. */
+static int open_pipe(int send)
+{
+    int ends[2];
+
+    if (pipe(ends) != 0)
+        return TT_ERROR_SYSTEM;
+    if (!tti_make_ours(ends[0])) {
+        close(ends[0]);
+        close(ends[1]);
+        return TT_ERROR_SYSTEM;
+    }
+    if (tti_event_wanted(ends[1]) != 0) {
+        close(ends[0]);
+        return TT_ERROR_SYSTEM;
+    }
+    sends[send].has_pipe = 1;
+    sends[send].pipe = ends[0];
+    return 0;
+}
+
+/* Without content it is only promised. 0 if it is on its way, or an error. Programs that never
+ * take their text away must not stop others, so the one goes that has not moved for the longest
+ * time when there is no room. */
 static int start_send(Window window, Atom property, Atom type, const tti_pieces *content)
 {
     int send = find_send(window, property);
-    long length = content->length > INT32_MAX ? INT32_MAX : (long)content->length;
+    long length = 0; /* At least so much will come. */
 
     if (send < 0)
         send = find_send(None, None);
@@ -1195,8 +1230,11 @@ static int start_send(Window window, Atom property, Atom type, const tti_pieces 
     }
     if (sends[send].to != None)
         end_send(send);
-    if (tti_pieces_part(content, 0, content->length, &sends[send].content) != 0)
+    if (content == NULL ? open_pipe(send) != 0
+                        : tti_pieces_part(content, 0, content->length, &sends[send].content) != 0)
         return TT_ERROR_MEMORY;
+    if (content != NULL)
+        length = content->length > INT32_MAX ? INT32_MAX : (long)content->length;
     sends[send].to = window;
     sends[send].property = property;
     sends[send].type = type;
@@ -1207,23 +1245,51 @@ static int start_send(Window window, Atom property, Atom type, const tti_pieces 
     return 0;
 }
 
-/* The other program has taken the last part. An empty one is the end. */
-static void go_on_sending(const XPropertyEvent *event)
+/* This much of part[]. Nothing is the end. */
+static void send_part(int send, int64_t length)
 {
-    static char part[PART];
-    int send = event->state == PropertyDelete ? find_send(event->window, event->atom) : -1;
-    int64_t length;
-
-    if (send < 0)
-        return;
-    length = tti_pieces_copy(&sends[send].content, sends[send].done, part, sizeof part);
-    XChangeProperty(display, event->window, event->atom, sends[send].type, 8, PropModeReplace,
-                    (unsigned char *)part, (int)length);
+    XChangeProperty(display, sends[send].to, sends[send].property, sends[send].type, 8,
+                    PropModeReplace, (unsigned char *)part, (int)length);
     part_moved = 1;
     sends[send].done += length;
     sends[send].moved = tti_clock_ms();
+    sends[send].is_waiting = 0;
     if (length == 0)
         end_send(send);
+}
+
+/* Never more than one part is taken from the pipe, and only when the last one is gone. So whoever
+ * writes the picture waits for who reads it, and it is nowhere as a whole. */
+static void pass_on(int send)
+{
+    ssize_t length = read(sends[send].pipe, part, sizeof part);
+
+    tti_unwatch(sends[send].pipe);
+    sends[send].is_waiting = length < 0 && (errno == EAGAIN || errno == EINTR) &&
+                             tti_watch_silently(sends[send].pipe) == 0;
+    if (!sends[send].is_waiting)
+        send_part(send, length < 0 ? 0 : length);
+}
+
+static void pass_all_on(void)
+{
+    for (int i = 0; i < SENDS_MOST; i++)
+        if (sends[i].is_waiting)
+            pass_on(i);
+}
+
+/* The other program has taken the last part. */
+static void go_on_sending(const XPropertyEvent *event)
+{
+    int send = event->state == PropertyDelete ? find_send(event->window, event->atom) : -1;
+
+    if (send < 0)
+        return;
+    if (sends[send].has_pipe)
+        pass_on(send);
+    else
+        send_part(send, tti_pieces_copy(&sends[send].content, sends[send].done, part,
+                                        sizeof part));
 }
 
 /* Another program wants what we have. */
@@ -1232,6 +1298,7 @@ static void answer_request(const XSelectionRequestEvent *request)
     int which = request->selection == atoms[CLIPBOARD] ? TTI_CLIPBOARD : TTI_SELECTED;
     Atom property = request->property != None ? request->property : request->target;
     const tti_pieces *content = tti_clipboard_content(which);
+    int is_promised = tti_clipboard_is_promised(which);
     Atom type = atoms[tti_clipboard_is_picture(which) ? IMAGE_PNG : UTF8_STRING];
     /* Room for the request itself. */
     long most = (XExtendedMaxRequestSize(display) > 0 ? XExtendedMaxRequestSize(display)
@@ -1245,7 +1312,7 @@ static void answer_request(const XSelectionRequestEvent *request)
     answer.xselection.target = request->target;
     answer.xselection.time = request->time;
     answer.xselection.property = property;
-    if (content == NULL || request->selection != selection_name(which)) {
+    if ((content == NULL && !is_promised) || request->selection != selection_name(which)) {
         answer.xselection.property = None;
     } else if (request->target == atoms[TARGETS]) {
         Atom targets[] = {atoms[TARGETS], atoms[TIMESTAMP], type};
@@ -1255,7 +1322,7 @@ static void answer_request(const XSelectionRequestEvent *request)
         long since = (long)owned_since[which];
         XChangeProperty(display, request->requestor, property, XA_INTEGER, 32, PropModeReplace,
                         (unsigned char *)&since, 1);
-    } else if (request->target == type && content->length <= most &&
+    } else if (request->target == type && !is_promised && content->length <= most &&
                content->length <= AT_ONCE && (all = malloc((size_t)content->length)) != NULL) {
         int length = (int)tti_pieces_copy(content, 0, all, content->length);
         XChangeProperty(display, request->requestor, property, type, 8, PropModeReplace,
@@ -1687,8 +1754,11 @@ static int x_receive(void)
             if (!lost)
                 handle(&event);
         }
-        if (!lost) /* not before: if we were busy, their wish for more waits among the events */
+        /* Not before: if we were busy, their wish for more waits among the events. */
+        if (!lost) {
+            pass_all_on();
             end_old_sends();
+        }
     } while (!lost && (input_method_gone || XPending(display) > 0));
     return lost ? TT_ERROR_SERVER_LOST : 0;
 }

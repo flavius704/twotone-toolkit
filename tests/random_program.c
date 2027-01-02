@@ -129,6 +129,8 @@ static void set_any_picture(void)
                               below(9) ? pixels : NULL));
     if (below(5) == 0)
         check(tt_copy_text(any_text()));
+    if (below(5) == 0)
+        check(tt_offer_picture());
     (void)tt_compare_names(any_text(), any_text());
 }
 

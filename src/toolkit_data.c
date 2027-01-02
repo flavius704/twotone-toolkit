@@ -408,6 +408,11 @@ int tt_copy_picture(int format, int width, int height, int stride, const void *p
     return error != 0 ? error : tti_clipboard_give(TTI_CLIPBOARD, &file, 1);
 }
 
+int tt_offer_picture(void)
+{
+    return tti_server == NULL ? TT_ERROR_NOT_STARTED : tti_clipboard_promise();
+}
+
 int tt_picture_size(int handle, int *width, int *height)
 {
     int item = tti_find_kind(handle, TTI_PICTURE);

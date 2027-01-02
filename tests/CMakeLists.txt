@@ -153,7 +153,7 @@ twotone_program(random_program)
 twotone_program(large_program) # for tools/measure-large.sh
 foreach(name test_cut test_items test_structure test_choices test_text test_area test_tabs
              test_text_calls test_one_copy test_together test_data test_asking test_widths test_questions
-             test_fonts test_mounts random_program large_program)
+             test_fonts test_mounts test_wait random_program large_program)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endforeach()
 if(TWOTONE_CUPS)
@@ -174,6 +174,7 @@ twotone_program(held_program)
 twotone_program(colour_program)
 twotone_program(fullscreen_program)
 twotone_program(pointer_program)
+twotone_program(offer_program)
 
 if(TWOTONE_WAYLAND)
     set(servers wayland)
@@ -290,6 +291,10 @@ function(drive_text server)
     server_test(drive_text ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_text.py
         $<TARGET_FILE:text_program>)
 endfunction()
+function(drive_offer server)
+    server_test(drive_offer ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_offer.py
+        $<TARGET_FILE:offer_program>)
+endfunction()
 function(drive_menus server)
     if(TWOTONE_DEMO)
         # A short taste, like the random test: the seed, and how many rounds.
@@ -313,6 +318,7 @@ function(drive_everything server)
     drive_fullscreen(${server})
     drive_pointer(${server})
     drive_text(${server})
+    drive_offer(${server})
     drive_documents(${server})
     drive_menus(${server})
     server_test(drive_colours ${server} ${PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/drive_colours.py
@@ -366,6 +372,7 @@ if(TWOTONE_WAYLAND AND PYTHON3)
         drive_fullscreen(xwayland)
         drive_pointer(xwayland)
         drive_text(xwayland)
+        drive_offer(xwayland)
         drive_documents(xwayland)
         drive_menus(xwayland)
         drive_calculator(xwayland calculator)

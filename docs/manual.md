@@ -118,6 +118,8 @@ What happened stands in a `tt_event`. `event.type` says which of the other field
 | `TT_EVENT_SIZE` | the place for a picture has another size | `item` |
 | `TT_EVENT_FULLSCREEN` | a window fills the whole screen now, or no longer: `event.value` is 1 or 0 | `window`, `value` |
 | `TT_EVENT_POINTER`, `TT_EVENT_WHEEL` | the pointer or the wheel on a picture, see `tt_set_pointer()` | `item`, `value`, `x`, `y`, `modifiers` |
+| `TT_EVENT_WANTED` | another program wants the picture of `tt_offer_picture()`: write it to `event.fd` | `fd` |
+| `TT_EVENT_OFFER_OVER` | something else was copied after `tt_offer_picture()`, here or in another program | |
 | `TT_EVENT_WAKE` | `tt_wake()` was called | |
 | `TT_EVENT_DESCRIPTOR` | a file that you watch has data | `fd` |
 
@@ -1002,6 +1004,7 @@ int tt_picture_size(int item, int *width, int *height);
 int tt_set_picture(int item, int format, int width, int height, int stride, const void *pixels);
 int tt_set_pointer(int picture, int on);
 int tt_copy_picture(int format, int width, int height, int stride, const void *pixels);
+int tt_offer_picture(void);
 int tt_copy_text(const char *text);
 int tt_set_colours(int item, int background, int text);
 int tt_set_font(int item, const char *name, int size);
@@ -1108,6 +1111,33 @@ if (event.type == TT_EVENT_KEY && event.key == 'c' && event.modifiers == TT_CTRL
 - What was copied is gone when your program ends, unless the desktop keeps it.
 - A text must be UTF-8 and not empty, and can be of any length. A picture cannot be pasted into a
   field or a text area.
+
+**A large picture** need not be in memory to be copied. `tt_offer_picture()` only says that there
+is one. Each time another program wants it, `TT_EVENT_WANTED` comes. Then a helper program of yours
+writes it to `event.fd`, as a PNG file:
+
+```c
+if (event.type == TT_EVENT_WANTED && fork() == 0) {
+    dup2(event.fd, STDOUT_FILENO);
+    execl("/usr/libexec/my-program/my-helper", "my-helper", (char *)NULL);
+    _exit(1);
+}
+```
+
+- **Never write it in the loop of the window.** On X it goes through your own program, a part at a
+  time, so after the first 64 KB or so you would wait for yourself, for ever. A thread can do it
+  instead of a helper, with a copy of the descriptor that you make with `dup()`: the next
+  `tt_wait()` closes `event.fd`.
+- If you do nothing, the other program gets an empty answer. If the helper ends too early, it gets
+  half a file, and nothing tells it so.
+- The helper waits while the other program is slow. If that one goes away, writing fails with
+  `EPIPE`, or `SIGPIPE` ends the helper.
+- The event can come several times, also for two programs at the same time. Some programs that
+  remember what was copied ask at once, without the user.
+- Keep what the helper needs, such as the open file, until `TT_EVENT_OFFER_OVER`. That event does
+  not come when you call `tt_offer_picture()` again, because then only the picture is another one.
+  Someone who asked before the end can still be waiting, so `TT_EVENT_WANTED` can come once more
+  after it: then do nothing.
 
 **Colours.** Everything has two, ink and paper. They are black on white, unless **the user** has
 chosen others for all programs. Your program cannot change that. But in a window with

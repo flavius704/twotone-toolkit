@@ -24,6 +24,10 @@ void tti_events_forget(int window_handle);
 /* This one, of this item, is not true any more. Type 0: all of them. */
 void tti_event_forget(int type, int item_handle);
 
+/* Another program wants what ours offers, and reads it from the other end of this. It is ours
+ * from now on, also after an error. 0, or an error. */
+int tti_event_wanted(int fd);
+
 /* Our clock. */
 int64_t tti_clock_ms(void);
 
@@ -31,6 +35,9 @@ int64_t tti_clock_ms(void);
  * never told to wait for them. So whoever writes to the other end has to ring, too. */
 int tti_watch(int fd); /* 0, or an error */
 void tti_unwatch(int fd);
+/* This one only ends the sleep: the carrier looks by itself what has come. A program with its own
+ * loop is told of it. */
+int tti_watch_silently(int fd);
 /* For a thread of ours: something to ring with, which it closes itself, or -1. */
 int tti_bell(void);
 void tti_ring(int bell);
@@ -38,5 +45,7 @@ void tti_ring(int bell);
 int tti_thread(void *(*work)(void *), void *given);
 /* Waits for this descriptor alone. Only for a time that nobody notices. */
 int tti_can_read_soon(int fd, int timeout_ms);
+/* No waiting, and not for programs that ours starts. 1, or 0 if the system refuses. */
+int tti_make_ours(int fd);
 
 #endif

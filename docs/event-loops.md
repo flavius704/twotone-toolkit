@@ -23,9 +23,9 @@ for (;;) {
         handle(&event);
     if (result < 0)
         break;
-    /* Without tt_watch() there are 2, and one more after tt_hand_over(). The result
-     * is how many there are, also if that is more than there is room for: 5 of your
-     * own fit here. */
+    /* Without tt_watch() and tt_offer_picture() there are 2, and one more after
+     * tt_hand_over(). The result is how many there are, also if that is more than
+     * there is room for: 5 of your own fit here. */
     int count = tt_descriptors(descriptors, 8);
     for (int i = 0; i < count; i++) {
         waiting[i].fd = descriptors[i];
@@ -105,6 +105,11 @@ even with a timeout of 0. The program never has to wait for "can be written".
   read the data when `TT_EVENT_DESCRIPTOR` arrives. Otherwise the event comes
   again and `tt_wait()` never returns 0.
 
+- Under X, after `tt_offer_picture()`: one for each program that is just getting the
+  picture, and only while the library waits for its next part.
+
 The list changes only when the program calls `tt_watch()`, `tt_unwatch()`,
-`tt_hand_over()`, `tt_quit()` or `tt_init()`. Never read from, write to or close these
+`tt_hand_over()`, `tt_quit()` or `tt_init()`. **After `tt_offer_picture()` it also changes
+by itself**, in `tt_wait()`. So ask `tt_descriptors()` each time before sleeping, as in the
+example, and leave room for 8 more. Never read from, write to or close these
 descriptors.

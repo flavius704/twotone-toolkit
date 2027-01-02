@@ -942,7 +942,14 @@ static void check_copying(void)
     settle();
     CHECK(has(field, "a name.png") && !said_something());
     CHECK(is_offered(TTI_SELECTED, "selected")); /* that is another one */
-    CHECK(tt_copy_text("after") == 0 && !tti_clipboard_is_picture(TTI_CLIPBOARD));
+    /* One that is only promised is none either, and has no content here. */
+    CHECK(tt_offer_picture() == 0 && tti_clipboard_is_promised(TTI_CLIPBOARD));
+    CHECK(tti_clipboard_content(TTI_CLIPBOARD) == NULL);
+    key(window, 'v', TT_CTRL);
+    settle();
+    CHECK(has(field, "a name.png") && !said_something());
+    CHECK(tt_copy_text("after") == 0);
+    CHECK(!tti_clipboard_is_promised(TTI_CLIPBOARD) && !tti_clipboard_is_picture(TTI_CLIPBOARD));
     key(window, 'a', TT_CTRL);
     key(window, 'v', TT_CTRL);
     CHECK(has(field, "after"));

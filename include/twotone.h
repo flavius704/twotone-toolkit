@@ -69,7 +69,11 @@ enum {
                               * Also if the user has done it with the keys of the desktop */
     TT_EVENT_POINTER = 20,   /* item: a picture, see tt_set_pointer(). value: TT_POINTER_...,
                               * x, y: where, in pixels of the place, modifiers */
-    TT_EVENT_WHEEL = 21      /* the same, but value is how far the wheel was turned */
+    TT_EVENT_WHEEL = 21,     /* the same, but value is how far the wheel was turned */
+    TT_EVENT_WANTED = 22,    /* fd: another program wants the picture of tt_offer_picture().
+                              * Write it there as a PNG file. The next tt_wait() closes this fd,
+                              * so give it to a helper program, or keep a copy made with dup() */
+    TT_EVENT_OFFER_OVER = 23 /* somebody has copied something else, here or in another program */
 };
 
 /* Keys are Unicode characters. Keys that are not characters have numbers above
@@ -416,6 +420,11 @@ TT_PUBLIC int tt_picture_size(int item, int *width, int *height);
  * which the 1 of TT_PICTURE_BITS and TT_PICTURE_PHOTO is black. In colours, it needs 3 bytes of
  * memory for each pixel until something else is copied. */
 TT_PUBLIC int tt_copy_picture(int format, int width, int height, int stride, const void *pixels);
+/* The same for a large picture, which need not be in the memory: only says that there is one.
+ * Each time another program wants it, TT_EVENT_WANTED comes, and only then it is made.
+ * TT_EVENT_OFFER_OVER says that nobody will ask any more. After an error nothing is offered,
+ * and that event does not come. */
+TT_PUBLIC int tt_offer_picture(void);
 
 /* The program hears of the pointer on this picture from now on, or no longer. x and y are pixels
  * of the place, from its upper left corner, and can be outside of it while the button is down.

@@ -1,9 +1,11 @@
 /* tt_wait() and what belongs to it, handles of windows, and being idle.
  * Usage: test_wait [SECONDS TO BE IDLE] */
 #include "check.h"
+#include "event.h"
 #include "twotone.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -37,6 +39,7 @@ static void check_not_started(void)
     CHECK(tt_window("x", 2) == TT_ERROR_NOT_STARTED);
     CHECK(tt_show(1) == TT_ERROR_NOT_STARTED);
     CHECK(tt_copy_text("x") == TT_ERROR_NOT_STARTED);
+    CHECK(tt_offer_picture() == TT_ERROR_NOT_STARTED);
     CHECK(tt_copy_picture(TT_PICTURE_BITS, 8, 1, 1, "x") == TT_ERROR_NOT_STARTED);
     CHECK(tt_close(1) == TT_ERROR_NOT_STARTED);
     CHECK(tt_wait(&event, 0) == TT_ERROR_NOT_STARTED);
@@ -148,6 +151,36 @@ static void check_waiting(void)
     check_two_descriptors();
 }
 
+/* Other programs want a picture, and nobody looks. They cannot take all descriptors, and who is
+ * turned away hears it at once. */
+static void check_wanted(void)
+{
+    enum { ASKED = 20, TAKEN = 16 };
+    int ends[ASKED][2];
+    tt_event event;
+    char byte;
+    int count = 0;
+
+    for (int i = 0; i < ASKED; i++) {
+        CHECK(pipe(ends[i]) == 0);
+        CHECK(fcntl(ends[i][1], F_SETFL, O_WRONLY | O_NONBLOCK) == 0);
+        CHECK((tti_event_wanted(ends[i][1]) == 0) == (i < TAKEN));
+    }
+    CHECK(read(ends[TAKEN][0], &byte, 1) == 0);
+    while (tt_wait(&event, 0) == 1) {
+        if (event.type != TT_EVENT_WANTED)
+            continue;
+        /* A helper expects an output that waits. */
+        CHECK(event.fd == ends[count][1] && (fcntl(event.fd, F_GETFL) & O_NONBLOCK) == 0);
+        count++;
+    }
+    CHECK(count == TAKEN);
+    for (int i = 0; i < ASKED; i++) {
+        CHECK(read(ends[i][0], &byte, 1) == 0); /* None is open any more. */
+        close(ends[i][0]);
+    }
+}
+
 int main(int count, char **arguments)
 {
     int idle = count > 1 ? atoi(arguments[1]) : 2;
@@ -165,6 +198,7 @@ int main(int count, char **arguments)
     CHECK(tt_show(old) == 0);
     CHECK(tt_show(old) == 0);
     check_waiting();
+    check_wanted();
 
     getrusage(RUSAGE_SELF, &before);
     CHECK(tt_wait(&event, idle * 1000) == 0);

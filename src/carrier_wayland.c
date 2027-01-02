@@ -1107,15 +1107,6 @@ static int send_part(wayland_send_job *job)
     return 1;
 }
 
-/* No waiting, and not for programs that ours starts. */
-static int make_pipe_end_ours(int fd)
-{
-    int flags = fcntl(fd, F_GETFL);
-
-    return flags != -1 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) != -1 &&
-           fcntl(fd, F_SETFD, FD_CLOEXEC) != -1;
-}
-
 static void start_send(int which, int fd)
 {
     const tti_pieces *content = tti_clipboard_content(which);
@@ -1124,7 +1115,7 @@ static void start_send(int which, int fd)
     for (int i = 0; i < SENDS_MOST; i++)
         if (sends[i].content.length == 0)
             job = &sends[i];
-    if (content == NULL || job == NULL || !make_pipe_end_ours(fd) ||
+    if (content == NULL || job == NULL || !tti_make_ours(fd) ||
         tti_pieces_part(content, 0, content->length, &job->content) != 0) {
         close(fd);
         return;
@@ -1238,10 +1229,12 @@ static void data_source_send(void *data, struct wl_data_source *source, const ch
                              int32_t fd)
 {
     (void)data;
-    if (source == data_source && is_offered(TTI_CLIPBOARD, type))
-        start_send(TTI_CLIPBOARD, fd);
-    else
+    if (source != data_source || !is_offered(TTI_CLIPBOARD, type))
         close(fd);
+    else if (tti_clipboard_is_promised(TTI_CLIPBOARD))
+        (void)tti_event_wanted(fd); /* the program writes to the other one without us */
+    else
+        start_send(TTI_CLIPBOARD, fd);
 }
 
 static void data_source_cancelled(void *data, struct wl_data_source *source)
@@ -1344,7 +1337,7 @@ static int wayland_ask(int which, int window)
         return TT_ERROR_NOT_SUPPORTED;
     if (pipe(ends) != 0)
         return TT_ERROR_SYSTEM;
-    if (!make_pipe_end_ours(ends[0]) || fcntl(ends[1], F_SETFD, FD_CLOEXEC) == -1) {
+    if (!tti_make_ours(ends[0]) || fcntl(ends[1], F_SETFD, FD_CLOEXEC) == -1) {
         close(ends[0]);
         close(ends[1]);
         return TT_ERROR_SYSTEM;
@@ -1396,6 +1389,8 @@ static void close_clipboard(void)
         wl_callback_destroy(copy_check);
     copy_check = NULL;
     own_type[0] = '\0';
+    if (data_source != NULL && tti_clipboard_is_promised(TTI_CLIPBOARD))
+        tti_clipboard_lost(TTI_CLIPBOARD); /* nobody can ask for it any more */
     if (data_source != NULL)
         wl_data_source_destroy(data_source);
     if (selected_source != NULL)

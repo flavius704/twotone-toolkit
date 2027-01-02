@@ -31,10 +31,13 @@ static uint32_t happened;
 
 /* Those of the program, and our own ones, which it never sees. */
 static struct {
-    int fd, is_ours;
+    int fd, is_ours, is_silent;
 } watched[WATCHED_MOST + OURS_MOST];
 static int watched_count;
 static int ours_count;
+
+/* What the program got with the last TT_EVENT_WANTED, or -1. */
+static int handed_over = -1;
 
 /* tt_wake() writes a byte to this pair of sockets. That is allowed in a signal handler
  * and from other threads, and it makes poll() return. Unlike a pipe, it cannot end the
@@ -65,8 +68,19 @@ int tti_events_start(void)
     return error;
 }
 
+static void close_handed_over(void)
+{
+    if (handed_over >= 0)
+        close(handed_over);
+    handed_over = -1;
+}
+
 void tti_events_stop(void)
 {
+    close_handed_over();
+    for (int i = 0; i < queue_length; i++)
+        if (queue[i].type == TT_EVENT_WANTED)
+            close(queue[i].fd);
     for (int i = 0; i < 2; i++) {
         if (wake_pipe[i] >= 0)
             close(wake_pipe[i]);
@@ -228,6 +242,25 @@ static void add_simple(int type, int fd)
     tti_event_add(&event);
 }
 
+int tti_event_wanted(int fd)
+{
+    enum { WAITING_MOST = 16 }; /* or a program that asks for ever would take all descriptors */
+    int flags = fcntl(fd, F_GETFL);
+    int before = queue_length;
+    int waiting = 0;
+
+    for (int i = 0; i < queue_length; i++)
+        waiting += queue[i].type == TT_EVENT_WANTED;
+    /* The other program may have made it one that never waits, and a helper expects the usual. */
+    if (waiting < WAITING_MOST && flags != -1 && fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) != -1 &&
+        fcntl(fd, F_SETFD, FD_CLOEXEC) != -1)
+        add_simple(TT_EVENT_WANTED, fd);
+    if (queue_length > before)
+        return 0;
+    close(fd);
+    return TT_ERROR_SYSTEM;
+}
+
 static void empty_wake_pipe(void)
 {
     char bytes[64];
@@ -254,6 +287,14 @@ static int time_left(const struct timespec *start, int timeout_ms)
     return passed >= timeout_ms ? 0 : (int)(timeout_ms - passed);
 }
 
+int tti_make_ours(int fd)
+{
+    int flags = fcntl(fd, F_GETFL);
+
+    return flags != -1 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) != -1 &&
+           fcntl(fd, F_SETFD, FD_CLOEXEC) != -1;
+}
+
 int tti_can_read_soon(int fd, int timeout_ms)
 {
     struct pollfd waiting = {fd, POLLIN, 0};
@@ -265,6 +306,22 @@ int tti_can_read_soon(int fd, int timeout_ms)
         ready = poll(&waiting, 1, time_left(&start, timeout_ms));
     while (ready < 0 && errno == EINTR); /* a signal does not end the time */
     return ready > 0;
+}
+
+static int place_of(int fd)
+{
+    for (int i = 0; i < watched_count; i++)
+        if (watched[i].fd == fd)
+            return i;
+    return -1;
+}
+
+/* The places can change while we go through them. */
+static int is_silent(int fd)
+{
+    int place = place_of(fd);
+
+    return place >= 0 && watched[place].is_silent;
 }
 
 /* Sleeps until something can be read. 1, or 0 when the time is over. */
@@ -289,7 +346,7 @@ static int sleep_until_readable(int timeout_ms)
     if (waiting[WAKE].revents != 0)
         empty_wake_pipe();
     for (int i = FIRST_WATCHED; i < count; i++) {
-        if (waiting[i].revents == 0)
+        if (waiting[i].revents == 0 || is_silent(waiting[i].fd))
             continue;
         /* A closed descriptor would be reported for ever. */
         if (waiting[i].revents & POLLNVAL)
@@ -331,6 +388,7 @@ int tt_wait(tt_event *event, int timeout_ms)
         return TT_ERROR_VALUE;
     if (timeout_ms > 0)
         clock_gettime(CLOCK_MONOTONIC, &start);
+    close_handed_over();
     tti_ask_tidy();
     for (;;) {
         int result;
@@ -344,6 +402,8 @@ int tt_wait(tt_event *event, int timeout_ms)
         while (take_event(event)) {
             if (event->type == TT_EVENT_HANDED && !tti_one_copy_give(event->item))
                 continue;
+            if (event->type == TT_EVENT_WANTED)
+                handed_over = event->fd;
             if (tti_ask_event(event))
                 return 1;
             /* If it was an answer, it was for the file chooser, which knows it now. */
@@ -450,25 +510,22 @@ int tti_thread(void *(*work)(void *), void *given)
     return TT_ERROR_SYSTEM;
 }
 
-static int place_of(int fd)
-{
-    for (int i = 0; i < watched_count; i++)
-        if (watched[i].fd == fd)
-            return i;
-    return -1;
-}
-
-int tti_watch(int fd)
+static int watch_ours(int fd, int is_silent)
 {
     if (ours_count == OURS_MOST)
         return TT_ERROR_FULL;
     /* The program may have closed this one, and never said so. */
     tti_unwatch(fd);
     watched[watched_count].fd = fd;
+    watched[watched_count].is_silent = is_silent;
     watched[watched_count++].is_ours = 1;
     ours_count++;
     return 0;
 }
+
+int tti_watch(int fd) { return watch_ours(fd, 0); }
+
+int tti_watch_silently(int fd) { return watch_ours(fd, 1); }
 
 void tti_unwatch(int fd)
 {
@@ -495,6 +552,7 @@ int tt_watch(int fd)
     if (watched_count - ours_count == WATCHED_MOST)
         return TT_ERROR_FULL;
     watched[watched_count].fd = fd;
+    watched[watched_count].is_silent = 0;
     watched[watched_count++].is_ours = 0;
     return 0;
 }
@@ -512,9 +570,9 @@ int tt_unwatch(int fd)
     return 0;
 }
 
-/* Ours are left out. Whoever writes to them rings, too, so the list never changes behind
- * the back of a program with a loop of its own. Only another start of the program cannot ring,
- * so that door is in the list. */
+/* Ours are left out. Whoever writes to them rings, too, so the list does not change behind
+ * the back of a program with a loop of its own. Two cannot ring: another start of the program,
+ * and a helper that writes a picture for another program. */
 int tt_descriptors(int *descriptors, int most)
 {
     int count = FIRST_WATCHED;
@@ -528,7 +586,7 @@ int tt_descriptors(int *descriptors, int most)
     if (most > WAKE)
         descriptors[WAKE] = wake_pipe[0];
     for (int i = 0; i < watched_count; i++) {
-        if (watched[i].is_ours && watched[i].fd != tti_one_copy_door())
+        if (watched[i].is_ours && !watched[i].is_silent && watched[i].fd != tti_one_copy_door())
             continue;
         if (count < most)
             descriptors[count] = watched[i].fd;

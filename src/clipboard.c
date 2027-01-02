@@ -10,8 +10,9 @@
 #include <string.h>
 
 static struct {
-    tti_pieces content; /* empty: we offer nothing */
+    tti_pieces content; /* empty: we offer nothing, or it is only promised */
     int is_picture;
+    int is_promised;
 } offered[TTI_CLIPBOARDS];
 
 /* One question at a time. The newest one counts. If the user goes on to another field, it is
@@ -40,6 +41,23 @@ int tti_clipboard_give(int which, tti_pieces *content, int is_picture)
     return error;
 }
 
+int tti_clipboard_promise(void)
+{
+    int error;
+
+    /* One that we replace ourselves is no news, and older news is not true any more. */
+    offered[TTI_CLIPBOARD].is_promised = 0;
+    tti_event_forget(TT_EVENT_OFFER_OVER, 0);
+    tti_clipboard_lost(TTI_CLIPBOARD);
+    offered[TTI_CLIPBOARD].is_picture = offered[TTI_CLIPBOARD].is_promised = 1;
+    error = tti_server->own(TTI_CLIPBOARD);
+    if (error != 0) {
+        offered[TTI_CLIPBOARD].is_promised = 0;
+        tti_clipboard_lost(TTI_CLIPBOARD);
+    }
+    return error;
+}
+
 void tti_clipboard_offer(int which, const tti_pieces *text, int64_t from, int64_t to)
 {
     tti_pieces part = {0};
@@ -62,10 +80,16 @@ const tti_pieces *tti_clipboard_content(int which)
 
 int tti_clipboard_is_picture(int which) { return offered[which].is_picture; }
 
+int tti_clipboard_is_promised(int which) { return offered[which].is_promised; }
+
 void tti_clipboard_lost(int which)
 {
+    tt_event over = {.type = TT_EVENT_OFFER_OVER};
+
+    if (offered[which].is_promised)
+        tti_event_add(&over);
     tti_pieces_free(&offered[which].content);
-    offered[which].is_picture = 0;
+    offered[which].is_picture = offered[which].is_promised = 0;
 }
 
 void tti_clipboard_forget_question(void)
@@ -102,7 +126,7 @@ void tti_clipboard_ask(int which, int item)
     const tti_pieces *ours = tti_clipboard_content(which);
 
     tti_clipboard_forget_question();
-    if (ours != NULL && offered[which].is_picture)
+    if (offered[which].is_picture)
         return; /* like one of another program: no field takes it */
     if (ours != NULL) {
         tti_pieces copy = {0};
