@@ -14,8 +14,10 @@
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -1017,6 +1019,64 @@ static void check_promise_not_kept(Window taker, Atom property, int open_before)
     CHECK(open_descriptors() == open_before);
 }
 
+/* A request that names this window, as anybody can send it. */
+static void forge_request(Window named)
+{
+    XEvent event = {0};
+    Atom clipboard = XInternAtom(outside, "CLIPBOARD", False);
+    Window giver = XGetSelectionOwner(outside, clipboard);
+
+    event.xselectionrequest.type = SelectionRequest;
+    event.xselectionrequest.owner = giver;
+    event.xselectionrequest.requestor = named;
+    event.xselectionrequest.selection = clipboard;
+    event.xselectionrequest.target = XInternAtom(outside, "image/png", False);
+    event.xselectionrequest.property = XInternAtom(outside, "TAKEN", False);
+    XSendEvent(outside, giver, False, NoEventMask, &event);
+    XSync(outside, False);
+}
+
+static void check_forged_requests(const char *title, int open_before)
+{
+    Window ours = find_window(title);
+    Window giver = XGetSelectionOwner(outside, XInternAtom(outside, "CLIPBOARD", False));
+    Window named[] = {None, None, ours, giver};
+    XWindowAttributes before;
+    XWindowAttributes after;
+
+    CHECK(XGetWindowAttributes(outside, ours, &before) != 0);
+    memset(&last, 0, sizeof last);
+    for (size_t i = 0; i < sizeof named / sizeof named[0]; i++) {
+        forge_request(named[i]);
+        settle();
+    }
+    CHECK(last.type != TT_EVENT_WANTED && open_descriptors() == open_before);
+    CHECK(XGetWindowAttributes(outside, ours, &after) != 0);
+    CHECK(after.all_event_masks == before.all_event_masks);
+}
+
+/* Who asked is gone before we look, so the server never says that its window is. Whoever writes
+ * the picture hears of it nevertheless, in one single wait in which nothing happens. */
+static void check_asker_gone(void)
+{
+    enum { LONGER_THAN_PATIENCE = 12000 };
+    Window taker = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 0, 0, 1, 1, 0, 0, 0);
+    void (*old)(int) = signal(SIGPIPE, SIG_IGN);
+    int fd;
+
+    want_picture(taker, "TAKEN");
+    XDestroyWindow(outside, taker);
+    XSync(outside, False);
+    CHECK(is_next(TT_EVENT_WANTED));
+    fd = dup(last.fd);
+    CHECK(write(fd, "part", 4) == 4);
+    while (tt_wait(&last, LONGER_THAN_PATIENCE) == 1)
+        ;
+    CHECK(write(fd, "part", 4) == -1 && errno == EPIPE);
+    close(fd);
+    signal(SIGPIPE, old);
+}
+
 static void check_offered_picture(void)
 {
     Window taker = XCreateSimpleWindow(outside, DefaultRootWindow(outside), 0, 0, 1, 1, 0, 0, 0);
@@ -1037,6 +1097,8 @@ static void check_offered_picture(void)
     CHECK(ask_for("UTF8_STRING", got.bytes, sizeof got.bytes, &count) == None && count == 0);
     check_promised_parts(taker, property);
     check_promise_not_kept(taker, property, open_descriptors());
+    check_forged_requests("Promises", open_descriptors());
+    check_asker_gone();
 
     /* Another copy is the end of it, but not another offer, also if the end was not read yet. */
     CHECK(tt_copy_text("a name") == 0 && is_next(TT_EVENT_OFFER_OVER));

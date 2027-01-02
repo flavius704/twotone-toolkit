@@ -172,6 +172,8 @@ static void check_wanted(void)
             continue;
         /* A helper expects an output that waits. */
         CHECK(event.fd == ends[count][1] && (fcntl(event.fd, F_GETFL) & O_NONBLOCK) == 0);
+        /* One helper must not hold the output of another one open. */
+        CHECK((fcntl(event.fd, F_GETFD) & FD_CLOEXEC) != 0);
         count++;
     }
     CHECK(count == TAKEN);

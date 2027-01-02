@@ -1173,15 +1173,37 @@ static void end_send(int send)
 }
 
 /* Who takes nothing away for so long does not come back. If our own program is slow, the other one
- * only waits for it. */
-static void end_old_sends(void)
+ * only waits for it. Milliseconds until then, or -1 if this one is not waited for. */
+static int send_time_left(int send)
 {
     enum { PATIENCE = 10000 };
+    int64_t passed = tti_clock_ms() - sends[send].moved;
 
+    if (sends[send].to == None || sends[send].is_waiting)
+        return -1;
+    return passed >= PATIENCE ? 0 : (int)(PATIENCE - passed);
+}
+
+static void end_old_sends(void)
+{
     for (int i = 0; i < SENDS_MOST; i++)
-        if (sends[i].to != None && !sends[i].is_waiting &&
-            tti_clock_ms() - sends[i].moved > PATIENCE)
+        if (send_time_left(i) == 0)
             end_send(i);
+}
+
+/* The end of a send has to come also when nothing else happens: until then a helper that writes
+ * the picture hangs. If the other program was gone before we looked at its window, the server does
+ * not tell us that it is. */
+static int x_patience(void)
+{
+    int least = -1;
+
+    for (int i = 0; i < SENDS_MOST; i++) {
+        int left = send_time_left(i);
+        if (left >= 0 && (least < 0 || left < least))
+            least = left;
+    }
+    return least;
 }
 
 static int find_send(Window window, Atom property)
@@ -1213,6 +1235,13 @@ static int open_pipe(int send)
     return 0;
 }
 
+/* Anybody can send us a request that names any window. None means a free place among the sends, and
+ * for a window of ours we would change which events it gets. */
+static int is_foreign(Window window)
+{
+    return window != None && window != owner && window != asker && find_window(window) < 0;
+}
+
 /* Without content it is only promised. 0 if it is on its way, or an error. Programs that never
  * take their text away must not stop others, so the one goes that has not moved for the longest
  * time when there is no room. */
@@ -1221,6 +1250,8 @@ static int start_send(Window window, Atom property, Atom type, const tti_pieces 
     int send = find_send(window, property);
     long length = 0; /* At least so much will come. */
 
+    if (!is_foreign(window))
+        return TT_ERROR_VALUE;
     if (send < 0)
         send = find_send(None, None);
     if (send < 0) {
@@ -1283,7 +1314,7 @@ static void go_on_sending(const XPropertyEvent *event)
 {
     int send = event->state == PropertyDelete ? find_send(event->window, event->atom) : -1;
 
-    if (send < 0)
+    if (send < 0 || sends[send].to == None)
         return;
     if (sends[send].has_pipe)
         pass_on(send);
@@ -1785,6 +1816,7 @@ const tti_carrier tti_carrier_x = {
     .text_input = x_text_input,
     .own = x_own,
     .ask = x_ask,
+    .patience = x_patience,
     .drag = x_drag,
     .display_name = x_display_name,
     .start_token = x_start_token,

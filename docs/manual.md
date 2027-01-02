@@ -1126,14 +1126,16 @@ if (event.type == TT_EVENT_WANTED && fork() == 0) {
 
 - **Never write it in the loop of the window.** On X it goes through your own program, a part at a
   time, so after the first 64 KB or so you would wait for yourself, for ever. A thread can do it
-  instead of a helper, with a copy of the descriptor that you make with `dup()`: the next
-  `tt_wait()` closes `event.fd`.
+  instead of a helper, with a copy of the descriptor from `fcntl(event.fd, F_DUPFD_CLOEXEC, 0)`.
+- The next `tt_wait()` closes `event.fd`. Don't close it yourself.
 - If you do nothing, the other program gets an empty answer. If the helper ends too early, it gets
   half a file, and nothing tells it so.
 - The helper waits while the other program is slow. If that one goes away, writing fails with
-  `EPIPE`, or `SIGPIPE` ends the helper.
+  `EPIPE`, or `SIGPIPE` ends the helper. On X this also happens when it takes nothing for ten
+  seconds.
 - The event can come several times, also for two programs at the same time. Some programs that
-  remember what was copied ask at once, without the user.
+  remember what was copied ask at once, without the user. So limit how many helpers run at the
+  same time, and collect those that have ended with `waitpid()`.
 - Keep what the helper needs, such as the open file, until `TT_EVENT_OFFER_OVER`. That event does
   not come when you call `tt_offer_picture()` again, because then only the picture is another one.
   Someone who asked before the end can still be waiting, so `TT_EVENT_WANTED` can come once more

@@ -72,7 +72,7 @@ enum {
     TT_EVENT_WHEEL = 21,     /* the same, but value is how far the wheel was turned */
     TT_EVENT_WANTED = 22,    /* fd: another program wants the picture of tt_offer_picture().
                               * Write it there as a PNG file. The next tt_wait() closes this fd,
-                              * so give it to a helper program, or keep a copy made with dup() */
+                              * so give it to a helper program, or keep a copy of it */
     TT_EVENT_OFFER_OVER = 23 /* somebody has copied something else, here or in another program */
 };
 
