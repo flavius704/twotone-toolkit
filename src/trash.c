@@ -266,10 +266,21 @@ static int is_at(const char *path, const struct stat *file)
            about.st_ino == file->st_ino;
 }
 
+/* The Hurd gives a file its new name first. If it then may not take away the old one, both stay. A
+ * network can show the old name for a while after the move, too, but then the file has no more
+ * names than before. Folders never have two, and their number counts what is in them. */
+static int has_both_names(const char *from, const char *to, const struct stat *before)
+{
+    struct stat now;
+
+    return !S_ISDIR(before->st_mode) && is_at(from, before) && lstat(to, &now) == 0 &&
+           now.st_nlink > before->st_nlink;
+}
+
 /* Nothing may be there yet. Nobody else can come in between when this moves into the trash: the
- * name belongs to whoever has made the description. 0, or -1, or 1: it has failed, and the file
- * is gone from where it was. */
-static int move(const char *from, const char *to)
+ * name is ours then, as it belongs to whoever has made the description. 0, or -1, or 1: it has
+ * failed, and the file is gone from where it was. */
+static int move(const char *from, const char *to, int is_ours)
 {
     struct stat file;
     struct stat other;
@@ -287,12 +298,10 @@ static int move(const char *from, const char *to)
     if (rename(from, to) == 0)
         return 0;
     error = errno;
-    if (is_at(to, &file) && lstat(to, &other) == 0) {
-        /* On a network it can have been done, and only the answer was lost. The old name can
-         * still show for a while, but the file has no more names than before. */
-        if (other.st_nlink <= file.st_nlink || !is_at(from, &file))
+    if (is_at(to, &file)) {
+        /* On a network it can have been done, and only the answer was lost. */
+        if (!is_ours || !has_both_names(from, to, &file))
             return 0;
-        /* The Hurd gives the new name first. If it may not take away the old one, both stay. */
         unlink(to);
         errno = error;
         return -1;
@@ -315,7 +324,7 @@ static int move_back(const char *from, const char *to)
     if (lstat(from, &file) != 0)
         return -1;
     if (S_ISDIR(file.st_mode) || linkat(AT_FDCWD, from, AT_FDCWD, to, 0) != 0)
-        return move(from, to);
+        return move(from, to, 0);
     unlink(from); /* if that fails, it is back all the same, and the trash has it too */
     return 0;
 }
@@ -412,7 +421,7 @@ static int put_as(const char *file, const char *to, const char *info, const char
 
     if (write_new(info, text) != 0)
         return -1;
-    result = move(file, to);
+    result = move(file, to, 1);
     error = errno;
     if (result < 0) /* but if the file is gone, it may be in the trash after all */
         unlink(info);

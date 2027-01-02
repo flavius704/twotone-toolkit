@@ -80,6 +80,7 @@ static int is_answer_lost;   /* it is done, but the network says that it is not 
 static const char *unseen;   /* and it is there, but this system cannot see it yet: it is here */
 static const char *also_back; /* another program brings this back in the middle of it */
 static char remembered[2][ROOM]; /* the network still shows the first, which is now the second */
+static const char *linked;   /* another program gives the file this name as well, after the move */
 static int remembers;        /* rename() fills in the two names above */
 static int keeps_old_name;   /* rename() fails in the middle, as on the Hurd */
 static int has_second_names; /* FAT does not know them */
@@ -89,6 +90,15 @@ static void let_appear(void)
     if (appears != NULL)
         write_file(appears, "new");
     appears = NULL;
+}
+
+/* Another program makes a folder in this one, if it is one. */
+static void make_inside(const char *folder)
+{
+    char path[ROOM + 4];
+
+    snprintf(path, sizeof path, "%s/new", folder);
+    CHECK(mkdir(path, 0755) == 0 || errno == ENOTDIR);
 }
 
 /* These take the place of those of the system, also for the library. */
@@ -112,9 +122,12 @@ int rename(const char *from, const char *to)
     result = renameat(AT_FDCWD, from, AT_FDCWD, unseen != NULL ? unseen : to);
     if (!is_answer_lost)
         return result;
+    if (linked != NULL)
+        CHECK(link(to, linked) == 0);
     if (remembers) {
         snprintf(remembered[0], ROOM, "%s", from);
         snprintf(remembered[1], ROOM, "%s", to);
+        make_inside(to);
     }
     errno = ENOENT;
     return -1;
@@ -471,6 +484,34 @@ static void check_answer_is_lost(void)
     remembered[0][0] = '\0';
     CHECK(has_text(in_base("data/Trash/files/far"), "far") && is_there(entry));
     CHECK(tt_take_back(entry) == 0 && has_text(in_base("files/far"), "far"));
+
+    linked = in_base("files/also");
+    CHECK(tt_trash(in_base("files/far"), entry, sizeof entry) == 0);
+    linked = NULL;
+    CHECK(has_text(in_base("data/Trash/files/far"), "far") && is_there(entry));
+    CHECK(tt_take_back(entry) == 0 && has_text(in_base("files/far"), "far"));
+    CHECK(unlink(in_base("files/also")) == 0);
+
+    /* A folder, which has another one in it by now and so counts more names. */
+    CHECK(mkdir(in_base("files/folder"), 0755) == 0);
+    remembers = 1;
+    CHECK(tt_trash(in_base("files/folder"), entry, sizeof entry) == 0);
+    remembers = 0;
+    remembered[0][0] = '\0';
+    CHECK(is_there(in_base("data/Trash/files/folder/new")) && is_there(entry));
+    CHECK(tt_take_back(entry) == 0);
+    CHECK(rmdir(in_base("files/folder/new")) == 0 && rmdir(in_base("files/folder")) == 0);
+
+    /* Another program brings it back just now: its name there is not ours to take away. */
+    is_answer_lost = 0;
+    CHECK(tt_trash(in_base("files/far"), entry, sizeof entry) == 0);
+    keeps_old_name = 1;
+    CHECK(tt_take_back(entry) == 0);
+    keeps_old_name = 0;
+    CHECK(unlink(in_base("data/Trash/files/far")) == 0); /* the other one does this */
+    CHECK(has_text(in_base("files/far"), "far"));
+    CHECK(unlink(entry) == 0);
+    is_answer_lost = 1;
 
     /* Without its description, nobody would know where it was. */
     unseen = in_base("files/unseen");
