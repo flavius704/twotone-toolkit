@@ -2168,17 +2168,18 @@ static void check_not_remembered(void)
     CHECK(rmdir(remembered_in("printer-first")) == 0);
 }
 
-static void check_printers(const char *helper)
+static void check_choosing(void)
 {
-    setenv("TT_PRINT_HELPER", helper, 1);
-    setenv("BAD_HELPER", "two", 1);
-    setenv("HELPER_JOB", in_root("job"), 1);
     check_two_printers();
     check_reach();
     check_tabs(choose_by_keyboard);
     check_tabs(choose_by_mouse);
     check_small_screen();
     check_what_is_wrong();
+}
+
+static void check_small_things(void)
+{
     check_quick_press();
     check_time();
     check_slow_printer();
@@ -2187,6 +2188,10 @@ static void check_printers(const char *helper)
     check_late_box(0);
     check_wide_file();
     check_remembering();
+}
+
+static void check_late_things(void)
+{
     check_remembering_each();
     check_trying();
     check_late_remember();
@@ -2197,6 +2202,22 @@ static void check_printers(const char *helper)
     check_double_press();
     check_late_choice();
     check_no_answers();
+}
+
+/* It waits for short times very often. In parts, a busy computer does not make it too long. */
+static void check_printers(const char *helper, const char *part)
+{
+    setenv("TT_PRINT_HELPER", helper, 1);
+    setenv("BAD_HELPER", "two", 1);
+    setenv("HELPER_JOB", in_root("job"), 1);
+    if (strcmp(part, "1") == 0)
+        check_choosing();
+    else if (strcmp(part, "2") == 0)
+        check_small_things();
+    else if (strcmp(part, "3") == 0)
+        check_late_things();
+    else
+        CHECK(!"there is no such part");
 }
 
 static void open_windows(void)
@@ -2224,7 +2245,7 @@ static void clean_up(void)
 }
 
 /* Usage: test_print               without any printer
- *        test_print HELPER        with bad_helper.sh
+ *        test_print HELPER PART   with bad_helper.sh, 1 to 3
  *        test_print cups          in with-cups.sh */
 int main(int argc, char **argv)
 {
@@ -2238,7 +2259,7 @@ int main(int argc, char **argv)
         if (strcmp(argv[1], "cups") == 0)
             check_cups();
         else
-            check_printers(argv[1]);
+            check_printers(argv[1], argc > 2 ? argv[2] : "");
         tt_quit();
         clean_up();
         return CHECK_RESULT();

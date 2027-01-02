@@ -234,8 +234,10 @@ foreach(server ${servers})
     endforeach()
     if(TWOTONE_CUPS)
         server_test(test_print ${server} $<TARGET_FILE:test_print>)
-        add_test(NAME test_print_printers_${server} COMMAND ${with_server} ${server}
-            $<TARGET_FILE:test_print> ${CMAKE_CURRENT_SOURCE_DIR}/bad_helper.sh)
+        foreach(part 1 2 3)
+            server_test(test_print_printers_${part} ${server} $<TARGET_FILE:test_print>
+                ${CMAKE_CURRENT_SOURCE_DIR}/bad_helper.sh ${part})
+        endforeach()
         # Up to a printer, with a CUPS of its own.
         set(look_at_it)
         if(PYTHON3)
@@ -245,7 +247,7 @@ foreach(server ${servers})
         add_test(NAME test_print_cups_${server} COMMAND
             sh ${CMAKE_CURRENT_SOURCE_DIR}/with-cups.sh ${look_at_it} ${with_server} ${server}
             $<TARGET_FILE:test_print> cups)
-        set_tests_properties(test_print_printers_${server} test_print_cups_${server} PROPERTIES
+        set_tests_properties(test_print_cups_${server} PROPERTIES
             LABELS server SKIP_RETURN_CODE 77 TIMEOUT 120)
         set_property(TEST test_print_cups_${server} PROPERTY
             ENVIRONMENT "TT_PRINT_HELPER=$<TARGET_FILE:twotone-print>;CUPS_BY_PORT=1")
