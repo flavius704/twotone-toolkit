@@ -87,9 +87,9 @@ Also on Wayland only: while a text or picture is on its way that is too large to
 `tt_wait()` may work on it for about 10 milliseconds, even with a timeout of 0. In another
 loop it goes on with every picture, so what is large takes a little longer there.
 
-On X only: a program that wants something large and then takes nothing is given up after ten seconds.
-`tt_wait()` with a time limit does that by itself. In another loop it happens when anything else
-does. Until then, a helper that writes a picture for `tt_offer_picture()` waits.
+On X only: a program that wants something large and then takes nothing is given up after ten
+seconds. `tt_wait()` does that by itself while it waits. In another loop it happens when anything
+else does. Until then, a helper that writes a picture for `tt_offer_picture()` waits.
 
 If the server is slow to take what is sent, `tt_wait()` waits until it does,
 even with a timeout of 0. The program never has to wait for "can be written".
