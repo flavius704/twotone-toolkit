@@ -77,6 +77,7 @@ static int remove_one(const char *path, const struct stat *about, int type, stru
 static const char *appears;  /* another program makes this file at the worst moment */
 static int is_answer_lost;   /* it is done, but the network says that it is not */
 static const char *unseen;   /* and it is there, but this system cannot see it yet: it is here */
+static const char *also_back; /* another program brings this back in the middle of it */
 static int has_second_names; /* FAT does not know them */
 
 static void let_appear(void)
@@ -111,7 +112,14 @@ int linkat(int from_folder, const char *from, int to_folder, const char *to, int
         errno = EPERM; /* link() follows links on some systems */
         return -1;
     }
-    return link(from, to);
+    if (link(from, to) != 0)
+        return -1;
+    if (also_back != NULL) {
+        const char *entry = also_back;
+        also_back = NULL;
+        CHECK(tt_take_back(entry) == TT_ERROR_SYSTEM && errno == EEXIST && is_there(entry));
+    }
+    return 0;
 }
 
 /* ---- The trash of the user ---- */
@@ -359,6 +367,8 @@ static void check_descriptions(void)
         {"[Trash Info]\nDeletionDate=never\nPath=..one\n", "data/..one"},
         {"[Trash Info]\nPath=on", NULL}, /* the rest is missing */
     };
+    static const char *const itself[] = {"Trash/files/one", "Trash/files/./one",
+                                         "Trash/info/one.trashinfo"};
     char entry[ROOM];
 
     snprintf(entry, sizeof entry, "%s", in_base("data/Trash/info/one.trashinfo"));
@@ -373,6 +383,19 @@ static void check_descriptions(void)
             CHECK(unlink(in_base(tries[i].place)) == 0);
         }
     }
+    /* It names its own place in the trash, and must not be deleted there. */
+    for (size_t i = 0; i < sizeof itself / sizeof *itself; i++) {
+        char text[100];
+        snprintf(text, sizeof text, "[Trash Info]\nPath=%s\n", itself[i]);
+        write_file(in_base("data/Trash/files/one"), "one");
+        write_file(entry, text);
+        for (has_second_names = 0; has_second_names < 2; has_second_names++) {
+            CHECK(tt_take_back(entry) == TT_ERROR_SYSTEM && errno == EEXIST);
+            CHECK(is_there(entry) && has_text(in_base("data/Trash/files/one"), "one"));
+        }
+        has_second_names = 1;
+    }
+    CHECK(unlink(entry) == 0 && unlink(in_base("data/Trash/files/one")) == 0);
     CHECK(tt_take_back(NULL) == TT_ERROR_VALUE && tt_take_back("") == TT_ERROR_VALUE);
     CHECK(tt_take_back("info/a.trashinfo") == TT_ERROR_VALUE);
     CHECK(tt_take_back("/info/a.trashinfo") == TT_ERROR_VALUE);
@@ -394,8 +417,11 @@ static void check_somebody_comes_first(void)
     appears = path;
     CHECK(tt_take_back(entry) == TT_ERROR_SYSTEM && errno == EEXIST);
     CHECK(has_text(path, "new") && has_text(in_base("data/Trash/files/busy"), "old"));
-    CHECK(unlink(path) == 0 && tt_take_back(entry) == 0 && has_text(path, "old"));
     CHECK(unlink(path) == 0);
+    also_back = entry; /* only one of the two has done it */
+    CHECK(tt_take_back(entry) == 0 && has_text(path, "old"));
+    CHECK(also_back == NULL && !is_there(entry));
+    CHECK(!is_there(in_base("data/Trash/files/busy")) && unlink(path) == 0);
 }
 
 /* rename() says no, but it is done. Then the file must not be lost, in both directions. */

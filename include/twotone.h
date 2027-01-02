@@ -694,7 +694,8 @@ TT_PUBLIC int tt_add_place(const char *folder);
 TT_PUBLIC int tt_trash(const char *path, char *entry, int size);
 /* Brings it back to where it was. TT_ERROR_SYSTEM: errno says why, and it stays in the trash.
  * EEXIST: something else has that name now. ENOENT: the folder is gone, or it is no longer in
- * the trash. EACCES, ENOTDIR: others could have changed what is in this trash. */
+ * the trash. EACCES: the folder cannot be written to. EACCES or ENOTDIR: others
+ * could have changed what is in this trash. */
 TT_PUBLIC int tt_take_back(const char *entry);
 
 /* For a program of which one copy is enough, for each user and each display. Call this after

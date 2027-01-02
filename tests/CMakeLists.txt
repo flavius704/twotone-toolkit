@@ -24,6 +24,8 @@ twotone_test(test_colours)
 twotone_test(test_picture)
 twotone_test(test_png)
 twotone_test(test_trash)
+# It has its own rename(). NetBSD's has another name inside without this, and the library has it.
+target_compile_definitions(test_trash PRIVATE _NETBSD_SOURCE)
 # The same with a real other disk, which is only there for this test.
 find_program(BWRAP bwrap)
 if(BWRAP)

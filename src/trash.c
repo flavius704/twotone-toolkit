@@ -267,11 +267,13 @@ static int is_at(const char *path, const struct stat *file)
 }
 
 /* Nothing may be there yet. Nobody else can come in between when this moves into the trash: the
- * name belongs to whoever has made the description. */
+ * name belongs to whoever has made the description. 0, or -1, or 1: it has failed, and the file
+ * is gone from where it was. */
 static int move(const char *from, const char *to)
 {
     struct stat file;
     struct stat other;
+    int is_gone;
     int error;
 
     if (lstat(from, &file) != 0)
@@ -280,27 +282,32 @@ static int move(const char *from, const char *to)
         errno = EEXIST;
         return -1;
     }
+    if (errno != ENOENT)
+        return -1;
     if (rename(from, to) == 0)
         return 0;
     /* On a network it can have been done, and only the answer was lost. */
     error = errno;
     if (is_at(to, &file))
         return 0;
+    is_gone = lstat(from, &other) != 0;
     errno = error;
-    return -1;
+    return is_gone ? 1 : -1;
 }
 
 /* To a place where other programs can write at the same moment. A second name for the file never
  * replaces anything, as rename() would. Folders cannot have one, but rename() does not replace
- * a folder with something in it. That leaves disks that know no second names, such as FAT. */
+ * a folder with something in it. That leaves disks that know no second names, such as FAT.
+ *
+ * If the file is at its old place already, we have not put it there: the description can name its
+ * place in the trash, or another program is bringing it back now. So that is an error, too. */
 static int move_back(const char *from, const char *to)
 {
     struct stat file;
 
     if (lstat(from, &file) != 0)
         return -1;
-    if (S_ISDIR(file.st_mode) ||
-        (linkat(AT_FDCWD, from, AT_FDCWD, to, 0) != 0 && !is_at(to, &file)))
+    if (S_ISDIR(file.st_mode) || linkat(AT_FDCWD, from, AT_FDCWD, to, 0) != 0)
         return move(from, to);
     unlink(from); /* if that fails, it is back all the same, and the trash has it too */
     return 0;
@@ -393,18 +400,17 @@ static int write_new(const char *path, const char *text)
  * back. */
 static int put_as(const char *file, const char *to, const char *info, const char *text)
 {
-    struct stat about;
+    int result;
     int error;
 
     if (write_new(info, text) != 0)
         return -1;
-    if (move(file, to) == 0)
-        return 0;
+    result = move(file, to);
     error = errno;
-    if (lstat(file, &about) == 0) /* otherwise it may be in the trash after all, see move() */
+    if (result < 0) /* but if the file is gone, it may be in the trash after all */
         unlink(info);
     errno = error;
-    return -1;
+    return result == 0 ? 0 : -1;
 }
 
 /* Two with the same name have to have different ones in the trash, and the end has to fit. The
@@ -631,6 +637,7 @@ int tt_take_back(const char *entry)
     char *file = NULL;
     char *named = NULL;
     char *place = NULL;
+    struct stat about;
     int result = 0;
 
     if (entry == NULL)
@@ -645,8 +652,8 @@ int tt_take_back(const char *entry)
         place = old_place(trash, named);
     if (place == NULL || move_back(file, place) != 0)
         result = error_of_system();
-    else
-        unlink(entry); /* if that fails, only a description without a file is left */
+    else if (lstat(file, &about) != 0) /* the last thing, because it keeps the name for us */
+        unlink(entry);
     free(place);
     free(named);
     free(file);

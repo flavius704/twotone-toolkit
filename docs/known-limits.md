@@ -35,9 +35,9 @@ Faults and limits that we know of, as of December 2026.
   managers may not look into the trash there, but `tt_take_back()` finds what is in it. And where
   one disk is mounted in two places (a bind mount), a file in the second one cannot go to the trash
   of the first.
-- **Bringing back on FAT disks.** `tt_take_back()` never replaces a file. But FAT knows no second
-  names for a file, so there, and for files of other users, it has to look first and move then. If
-  another program makes a file with the same name in the moment between, that one is lost.
+- **Bringing back on FAT disks.** There, and for files of other users, `tt_take_back()` can replace
+  a file that another program makes with the same name in the same moment. Everywhere else it never
+  replaces one.
 - **No emergency stop.** A stop button is an ordinary button that is found quickly.
 
 ## In what TT/AT stands on
